@@ -387,7 +387,14 @@ function handleSnapshot(data) {
     const resignBtn = document.getElementById('resignBtn');
     const drawBtn = document.getElementById('drawBtn');
     if (resignBtn) resignBtn.removeAttribute('disabled');
-    if (drawBtn) drawBtn.removeAttribute('disabled');
+    
+    // Кнопка "Ничья" только для игр против людей
+    if (drawBtn && !data.match?.is_bot_game) {
+      drawBtn.removeAttribute('disabled');
+    } else if (drawBtn) {
+      drawBtn.setAttribute('disabled', 'true');
+      drawBtn.title = 'Недоступно в игре с ботом';
+    }
   }
 
   updateStatus();
@@ -532,10 +539,18 @@ function handleMove(data) {
     if (move) {
       board.position(game.fen());
       updateStatus();
-      updateMoveHistory(data.history || []);
+      
+      // Обновляем историю из data или генерируем из game.history()
+      const history = data.history || game.history();
+      updateMoveHistory(history);
     }
   } catch (err) {
     console.error('Error applying move:', err);
+    // Пытаемся синхронизировать состояние с сервером
+    if (data.fen) {
+      game.load(data.fen);
+      board.position(data.fen);
+    }
   }
 }
 
@@ -758,8 +773,8 @@ function updateMoveHistory(history) {
 // ===========================
 document.getElementById('resignBtn')?.addEventListener('click', () => {
   if (isEnded) return;
-  // Разрешаем сдаться даже наблюдателям в bot играх
-  if (!amPlayer && myColor !== 'white' && myColor !== 'black') return;
+  // Только игроки могут сдаться
+  if (!amPlayer) return;
 
   if (confirm('Вы уверены что хотите сдаться?')) {
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -770,8 +785,12 @@ document.getElementById('resignBtn')?.addEventListener('click', () => {
 
 document.getElementById('drawBtn')?.addEventListener('click', () => {
   if (isEnded) return;
-  // Против бота ничья не имеет смысла - отключаем кнопку
-  alert('Предложение ничьей недоступно в игре с ботом');
+  // Только игроки могут предложить ничью
+  if (!amPlayer) return;
+
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'draw_offer' }));
+  }
 });
 
 // ===========================

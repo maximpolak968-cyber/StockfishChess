@@ -395,7 +395,16 @@ async def ws_game(ws: WebSocket, mid: str,
     white_player_snap, black_player_snap = await get_player_details(match) # ❗️ await
     await ws.send_text(json.dumps({
     "type": "snapshot",
-    "match": {"id": match.id, "fen": match.fen, "turn": match.turn, "ended": match.ended, "white_time": match.white_time_left_ms, "black_time": match.black_time_left_ms, "base_sec": match.base_sec}, # ❗️ Добавил base_sec для клиента
+    "match": {
+        "id": match.id, 
+        "fen": match.fen, 
+        "turn": match.turn, 
+        "ended": match.ended, 
+        "white_time": match.white_time_left_ms, 
+        "black_time": match.black_time_left_ms, 
+        "base_sec": match.base_sec,
+        "is_bot_game": getattr(match, 'is_bot_game', False) # Передаем флаг bot игры
+    },
     "my_color": my_color, 
     "token": socket_secret_token,
     "uid_for_storage": uid, # ❗️❗️❗️ ИСПРАВЛЕНИЕ: Отправляем UID для реконнекта
@@ -478,7 +487,18 @@ async def ws_game(ws: WebSocket, mid: str,
 
     try:
         while True:
-            raw = await ws.receive_text()
+            # Проверяем состояние соединения перед получением данных
+            if ws.client_state.name != 'CONNECTED':
+                print(f"[WS] Connection closed for {uid}, breaking loop")
+                break
+                
+            try:
+                raw = await ws.receive_text()
+            except Exception as e:
+                # WebSocket закрыт или ошибка получения данных
+                print(f"[WS] Receive error for {uid}: {e}")
+                break
+                
             try:
                 data = json.loads(raw)
             except Exception as e:

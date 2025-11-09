@@ -42,6 +42,22 @@ body {
   margin: 0 auto;
 }
 
+/* ПК: оптимальная ширина контейнера */
+@media (min-width: 1200px) {
+  .app {
+    max-width: 900px;
+    padding: 20px;
+    gap: 16px;
+  }
+}
+
+/* Большие мониторы */
+@media (min-width: 1600px) {
+  .app {
+    max-width: 1000px;
+  }
+}
+
 /* Desktop: ПОЛНОЭКРАННЫЙ режим - убраны все ограничения max-width */
 @media (min-width: 768px) {
   .app {
@@ -266,10 +282,34 @@ body {
 }
 
 #board { 
-  width: 95vw;
-  max-width: 100%;
-  margin:0 auto;
+  width: min(95vw, 500px); /* Мобильные: 95vw, ПК: макс 500px */
+  max-width: 500px;
+  margin: 0 auto;
   filter: brightness(1.02);
+}
+
+/* Планшеты: чуть больше */
+@media (min-width: 768px) and (max-width: 1199px) {
+  #board {
+    width: min(80vw, 600px);
+    max-width: 600px;
+  }
+}
+
+/* Десктоп: оптимальный размер */
+@media (min-width: 1200px) {
+  #board {
+    width: min(60vw, 650px);
+    max-width: 650px;
+  }
+}
+
+/* Большие мониторы: не более 700px */
+@media (min-width: 1600px) {
+  #board {
+    width: min(50vw, 700px);
+    max-width: 700px;
+  }
 }
 
 #disconnect-status { 
