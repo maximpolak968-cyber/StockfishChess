@@ -1091,31 +1091,6 @@ async def tg_webhook(request: Request):
         print(f"[WEBHOOK] feed_update error:", e)
     return JSONResponse({"ok": True})
 
-def _is_http_admin(request: Request) -> bool:
-    """(Без изменений) Проверяет X-Admin-Token для debug-роутов."""
-    if not ADMIN_API_TOKEN:
-        return False
-    token = request.headers.get("X-Admin-Token", "")
-    return bool(token) and token == ADMIN_API_TOKEN
-
-@app.get("/debug/webhook/info")
-async def debug_webhook_info(request: Request):
-    if not _is_http_admin(request):
-        return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
-    info = await bot.get_webhook_info() # ❗️ await
-    return JSONResponse(info.model_dump())
-
-@app.get("/debug/webhook/reset")
-async def debug_webhook_reset(request: Request):
-    if not _is_http_admin(request):
-        return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
-    try:
-        await bot.delete_webhook(drop_pending_updates=False) # ❗️ await
-        await bot.set_webhook(f"{PUBLIC_BASE}/webhook/{WEBHOOK_SECRET}") # ❗️ await
-        info = await bot.get_webhook_info() # ❗️ await
-        return JSONResponse({"ok": True, "reset": True, "info": info.model_dump()})
-    except Exception as e:
-        return JSONResponse({"ok": False, "error": str(e)})
 
 # ✅ ИСПРАВЛЕНО: Cleanup каждые 5 минут + лимит размера кэша
 async def cleanup_ended_matches():
