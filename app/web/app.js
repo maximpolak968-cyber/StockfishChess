@@ -287,7 +287,11 @@ function handleServerMessage(data) {
       handleTimeUpdate(data);
       break;
     case 'end':
+    case 'ended':
       handleGameEnd(data);
+      break;
+    case 'game_resume':
+      handleGameResume(data);
       break;
     case 'connection':
       handleConnection(data);
@@ -295,8 +299,17 @@ function handleServerMessage(data) {
     case 'opponent_disconnected':
       handleOpponentDisconnected(data);
       break;
+    case 'draw_offer':
+      handleDrawOffer(data);
+      break;
+    case 'draw_declined':
+      handleDrawDeclined(data);
+      break;
+    case 'error':
+      handleError(data);
+      break;
     default:
-      console.log('Unknown message type:', data.type);
+      console.log('Unknown message type:', data.type, data);
   }
 }
 
@@ -307,6 +320,11 @@ function handleSnapshot(data) {
   if (data.uid_for_storage) {
     localStorage.setItem(`reconnect_uid_${matchId}`, data.uid_for_storage);
     console.log('Saved reconnect_uid:', data.uid_for_storage);
+  }
+  
+  // Сохраняем токен для подписи ходов
+  if (data.token) {
+    authToken = data.token;
   }
   
   // Инициализация игры на основе snapshot
@@ -320,7 +338,15 @@ function handleSnapshot(data) {
   amPlayer = (myColor === 'white' || myColor === 'black');
   
   const fen = data.match?.fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-  game = new Chess(fen);
+  
+  // ✅ ИСПРАВЛЕНИЕ: Проверяем что Chess.js загружен
+  if (typeof Chess === 'undefined') {
+    console.error('Chess.js не загружен!');
+    alert('Ошибка загрузки шахматной библиотеки. Обновите страницу.');
+    return;
+  }
+  
+  game = new Chess(fen === 'startpos' ? undefined : fen);
   
   const config = {
     draggable: amPlayer,
@@ -331,6 +357,13 @@ function handleSnapshot(data) {
     onDrop: onDrop,
     onSnapEnd: onSnapEnd
   };
+  
+  // ✅ ИСПРАВЛЕНИЕ: Проверяем что Chessboard.js загружен
+  if (typeof Chessboard === 'undefined') {
+    console.error('Chessboard.js не загружен!');
+    alert('Ошибка загрузки доски. Обновите страницу.');
+    return;
+  }
   
   board = Chessboard('board', config);
   
@@ -360,11 +393,58 @@ function handleSnapshot(data) {
   updateStatus();
   updateTimers();
   startTimerTick();
+  
+  console.log('Board initialized successfully. My color:', myColor, 'Am player:', amPlayer);
 }
 
 function handleOpponentDisconnected(data) {
   console.log('Opponent disconnected, timeout:', data.timeout);
   updateStatus(`⏳ Соперник отключился. Ожидание ${data.timeout || 60} сек...`);
+}
+
+function handleGameResume(data) {
+  console.log('Game resumed:', data);
+  
+  // Обновляем имена игроков
+  if (data.white_player) {
+    document.getElementById('player_w').textContent = `${data.white_player.name} (${data.white_player.rating})`;
+  }
+  if (data.black_player) {
+    document.getElementById('player_b').textContent = `${data.black_player.name} (${data.black_player.rating})`;
+  }
+  
+  // Обновляем время
+  if (data.white_time !== undefined) {
+    whiteTime = data.white_time / 1000;
+  }
+  if (data.black_time !== undefined) {
+    blackTime = data.black_time / 1000;
+  }
+  lastServerTime = { white: whiteTime, black: blackTime };
+  
+  updateTimers();
+  updateStatus('Игра возобновлена');
+}
+
+function handleDrawOffer(data) {
+  if (confirm('Соперник предлагает ничью. Принять?')) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'draw_accept' }));
+    }
+  } else {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'draw_decline' }));
+    }
+  }
+}
+
+function handleDrawDeclined(data) {
+  alert('Соперник отклонил предложение ничьей');
+}
+
+function handleError(data) {
+  console.error('Server error:', data.message);
+  alert('Ошибка: ' + data.message);
 }
 
 
