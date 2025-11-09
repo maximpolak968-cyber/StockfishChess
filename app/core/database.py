@@ -17,16 +17,16 @@ _db_pool: Optional[asyncpg.Pool] = None
 # В данном случае, я добавлю ее как константу для корректной работы кода.
 DEFAULT_ELO = 1200
 
-def normalize_tg_id(value: Union[str, int, None], allow_bot: bool = False) -> Optional[int]:
+def normalize_tg_id(value: Union[str, int, None], allow_bot: bool = False) -> Optional[str]:
     """
-    ✅ НОВОЕ: Нормализует tg_id для использования в SQL запросах.
+    ✅ ОБНОВЛЕНО: Нормализует tg_id для использования в SQL запросах.
 
     Args:
         value: Значение tg_id (может быть строкой, числом или None)
         allow_bot: Разрешить специальное значение "BOT" (вернет None)
 
     Returns:
-        int: Нормализованный tg_id
+        str: Нормализованный tg_id (для PostgreSQL TEXT колонок)
         None: Если value пустое или "BOT" (при allow_bot=True)
 
     Raises:
@@ -41,9 +41,14 @@ def normalize_tg_id(value: Union[str, int, None], allow_bot: bool = False) -> Op
             return None
         raise ValueError("'BOT' is not allowed here")
 
-    # Конвертация в int
+    # Если int - конвертируем в str
+    if isinstance(value, int):
+        return str(value)
+    
+    # Если str - валидируем и возвращаем
     try:
-        return int(value)
+        int(value)  # Проверяем что это валидное число
+        return str(value).strip()  # Возвращаем как строку
     except (ValueError, TypeError) as e:
         raise ValueError(f"Invalid tg_id value: {value}") from e
 
@@ -356,29 +361,24 @@ async def _run_db_migration():
 
 async def ensure_user(tg_id: str, name: str):
     """
-    ✅ ИСПРАВЛЕНО: Принимает tg_id как str и конвертирует в int
+    ✅ ОБНОВЛЕНО: Принимает tg_id как str (для TEXT колонок)
     Создаёт или обновляет пользователя в таблице users.
     """
     conn = await db_connect()
     try:
-        # ✅ Конвертируем строку в int для PostgreSQL
-        tg_id_int = int(tg_id)
-
         # Проверяем существование пользователя
-        exists = await conn.fetchval("SELECT 1 FROM users WHERE tg_id=$1", tg_id_int)
+        exists = await conn.fetchval("SELECT 1 FROM users WHERE tg_id=$1", tg_id)
 
         if not exists:
             # Создаем нового пользователя
             await conn.execute(
                 "INSERT INTO users(tg_id, username, elo) VALUES($1, $2, $3) ON CONFLICT(tg_id) DO NOTHING",
-                tg_id_int, name, DEFAULT_ELO
+                tg_id, name, DEFAULT_ELO
             )
-            print(f"[DB] Создан пользователь: tg_id={tg_id_int}, username={name}")
+            print(f"[DB] Создан пользователь: tg_id={tg_id}, username={name}")
         else:
             # Обновляем имя существующего
-            await conn.execute("UPDATE users SET username=$1 WHERE tg_id=$2", name, tg_id_int)
-    except ValueError:
-        print(f"[DB] Ошибка: невалидный tg_id={tg_id}")
+            await conn.execute("UPDATE users SET username=$1 WHERE tg_id=$2", name, tg_id)
     except Exception as e:
         print(f"[DB] Ошибка в ensure_user: {e}")
     finally:
@@ -395,12 +395,7 @@ async def get_rating(tg_id: str) -> int:
     conn = await db_connect()
     row = None
     try:
-        # ❗️ SQL ИЗМЕНЕНИЕ: tg_id должен быть int
-        tg_id_int = int(tg_id)
-        row = await conn.fetchrow("SELECT elo FROM users WHERE tg_id=$1", tg_id_int)
-    except ValueError:
-        print(f"[Database] Невалидный tg_id: {tg_id}")
-        return DEFAULT_ELO
+        row = await conn.fetchrow("SELECT elo FROM users WHERE tg_id=$1", tg_id)
     except Exception as e:
         print(f"Ошибка в get_rating: {e}")
     finally:
@@ -417,7 +412,6 @@ async def set_rating(tg_id: str, rating: int):
     """❗️ ИЗМЕНЕНИЕ: Асинхронно устанавливает рейтинг и чистит кэш."""
     conn = await db_connect()
     try:
-        tg_id_int = int(tg_id)
         # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
         async with conn.transaction():
             # ❗️ SQL ИЗМЕНЕНИЕ: Исправлено 'name' -> 'username', 'rating' -> 'elo', tg_id -> int
