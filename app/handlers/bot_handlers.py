@@ -724,13 +724,13 @@ async def cb_invite_custom_stake(c: types.CallbackQuery, state: FSMContext):
     """Запрашивает ввод пользовательской ставки для приглашения"""
     await c.answer()
     time_code = c.data.replace("invite_custom_stake_", "")
-    
+
     user_id_str = str(c.from_user.id)
     balance, _ = await get_balance(user_id_str)
-    
+
     await state.update_data(invite_time_code=time_code)
     await state.set_state(FSMStates.waiting_for_invite_custom_stake)
-    
+
     await c.message.edit_text(
         f"✏️ <b>Введите свою ставку</b>\n\n"
         f"💼 Ваш баланс: <b>${balance/100:.2f}</b>\n\n"
@@ -745,21 +745,21 @@ async def process_invite_custom_stake(m: types.Message, state: FSMContext):
     """Обрабатывает введенную пользовательскую ставку для приглашения"""
     fsm_data = await state.get_data()
     time_code = fsm_data.get("invite_time_code")
-    
+
     if not time_code:
         await m.answer("Ошибка: данные приглашения не найдены. Начните заново /invite")
         await state.clear()
         return
-    
+
     user = m.from_user
     if not user:
         await m.answer("Ошибка идентификации")
         await state.clear()
         return
-    
+
     user_id_str = str(user.id)
     balance, _ = await get_balance(user_id_str)
-    
+
     # Парсим ввод пользователя
     try:
         stake_input = m.text.strip().replace('$', '').replace(',', '.')
@@ -773,7 +773,7 @@ async def process_invite_custom_stake(m: types.Message, state: FSMContext):
         )
         await state.clear()
         return
-    
+
     # Валидация
     if stake_cents < 50:  # Минимум $0.50
         await m.answer(
@@ -782,7 +782,7 @@ async def process_invite_custom_stake(m: types.Message, state: FSMContext):
         )
         await state.clear()
         return
-    
+
     if stake_cents > balance:
         await m.answer(
             f"❌ Недостаточно средств\n\n"
@@ -792,12 +792,12 @@ async def process_invite_custom_stake(m: types.Message, state: FSMContext):
         )
         await state.clear()
         return
-    
+
     await state.clear()
-    
+
     # Вызываем основной обработчик создания приглашения
     await m.answer(f"✅ Ставка установлена: ${stake_cents/100:.2f}")
-    
+
     # Создаем CallbackQuery-подобный объект для повторного использования логики
     class FakeCallbackQuery:
         def __init__(self, message, from_user, data):
@@ -805,7 +805,7 @@ async def process_invite_custom_stake(m: types.Message, state: FSMContext):
             self.from_user = from_user
             self.data = data
         async def answer(self): pass
-    
+
     fake_callback = FakeCallbackQuery(m, user, f"invite_stake_{time_code}_{stake_cents}")
     await cb_invite_stake(fake_callback)
 
@@ -1043,23 +1043,20 @@ async def cmd_invite(m: types.Message):
     # Сначала очищаем старые приглашения автоматически
     conn_cleanup = await db_connect()
     try:
-        existing = await conn_cleanup.fetchrow(
-            "SELECT match_id FROM games WHERE black_tg_id = $1 AND result IS NULL",
+        # Удаляем все незавершенные приглашения игрока (где он создатель)
+        await conn_cleanup.execute(
+            "DELETE FROM games WHERE black_tg_id = $1 AND result IS NULL AND white_tg_id IS NULL",
             user_id_str
         )
-        if existing:
-            old_mid = existing['match_id']
-            await conn_cleanup.execute("DELETE FROM games WHERE match_id = $1", old_mid)
-            print(f"[Invite] Автоматически удалено старое приглашение {old_mid} для {user_id_str}")
     except Exception as e:
         print(f"[TG] Ошибка /invite cleanup: {e}")
     finally:
         await db_release(conn_cleanup)
 
-    # Проверяем очередь
+    # Проверяем очередь поиска
     waiting_pools = await load_waiting_pool()
     for pool, player_data in waiting_pools.items():
-        if player_data and player_data["user_id"] == user.id:
+        if player_data and player_data.get("user_id") == user.id:
             await m.answer(f"Вы уже в очереди на поиск (/new). Сначала отмените его: /cancel")
             return
     # --- (Конец) Блок очистки ---
@@ -1111,7 +1108,8 @@ async def cb_invite_stake(c: types.CallbackQuery):
 
     # --- Обновить создание игры с учетом ставки ---
     time_data = {
-        "blitz_3_0": (180, 0, "Блиц (3+0)"),
+        "bullet_1_0": (180, 0, "Блиц (3+0)"), # Изменено с "Пуля (1+0)" на "Блиц (3+0)" для соответствия
+        "blitz_3_0": (180, 0, "Блиц (3+0)"), # Добавлено для полноты
         "blitz_5_0": (300, 0, "Блиц (5+0)"),
         "rapid_10_0": (600, 0, "Рапид (10+0)"),
         "rapid_15_10": (900, 10, "Рапид (15+10)"),
@@ -1135,17 +1133,16 @@ async def cb_invite_stake(c: types.CallbackQuery):
                     f"❌ Недостаточно средств для ставки ${stake_cents/100:.2f}\n"
                     f"Ваш баланс: ${balance/100:.2f}\n\n"
                     "Пополните кошелек командой /wallet",
-                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                        InlineKeyboardButton(text="💰 Кошелек", callback_data="cmd_wallet"),
-                        InlineKeyboardButton(text="🔙 Назад", callback_data="cmd_invite")
-                    ]])
+                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                        [InlineKeyboardButton(text="💰 Кошелек", callback_data="cmd_wallet"),
+                         InlineKeyboardButton(text="🔙 Назад", callback_data="cmd_invite")]
+                    ])
                 )
                 return
         finally:
             await db_release(conn_balance)
 
     # Создаём игру в БД
-    import uuid
     match_id = uuid.uuid4().hex[:8]
     black_token = uuid.uuid4().hex
     white_token = uuid.uuid4().hex
@@ -1155,16 +1152,16 @@ async def cb_invite_stake(c: types.CallbackQuery):
         conn_check = await db_connect()
         try:
             existing = await conn_check.fetchrow(
-                "SELECT match_id FROM games WHERE black_tg_id = $1 AND result IS NULL",
+                "SELECT match_id FROM games WHERE black_tg_id = $1 AND result IS NULL AND white_tg_id IS NULL", # ✅ ИСПРАВЛЕНИЕ: Добавлено white_tg_id IS NULL
                 user_id
             )
             if existing:
                 await c.message.edit_text(
                     f"⚠️ У вас уже есть активное приглашение (игра {existing['match_id']}).\n"
                     "Дождитесь, пока соперник присоединится, или отмените его командой /cancel.",
-                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                        InlineKeyboardButton(text="🔙 Назад", callback_data="cmd_start")
-                    ]])
+                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                        [InlineKeyboardButton(text="🔙 Назад", callback_data="cmd_start")]
+                    ])
                 )
                 return
         except Exception as e:
@@ -1175,7 +1172,7 @@ async def cb_invite_stake(c: types.CallbackQuery):
         conn = await db_connect()
         try:
             await conn.execute(
-                """INSERT INTO games 
+                """INSERT INTO games
                    (match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, ts_start)
                    VALUES ($1, NULL, $2, $3, $4, 'startpos', $5, $6, $7, NOW())""",
                 match_id, user_id, base_sec, inc_sec, stake_cents, white_token, black_token
@@ -1209,6 +1206,8 @@ async def cb_invite_stake(c: types.CallbackQuery):
             reply_markup=kb_invite
         )
 
+        # Отправляем кнопку для создателя игры
+        my_color_text = "Черными" # Создатель всегда играет Черными в этом сценарии
         kb_creator_play = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=f"♟ Играть {my_color_text} (когда друг примет)", url=game_link(match_id, token=white_token))]
         ])
@@ -2018,7 +2017,9 @@ async def cmd_search_banned_receive_query(m: types.Message, state: FSMContext):
             text += "• *Ничего не найдено.*\n"
         else:
             for user in found_users:
-                text += f"• `{user['tg_id']}` - {user['name'] or 'Без имени'} ({user['rating']} ELO) - CPL Score: {user['suspicion_score']}\n"
+                text += (
+                    f"• `{user['tg_id']}` - {user['name'] or 'Без имени'} ({user['rating']} ELO) - CPL Score: {user['suspicion_score']}\n"
+                )
         await m.answer(text)
     except Exception as e:
         await m.answer(f"Ошибка: {e}")
