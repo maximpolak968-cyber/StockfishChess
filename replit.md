@@ -76,6 +76,25 @@ This project is a competitive online chess platform delivered as a Telegram bot 
      - **Debug logging**: Added logging to /api/match_info endpoint to verify is_bot_game detection (web_handlers.py lines 69-72)
    - **Result**: BOT games bypass captcha automatically. Timers update every 100ms. Desktop users see optimal width without scrolling.
 
+7. **Reconnect & Fullscreen Fixes (November 9, 2025 - Session 5):**
+   - **Problem**: Pieces not draggable after page reload/reconnect; Desktop view still constrained by max-width caps
+   - **Root cause**: 
+     - ChessBoard.js requires full board recreation to update draggable state
+     - game_resume broadcast initially sent my_color causing opponents/spectators to flip orientation
+     - CSS had hidden max-width: 800px rule in @media (min-width: 1600px)
+   - **Solution implemented**:
+     - **Reconnect mechanism (app.js lines 408-472, web_handlers.py lines 456-467)**:
+       - game_resume payload sends fen, turn, player info, timers but NOT my_color
+       - handleGameResume preserves existing myColor and amPlayer from snapshot (localStorage)
+       - Board completely recreated: board.destroy() → new Chessboard(config)
+       - Config uses preserved myColor for orientation and amPlayer for draggable
+       - Enables resign/draw buttons and restarts timer tick
+     - **Fullscreen CSS (style.css lines 272-277, 86-90)**:
+       - Base: #board { width: 95vw; max-width: 100%; }
+       - 1600px+: #board { width: 90vw; } with NO max-width cap
+       - Removed all width constraints for true fullscreen on large monitors
+   - **Result**: Players can refresh page and continue playing with full control. Board scales to 90-95vw on all screen sizes without scrolling. Opponents and spectators maintain correct orientation during reconnects.
+
 It enables players to find ELO-rated matches, play timed games, track performance, and manage in-game currency via a wallet system. Key features include stake-based matchmaking, an advanced anti-cheat system with Stockfish analysis, and comprehensive player statistics. The platform aims to provide a robust and fair online chess experience with integrated economic incentives and anti-fraud measures.
 
 ## User Preferences
