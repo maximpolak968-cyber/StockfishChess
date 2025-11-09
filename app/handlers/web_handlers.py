@@ -262,23 +262,20 @@ async def ws_game(ws: WebSocket, mid: str,
         try:
             # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
             async with conn.transaction():
-                # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N', .fetchone() -> .fetchrow()
                 game_row_auth = await conn.fetchrow(
-                    "SELECT white_id, black_id, white_token FROM games WHERE (white_token = $1 OR black_token = $2) AND match_id = $3",
+                    "SELECT white_tg_id, black_tg_id, white_token FROM games WHERE (white_token = $1 OR black_token = $2) AND match_id = $3",
                     token, token, mid
                 )
 
                 if game_row_auth:
                     is_white_token = (game_row_auth['white_token'] == token)
                     if is_white_token:
-                        uid = game_row_auth['white_id']
+                        uid = game_row_auth['white_tg_id']
                         my_color = 'w'
-                        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
                         await conn.execute("UPDATE games SET white_token = NULL WHERE match_id = $1", mid)
                     else:
-                        uid = game_row_auth['black_id']
+                        uid = game_row_auth['black_tg_id']
                         my_color = 'b'
-                        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
                         await conn.execute("UPDATE games SET black_token = NULL WHERE match_id = $1", mid)
 
                     print(f"[WS Auth] Игрок {uid} (цвет: {my_color}) успешно вошел по токену в матч {mid}.")
@@ -287,7 +284,7 @@ async def ws_game(ws: WebSocket, mid: str,
         except Exception as e:
             print(f"[WS Auth] Ошибка БД при проверке токена: {e}")
         finally:
-            await conn.close()
+            await db_release(conn)
 
     else:
         print(f"[WS Auth] Подключение без токена к {mid} (наблюдатель).")
@@ -332,17 +329,17 @@ async def ws_game(ws: WebSocket, mid: str,
         """Асинхронная функция для получения имен и рейтингов."""
         white_name, white_rating = "Ожидание...", 1200
         black_name, black_rating = "Ожидание...", 1200
-        conn_w = None
-        conn_b = None
+        
         try:
             if match_obj.white_tg:
                 conn_w = await db_connect()
                 try:
-                    # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-                    row_w = await conn_w.fetchrow("SELECT name, rating FROM users WHERE tg_id=$1", match_obj.white_tg)
-                    if row_w: white_name, white_rating = (row_w['name'] or f"Игрок {match_obj.white_tg[:4]}"), row_w['rating']
+                    row_w = await conn_w.fetchrow("SELECT username, elo FROM users WHERE tg_id=$1", match_obj.white_tg)
+                    if row_w: 
+                        white_name = row_w['username'] or f"Игрок {match_obj.white_tg[:4]}"
+                        white_rating = row_w['elo']
                 finally:
-                    await conn_w.close()
+                    await db_release(conn_w)
 
             if match_obj.black_tg:
                 # ✅ НОВОЕ: Особая логика для бота
@@ -351,15 +348,14 @@ async def ws_game(ws: WebSocket, mid: str,
                 else:
                     conn_b = await db_connect()
                     try:
-                        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-                        row_b = await conn_b.fetchrow("SELECT name, rating FROM users WHERE tg_id=$1", match_obj.black_tg)
-                        if row_b: black_name, black_rating = (row_b['name'] or f"Игрок {match_obj.black_tg[:4]}"), row_b['rating']
+                        row_b = await conn_b.fetchrow("SELECT username, elo FROM users WHERE tg_id=$1", match_obj.black_tg)
+                        if row_b: 
+                            black_name = row_b['username'] or f"Игрок {match_obj.black_tg[:4]}"
+                            black_rating = row_b['elo']
                     finally:
-                        await conn_b.close()
+                        await db_release(conn_b)
         except Exception as e:
             print(f"[WS] Ошибка получения имен игроков: {e}")
-            if conn_w: await conn_w.close() # ❗️ Убедимся, что закрыли
-            if conn_b: await conn_b.close()
 
         return ({"name": white_name, "rating": white_rating}, {"name": black_name, "rating": black_rating})
 
