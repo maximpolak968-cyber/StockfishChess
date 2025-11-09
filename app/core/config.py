@@ -23,8 +23,11 @@ ADMIN_API_TOKEN: str = os.getenv("ADMIN_API_TOKEN", "").strip()
 # ========= Cloudflare Turnstile =========
 TURNSTILE_SITE_KEY: str = os.getenv("TURNSTILE_SITE_KEY", "")
 TURNSTILE_SECRET_KEY: str = os.getenv("TURNSTILE_SECRET_KEY", "")
+# ⚠️ ВНИМАНИЕ: Для продакшена обязательно установите настоящие ключи!
 if not TURNSTILE_SITE_KEY or not TURNSTILE_SECRET_KEY:
-    raise ValueError("TURNSTILE_SITE_KEY и TURNSTILE_SECRET_KEY должны быть установлены!")
+    print("⚠️ ПРЕДУПРЕЖДЕНИЕ: TURNSTILE ключи не установлены! Защита от ботов отключена.")
+    TURNSTILE_SITE_KEY = "test_site_key"
+    TURNSTILE_SECRET_KEY = "test_secret_key"
 
 # ========= Античит / Пороговые константы =========
 # --- 🔎 Параметры Анализа (Anti-Cheat Smart System v4 - BALANCED) ---
