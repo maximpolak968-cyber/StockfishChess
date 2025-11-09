@@ -476,12 +476,11 @@ function connect() {
       } else {
         drawBtn.style.display = 'inline-block';
         drawBtn.disabled = !amPlayer || isEnded;
-        // Кнопка реванша будет показана только после завершения игры
+        // Кнопка реванша будет показана только после завершения игры (и только для игр НЕ с ботом)
+        rematchBtn.style.display = 'none';
         if (isEnded) {
           rematchBtn.style.display = 'inline-block';
           rematchBtn.disabled = false;
-        } else {
-          rematchBtn.style.display = 'none';
         }
       }
 
@@ -520,15 +519,11 @@ function connect() {
         document.querySelectorAll('.controls button').forEach(b => b.disabled = true);
         document.getElementById('status').textContent = 'Игра завершена';
         document.getElementById('match-info').textContent = 'Игра завершена';
-        // Показываем кнопку реванша при переподключении к завершенной игре (НЕ для бота)
+        // Кнопка реванша для бота уже скрыта выше, здесь дополнительно проверяем
         const rematchBtn = document.getElementById('rematchBtn');
-        if (rematchBtn) {
-          if (isBotGame) {
-            rematchBtn.style.display = 'none';
-          } else {
-            rematchBtn.style.display = 'inline-block';
-            rematchBtn.disabled = false;
-          }
+        if (rematchBtn && !isBotGame) {
+          rematchBtn.style.display = 'inline-block';
+          rematchBtn.disabled = false;
         }
       }
       setTimeout(fitBoard, 0);
