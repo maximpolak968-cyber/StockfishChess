@@ -433,23 +433,27 @@ async def ws_game(ws: WebSocket, mid: str,
             await conn.close()
 
     # ✅ ИСПРАВЛЕНО: Логика старта игры для ОБОИХ игроков
-    if match.white_connected and match.black_connected:
+    if match.white_connected and match.black_connected and not match.ended:
         print(f"[WS Start] Оба игрока подключены к {match.id}")
-        await _try_lock_stakes()
+        
+        # Блокируем ставки только один раз
+        if not match.stake_locked_white or not match.stake_locked_black:
+            await _try_lock_stakes()
 
         # ✅ КРИТИЧНО: Запускаем game_loop ТОЛЬКО ОДИН РАЗ
         should_start_game = False
-        if not match.is_running and not match.ended:
+        if not match.is_running:
             if not match.game_loop_task or match.game_loop_task.done():
                 should_start_game = True
+                print(f"[WS Start] Условия для старта выполнены: is_running={match.is_running}, task_exists={match.game_loop_task is not None}, task_done={match.game_loop_task.done() if match.game_loop_task else 'N/A'}")
 
         if should_start_game:
             match.is_running = True
             match.last_move_timestamp = time.time()
             match.game_loop_task = asyncio.create_task(game_loop(match, bot_instance=bot, matches_dict=ACTIVE_MATCHES_IN_MEMORY))
-            print(f"[WS Start] ✅ game_loop запущен для {match.id}")
+            print(f"[WS Start] ✅ game_loop запущен для {match.id} (task_id={id(match.game_loop_task)})")
 
-            # ✅ ОТПРАВЛЯЕМ game_start ВСЕМ
+            # ✅ ОТПРАВЛЯЕМ game_start ВСЕМ подключенным сокетам
             white_player, black_player = await get_player_details(match)
             payload_start = json.dumps({
                 "type": "game_start",
@@ -460,10 +464,28 @@ async def ws_game(ws: WebSocket, mid: str,
                 "fen": match.fen,
                 "turn": match.turn
             })
+            
+            # Отправляем ВСЕМ сокетам (включая только что подключившегося)
+            print(f"[WS Start] Отправка game_start {len(match.sockets)} игрокам")
             await broadcast(match, payload_start)
             print(f"[WS Start] ✅ game_start отправлен всем для {match.id}")
         else:
-            print(f"[WS Start] game_loop уже работает для {match.id} (is_running={match.is_running})")
+            print(f"[WS Start] game_loop уже работает для {match.id} (is_running={match.is_running}, task={match.game_loop_task})")
+            
+            # ✅ НОВОЕ: Если игра уже идет, отправляем game_start только что подключившемуся
+            if match.is_running and ws in match.sockets:
+                white_player, black_player = await get_player_details(match)
+                payload_start = json.dumps({
+                    "type": "game_start",
+                    "white_player": white_player,
+                    "black_player": black_player,
+                    "white_time": match.white_time_left_ms,
+                    "black_time": match.black_time_left_ms,
+                    "fen": match.fen,
+                    "turn": match.turn
+                })
+                await ws.send_text(payload_start)
+                print(f"[WS Start] Отправил game_start переподключившемуся игроку")
 
     elif match.white_connected and not match.black_connected:
         if not match.black_disconnect_task or match.black_disconnect_task.done():
