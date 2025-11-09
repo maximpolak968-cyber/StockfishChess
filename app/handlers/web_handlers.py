@@ -291,11 +291,9 @@ async def ws_game(ws: WebSocket, mid: str,
                     if is_white_token:
                         uid = game_row_auth['white_tg_id']
                         my_color = 'w'
-                        await conn.execute("UPDATE games SET white_token = NULL WHERE match_id = $1", mid)
                     else:
                         uid = game_row_auth['black_tg_id']
                         my_color = 'b'
-                        await conn.execute("UPDATE games SET black_token = NULL WHERE match_id = $1", mid)
 
                     print(f"[WS Auth] Игрок {uid} (цвет: {my_color}) успешно вошел по токену в матч {mid}.")
                 else:
