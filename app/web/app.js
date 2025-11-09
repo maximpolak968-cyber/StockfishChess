@@ -78,7 +78,7 @@ function initTurnstileWidget() {
       'retry-interval': 8000,
       appearance: 'always'
     });
-    
+
     document.getElementById('captchaSubmitBtn').disabled = false;
     document.getElementById('captchaSubmitBtn').textContent = '⏳ Ожидание проверки...';
     console.log('Turnstile widget initialized:', turnstileWidgetId);
@@ -101,7 +101,7 @@ function onTurnstileSuccess(token) {
 function onTurnstileError(error) {
   console.error('Turnstile error:', error);
   let message = 'Ошибка проверки безопасности. ';
-  
+
   if (String(error).includes('400020')) {
     message += 'Проблема с конфигурацией домена. Обновите страницу.';
   } else if (String(error).includes('600')) {
@@ -109,10 +109,10 @@ function onTurnstileError(error) {
   } else {
     message += 'Обновите страницу или попробуйте позже.';
   }
-  
+
   document.getElementById('captchaError').textContent = message;
   document.getElementById('captchaError').style.display = 'block';
-  
+
   setTimeout(() => {
     if (window.turnstile && turnstileWidgetId !== null) {
       window.turnstile.reset(turnstileWidgetId);
@@ -131,7 +131,7 @@ async function verifyCaptcha(turnstileToken) {
     console.log('Verifying captcha...');
     document.getElementById('captchaSubmitBtn').disabled = true;
     document.getElementById('captchaSubmitBtn').textContent = '⏳ Проверка...';
-    
+
     const response = await fetch('/api/verify_turnstile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -170,17 +170,17 @@ async function initApp() {
     console.log('Checking match info...');
     const response = await fetch(`/api/match_info/${matchId}`);
     const data = await response.json();
-    
+
     if (!data.success) {
       alert('Ошибка загрузки игры: ' + (data.error || 'Unknown'));
       return;
     }
-    
+
     console.log('Match info:', data);
-    
+
     // ✅ ВРЕМЕННО: Пропускаем капчу на Replit dev-доменах
     const isReplitDev = location.hostname.includes('replit.dev');
-    
+
     if (data.is_bot_game || isReplitDev) {
       // BOT игра ИЛИ Replit dev - сразу подключаемся
       console.log(isReplitDev ? 'Replit dev domain, skipping captcha' : 'Bot game detected, skipping captcha');
@@ -191,7 +191,7 @@ async function initApp() {
       console.log('Human game, showing captcha');
       turnstileSiteKey = data.sitekey;
       document.getElementById('captchaModal').style.display = 'flex';
-      
+
       // Если Turnstile уже загружен, инициализируем сразу
       if (window.turnstile) {
         initTurnstileWidget();
@@ -212,11 +212,11 @@ initApp();
 // ===========================
 function initWebSocket() {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  
+
   // ✅ RECONNECT: Используем stored_uid если есть, иначе token
   const storedUid = localStorage.getItem(`reconnect_uid_${matchId}`);
   let wsUrl;
-  
+
   if (storedUid) {
     // Reconnect с сохранённым UID
     wsUrl = `${protocol}//${location.host}/ws/${matchId}?uid=${uid}&stored_uid=${storedUid}`;
@@ -250,14 +250,14 @@ function initWebSocket() {
 
   ws.onclose = (event) => {
     console.log('WebSocket closed', event.code, event.reason);
-    
+
     // Если капча не пройдена, не переподключаемся автоматически
     if (!captchaPassed) {
       console.error('WebSocket closed before captcha verification');
       updateStatus('🔐 Требуется проверка безопасности. Обновите страницу.');
       return;
     }
-    
+
     // Переподключаемся только если игра не завершена
     if (!isEnded) {
       console.log('Reconnecting in 2 seconds...');
@@ -315,39 +315,39 @@ function handleServerMessage(data) {
 
 function handleSnapshot(data) {
   console.log('Received snapshot:', data);
-  
+
   // ✅ RECONNECT: Сохраняем uid для будущих переподключений
   if (data.uid_for_storage) {
     localStorage.setItem(`reconnect_uid_${matchId}`, data.uid_for_storage);
     console.log('Saved reconnect_uid:', data.uid_for_storage);
   }
-  
+
   // Сохраняем токен для подписи ходов
   if (data.token) {
     authToken = data.token;
   }
-  
+
   // Инициализация игры на основе snapshot
   if (data.match && data.match.ended) {
     updateStatus('Игра завершена');
     isEnded = true;
     return;
   }
-  
+
   myColor = data.my_color;
   amPlayer = (myColor === 'white' || myColor === 'black');
-  
+
   const fen = data.match?.fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-  
+
   // ✅ ИСПРАВЛЕНИЕ: Проверяем что Chess.js загружен
   if (typeof Chess === 'undefined') {
     console.error('Chess.js не загружен!');
     alert('Ошибка загрузки шахматной библиотеки. Обновите страницу.');
     return;
   }
-  
+
   game = new Chess(fen === 'startpos' ? undefined : fen);
-  
+
   const config = {
     draggable: amPlayer,
     position: fen === 'startpos' ? 'start' : fen,
@@ -357,16 +357,16 @@ function handleSnapshot(data) {
     onDrop: onDrop,
     onSnapEnd: onSnapEnd
   };
-  
+
   // ✅ ИСПРАВЛЕНИЕ: Проверяем что Chessboard.js загружен
   if (typeof Chessboard === 'undefined') {
     console.error('Chessboard.js не загружен!');
     alert('Ошибка загрузки доски. Обновите страницу.');
     return;
   }
-  
+
   board = Chessboard('board', config);
-  
+
   // Установка имён игроков
   if (data.white_player) {
     document.getElementById('player_w').textContent = `${data.white_player.name} (${data.white_player.rating})`;
@@ -374,14 +374,14 @@ function handleSnapshot(data) {
   if (data.black_player) {
     document.getElementById('player_b').textContent = `${data.black_player.name} (${data.black_player.rating})`;
   }
-  
+
   // Установка времени ПОСЛЕ инициализации игроков
   if (data.match) {
     whiteTime = (data.match.white_time || 1800000) / 1000;
     blackTime = (data.match.black_time || 1800000) / 1000;
     lastServerTime = { white: whiteTime, black: blackTime };
   }
-  
+
   // Включаем кнопки если мы игрок
   if (amPlayer) {
     const resignBtn = document.getElementById('resignBtn');
@@ -389,11 +389,11 @@ function handleSnapshot(data) {
     if (resignBtn) resignBtn.removeAttribute('disabled');
     if (drawBtn) drawBtn.removeAttribute('disabled');
   }
-  
+
   updateStatus();
   updateTimers();
   startTimerTick();
-  
+
   console.log('Board initialized successfully. My color:', myColor, 'Am player:', amPlayer);
 }
 
@@ -404,7 +404,7 @@ function handleOpponentDisconnected(data) {
 
 function handleGameResume(data) {
   console.log('Game resumed:', data);
-  
+
   // Обновляем имена игроков
   if (data.white_player) {
     document.getElementById('player_w').textContent = `${data.white_player.name} (${data.white_player.rating})`;
@@ -412,7 +412,7 @@ function handleGameResume(data) {
   if (data.black_player) {
     document.getElementById('player_b').textContent = `${data.black_player.name} (${data.black_player.rating})`;
   }
-  
+
   // Обновляем время
   if (data.white_time !== undefined) {
     whiteTime = data.white_time / 1000;
@@ -421,7 +421,7 @@ function handleGameResume(data) {
     blackTime = data.black_time / 1000;
   }
   lastServerTime = { white: whiteTime, black: blackTime };
-  
+
   updateTimers();
   updateStatus('Игра возобновлена');
 }
@@ -553,12 +553,12 @@ function onDragStart(source, piece, position, orientation) {
 function onDrop(source, target) {
   // Проверяем промоцию пешки
   const piece = game.get(source);
-  const isPromotion = piece && piece.type === 'p' && 
-    ((piece.color === 'w' && target[1] === '8') || 
+  const isPromotion = piece && piece.type === 'p' &&
+    ((piece.color === 'w' && target[1] === '8') ||
      (piece.color === 'b' && target[1] === '1'));
-  
+
   let promotion = 'q'; // По умолчанию ферзь
-  
+
   if (isPromotion) {
     // Простой prompt (можно улучшить красивым модальным окном)
     const choice = prompt('Выберите фигуру для превращения:\nq - Ферзь\nr - Ладья\nb - Слон\nn - Конь', 'q');
@@ -587,15 +587,15 @@ function sendMove(from, to, promotion) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     const fen = game.fen();
     const secretToken = authToken; // Используем токен для подписи
-    
+
     // Создаем криптографическую подпись хода
     const payload = `${from}:${to}:${fen}:${secretToken}`;
-    
+
     // Простой хеш (в production лучше использовать crypto.subtle)
     const proof = Array.from(payload)
       .reduce((hash, char) => ((hash << 5) - hash) + char.charCodeAt(0), 0)
       .toString(16);
-    
+
     ws.send(JSON.stringify({
       type: 'move',
       from: from,
@@ -630,11 +630,11 @@ function updateStatus(customText) {
     const turn = game.turn() === 'w' ? 'White' : 'Black';
     statusEl.textContent = `${turn} to move`;
   }
-  
+
   // Подсвечиваем панель активного игрока
   const panelWhite = document.querySelector('.panel:first-of-type');
   const panelBlack = document.querySelector('.panel:nth-of-type(2)');
-  
+
   if (panelWhite && panelBlack) {
     if (game.turn() === 'w') {
       panelWhite.classList.add('active-turn');
@@ -715,9 +715,11 @@ function updateMoveHistory(history) {
 // КНОПКИ УПРАВЛЕНИЯ
 // ===========================
 document.getElementById('resignBtn')?.addEventListener('click', () => {
-  if (!amPlayer || isEnded) return;
+  if (isEnded) return;
+  // Разрешаем сдаться даже наблюдателям в bot играх
+  if (!amPlayer && myColor !== 'white' && myColor !== 'black') return;
 
-  if (confirm('Are you sure you want to resign?')) {
+  if (confirm('Вы уверены что хотите сдаться?')) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'resign' }));
     }
@@ -725,12 +727,9 @@ document.getElementById('resignBtn')?.addEventListener('click', () => {
 });
 
 document.getElementById('drawBtn')?.addEventListener('click', () => {
-  if (!amPlayer || isEnded) return;
-
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'draw_offer' }));
-    alert('Draw offer sent');
-  }
+  if (isEnded) return;
+  // Против бота ничья не имеет смысла - отключаем кнопку
+  alert('Предложение ничьей недоступно в игре с ботом');
 });
 
 // ===========================

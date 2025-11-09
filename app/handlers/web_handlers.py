@@ -698,16 +698,22 @@ async def ws_game(ws: WebSocket, mid: str,
                             # ✅ ИСПРАВЛЕНИЕ: Отправляем ХОД с from/to для правильного отображения
                             move_from = bot_move_uci[:2]
                             move_to = bot_move_uci[2:4]
+                            promotion = bot_move_uci[4:] if len(bot_move_uci) > 4 else ""
+                            
+                            # Формируем историю ходов из PGN
+                            history = match.pgn.strip().split() if match.pgn else []
+                            
                             payload_move = json.dumps({
                                 "type": "move", 
                                 "from": move_from,
                                 "to": move_to,
-                                "promotion": bot_move_uci[4:] if len(bot_move_uci) > 4 else "q",
+                                "promotion": promotion or "q",
                                 "fen": match.fen, 
                                 "turn": match.turn,
-                                "history": match.pgn.strip().split()
+                                "history": history
                             })
                             await broadcast(match, payload_move)
+                            print(f"[Bot] Broadcasted move: {move_from}->{move_to} (promotion={promotion})")
                             payload_time = json.dumps({"type": "time_update", "turn": match.turn, "white_time": match.white_time_left_ms, "black_time": match.black_time_left_ms})
                             await broadcast(match, payload_time)
 
