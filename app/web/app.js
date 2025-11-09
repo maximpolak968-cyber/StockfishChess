@@ -1,16 +1,3 @@
-// --- ⚠️ БЛОК (ДЕТЕКЦИЯ СМЕНЫ ВКЛАДКИ) ⚠️ ---
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden' && ws && ws.readyState === WebSocket.OPEN && amPlayer && !isEnded) {
-    console.log('Sending blur telemetry...');
-    ws.send(JSON.stringify({ type: 'telemetry', event: 'blur' }));
-  }
-  if (document.visibilityState === 'visible' && ws && ws.readyState === WebSocket.OPEN && amPlayer && !isEnded) {
-      console.log('Sending focus telemetry...');
-      ws.send(JSON.stringify({ type: 'telemetry', event: 'focus' }));
-  }
-});
-// --- ⚠️ КОНЕЦ БЛОКА ⚠️ ---
-
 const urlParams = new URLSearchParams(location.search);
 const matchId = urlParams.get('mid');
 const authToken = urlParams.get('token') || '';

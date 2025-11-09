@@ -2147,6 +2147,43 @@ async def handle_support_message(m: types.Message, state: FSMContext):
         print(f"[Support] Не удалось отправить тикет админу: {e}")
         await m.answer("Произошла ошибка при отправке сообщения. Попробуйте позже.")
 
+@router.callback_query(F.data.startswith("rematch_from_bot:"))
+async def cb_rematch_from_bot(c: types.CallbackQuery, state: FSMContext):
+    """Обработчик кнопки реванша из Telegram"""
+    try:
+        parts = c.data.split(":")
+        if len(parts) != 3:
+            await c.answer("❌ Неверный формат данных", show_alert=True)
+            return
+        
+        _, old_match_id, opponent_id = parts
+        creator_id = str(c.from_user.id)
+        
+        # Запускаем FSM для выбора ставки
+        await state.clear()
+        await state.update_data(
+            rematch_opponent=opponent_id,
+            rematch_old_match=old_match_id
+        )
+        await state.set_state(FSMStates.waiting_for_rematch_stake)
+        
+        await c.message.edit_text(
+            "💰 **Настройка реванша**\n\n"
+            "Выберите ставку для новой игры:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🆓 Бесплатно ($0.00)", callback_data="rematch_stake_0")],
+                [InlineKeyboardButton(text="💵 $0.50", callback_data="rematch_stake_50")],
+                [InlineKeyboardButton(text="💵 $1.00", callback_data="rematch_stake_100")],
+                [InlineKeyboardButton(text="💵 $2.00", callback_data="rematch_stake_200")],
+                [InlineKeyboardButton(text="💵 $5.00", callback_data="rematch_stake_500")],
+                [InlineKeyboardButton(text="❌ Отмена", callback_data="rematch_cancel")]
+            ])
+        )
+        await c.answer()
+    except Exception as e:
+        print(f"[Rematch Callback] Ошибка: {e}")
+        await c.answer("❌ Произошла ошибка", show_alert=True)
+
 @router.callback_query(F.data.startswith("support_reply_"), StateFilter("*"))
 async def cb_support_reply_start(c: types.CallbackQuery, state: FSMContext):
     if not _is_admin(c.from_user.id):

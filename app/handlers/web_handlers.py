@@ -447,33 +447,36 @@ async def ws_game(ws: WebSocket, mid: str,
 
     # ✅ ИСПРАВЛЕНО: Логика старта игры для ОБОИХ игроков
     if match.white_connected and match.black_connected:
+        print(f"[WS Start] Оба игрока подключены к {match.id}")
         await _try_lock_stakes()
 
-        # ✅ ИСПРАВЛЕНО: Запускаем game_loop только если его еще нет
+        # ✅ КРИТИЧНО: Запускаем game_loop ТОЛЬКО ОДИН РАЗ
+        should_start_game = False
         if not match.is_running and not match.ended:
+            if not match.game_loop_task or match.game_loop_task.done():
+                should_start_game = True
+        
+        if should_start_game:
             match.is_running = True
             match.last_move_timestamp = time.time()
-            
-        # Проверяем что таймер не запущен ИЛИ завершился
-        if (not match.game_loop_task or match.game_loop_task.done()) and not match.ended:
             match.game_loop_task = asyncio.create_task(game_loop(match, bot_instance=bot, matches_dict=ACTIVE_MATCHES_IN_MEMORY))
-            print(f"[WS Start] Запущен game_loop для {match.id}")
+            print(f"[WS Start] ✅ game_loop запущен для {match.id}")
+            
+            # ✅ ОТПРАВЛЯЕМ game_start ВСЕМ
+            white_player, black_player = await get_player_details(match)
+            payload_start = json.dumps({
+                "type": "game_start",
+                "white_player": white_player,
+                "black_player": black_player,
+                "white_time": match.white_time_left_ms,
+                "black_time": match.black_time_left_ms,
+                "fen": match.fen,
+                "turn": match.turn
+            })
+            await broadcast(match, payload_start)
+            print(f"[WS Start] ✅ game_start отправлен всем для {match.id}")
         else:
-            print(f"[WS Start] game_loop уже работает для {match.id}, не дублируем")
-
-        # ✅ ОТПРАВЛЯЕМ game_start/game_resume ОБОИМ ПОДКЛЮЧЕННЫМ ИГРОКАМ
-        white_player, black_player = await get_player_details(match)
-        payload_start = json.dumps({
-            "type": "game_start",
-            "white_player": white_player,
-            "black_player": black_player,
-            "white_time": match.white_time_left_ms,
-            "black_time": match.black_time_left_ms,
-            "fen": match.fen,
-            "turn": match.turn
-        })
-        await broadcast(match, payload_start)
-        print(f"[WS Start] Отправлен game_start обоим игрокам для {match.id}")
+            print(f"[WS Start] game_loop уже работает для {match.id} (is_running={match.is_running})")
 
     elif match.white_connected and not match.black_connected:
         if not match.black_disconnect_task or match.black_disconnect_task.done():
