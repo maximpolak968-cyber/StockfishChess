@@ -19,6 +19,9 @@ from app.core.config import (
 from app.core.database import init_db, _run_db_migration, close_db_pool
 from app.core.game_store import clear_all_game_data
 
+# 2.1. Импортируем web_handlers для регистрации всех эндпоинтов (webhook, WebSocket и т.д.)
+from app.handlers import web_handlers
+
 # 3. Настройка команд Telegram
 async def setup_bot_commands():
     commands_list = [
@@ -87,7 +90,9 @@ async def lifespan(app_instance: FastAPI):
         pass
 
     await bot.delete_webhook(drop_pending_updates=False)
-    await bot.set_webhook(f"{PUBLIC_BASE}/webhook/{WEBHOOK_SECRET}")
+    webhook_url = f"{PUBLIC_BASE.rstrip('/')}/webhook/{WEBHOOK_SECRET}"
+    await bot.set_webhook(webhook_url)
+    print(f"[Bot] Webhook установлен: {webhook_url}")
     await setup_bot_commands()
 
     # Stockfish-анализ
