@@ -452,6 +452,8 @@ async def ws_game(ws: WebSocket, mid: str,
     both_players_assigned = (match.white_tg is not None and match.black_tg is not None)
     both_players_connected = (match.white_connected and match.black_connected)
     
+    print(f"[WS Start Check] {match.id}: assigned={both_players_assigned} (W:{match.white_tg}, B:{match.black_tg}), connected={both_players_connected} (W:{match.white_connected}, B:{match.black_connected})")
+    
     if both_players_assigned and both_players_connected and not match.ended:
         print(f"[WS Start] Оба игрока подключены к {match.id}")
 

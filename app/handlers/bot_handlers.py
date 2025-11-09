@@ -207,6 +207,17 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
 
         print(f"[Invite] Игрок {user_id_str} присоединился к игре {mid} (играет {my_color_text})")
 
+        # ✅ КРИТИЧНО: Обновляем Match объект в памяти (если он уже там)
+        from app.handlers.web_handlers import ACTIVE_MATCHES_IN_MEMORY
+        if mid in ACTIVE_MATCHES_IN_MEMORY:
+            match_obj = ACTIVE_MATCHES_IN_MEMORY[mid]
+            if is_white_token:
+                match_obj.white_tg = joiner_tg_id
+                print(f"[Invite] Обновлен white_tg в Match объекте для {mid}")
+            else:
+                match_obj.black_tg = joiner_tg_id
+                print(f"[Invite] Обновлен black_tg в Match объекте для {mid}")
+
         try:
             creator_user_info = await bot.get_chat(int(creator_id))
             creator_name = f"@{creator_user_info.username}" if creator_user_info.username else creator_user_info.full_name
