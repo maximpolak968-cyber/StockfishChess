@@ -1626,6 +1626,12 @@ async def handle_bot_rematch_instant(callback: types.CallbackQuery):
         [InlineKeyboardButton(text="🤖 Играть с Ботом", url=game_link(mid, token=white_token))]
     ])
 
+    # Очищаем старые сообщения с кнопками
+    try:
+        await callback.message.delete()
+    except:
+        pass
+
     await callback.message.answer(
         f"🤖 **Новая игра с ботом создана!**\n\n"
         f"🎮 Вы играете **белыми**\n"

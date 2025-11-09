@@ -473,6 +473,12 @@ function connect() {
         drawBtn.disabled = !amPlayer || isEnded;
       }
 
+      // ✅ НОВОЕ: Скрываем кнопку реванша для игр с ботом
+      const rematchBtn = document.getElementById('rematchBtn');
+      if (isBotGame) {
+        rematchBtn.style.display = 'none';
+      }
+
       // ❗️ ИСПРАВЛЕНИЕ: Сохранение UID для переподключения (НЕ удаляем при isEnded)
       if (msg.uid_for_storage) {
           localStorage.setItem('chess_uid', msg.uid_for_storage);
@@ -508,9 +514,13 @@ function connect() {
         document.getElementById('match-info').textContent = 'Игра завершена';
         // Показываем кнопку реванша при переподключении к завершенной игре (НЕ для бота)
         const rematchBtn = document.getElementById('rematchBtn');
-        if (rematchBtn && !isBotGame) {
-          rematchBtn.style.display = 'inline-block';
-          rematchBtn.disabled = false;
+        if (rematchBtn) {
+          if (isBotGame) {
+            rematchBtn.style.display = 'none';
+          } else {
+            rematchBtn.style.display = 'inline-block';
+            rematchBtn.disabled = false;
+          }
         }
       }
       setTimeout(fitBoard, 0);

@@ -380,6 +380,19 @@ async def ws_game(ws: WebSocket, mid: str,
         return ({"name": white_name, "rating": white_rating}, {"name": black_name, "rating": black_rating})
 
     white_player_snap, black_player_snap = await get_player_details(match) # ❗️ await
+    
+    # ✅ Получаем флаг is_bot_game из БД если он не установлен
+    is_bot_game = getattr(match, 'is_bot_game', False)
+    if not is_bot_game:
+        conn_bot_check = await db_connect()
+        try:
+            bot_row = await conn_bot_check.fetchrow("SELECT is_bot_game FROM games WHERE match_id=$1", match.id)
+            if bot_row:
+                is_bot_game = bot_row['is_bot_game'] or False
+                match.is_bot_game = is_bot_game
+        finally:
+            await db_release(conn_bot_check)
+    
     await ws.send_text(json.dumps({
     "type": "snapshot",
     "match": {
@@ -390,7 +403,7 @@ async def ws_game(ws: WebSocket, mid: str,
         "white_time": match.white_time_left_ms,
         "black_time": match.black_time_left_ms,
         "base_sec": match.base_sec,
-        "is_bot_game": getattr(match, 'is_bot_game', False) # Передаем флаг bot игры
+        "is_bot_game": is_bot_game # Передаем флаг bot игры
     },
     "my_color": my_color,
     "token": socket_secret_token,
@@ -1014,6 +1027,13 @@ async def ws_game(ws: WebSocket, mid: str,
                     )
                 finally:
                     await db_release(conn)
+
+                # ✅ КРИТИЧНО: Создаём Match объект и добавляем в память
+                new_match = Match(mid=new_match_id, base_sec=base_sec, inc_sec=inc_sec)
+                new_match.white_tg = new_white_tg
+                new_match.black_tg = new_black_tg
+                ACTIVE_MATCHES_IN_MEMORY[new_match_id] = new_match
+                print(f"[Rematch] Матч {new_match_id} создан и добавлен в кэш")
 
                 # Удаляем предложение из Redis
                 await delete_rematch_offer(offer_id, creator_id, opponent_id)
