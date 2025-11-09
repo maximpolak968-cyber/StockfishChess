@@ -210,7 +210,7 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
         # ✅ КРИТИЧНО: Создаем Match объект если его нет в памяти
         from app.handlers.web_handlers import ACTIVE_MATCHES_IN_MEMORY
         from app.game.state import Match
-        
+
         if mid not in ACTIVE_MATCHES_IN_MEMORY:
             # Загружаем игру из БД
             conn_match = await db_connect()
@@ -224,7 +224,7 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
                     print(f"[Invite] Match объект создан для {mid}")
             finally:
                 await db_release(conn_match)
-        
+
         # Обновляем tg_id второго игрока
         if mid in ACTIVE_MATCHES_IN_MEMORY:
             match_obj = ACTIVE_MATCHES_IN_MEMORY[mid]
@@ -261,7 +261,7 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
             [InlineKeyboardButton(text="🤝 Создать игру для друга", callback_data="cmd_invite")],
             [InlineKeyboardButton(text="💼 Кошелек", callback_data="cmd_wallet")],
             [InlineKeyboardButton(text="🏆 Мой рейтинг", callback_data="cmd_rating")],
-            [InlineKeyboardButton(text="🏅 Топ-10 игроков", callback_data="cmd_top")],
+            [InlineKeyboardButton(text="🏅 Топ-100 игроков", callback_data="cmd_top")],
             [InlineKeyboardButton(text="💬 Поддержка", callback_data="cmd_support")],
             [InlineKeyboardButton(text="👥 Сообщество", callback_data="cmd_community")],
             [InlineKeyboardButton(text="📜 Правила игры", callback_data="cmd_tos")]
@@ -943,28 +943,28 @@ async def process_invite_custom_stake(m: types.Message, state: FSMContext):
 async def cb_copy_invite_link(c: types.CallbackQuery):
     """Обработчик копирования ссылки приглашения"""
     await c.answer()
-    
+
     user_id = str(c.from_user.id)
-    
+
     # Получаем ссылку из Redis
     from app.instances import redis
     invite_link = await redis.get(f"invite_link:{user_id}")
-    
+
     if not invite_link:
         await c.answer("❌ Ссылка устарела", show_alert=True)
         return
-    
+
     # Декодируем если это bytes
     if isinstance(invite_link, bytes):
         invite_link = invite_link.decode()
-    
+
     # Отправляем ссылку в отдельном сообщении для удобного копирования
     await c.message.answer(
         f"📋 <b>Ссылка для друга:</b>\n\n"
         f"<code>{invite_link}</code>\n\n"
         f"Нажмите на ссылку чтобы скопировать"
     )
-    
+
     await c.answer("✅ Ссылка отправлена!", show_alert=False)
 
 @router.callback_query(F.data.startswith("invite_stake_"))
@@ -1562,8 +1562,8 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
                 f"🆔 <b>ID партии:</b> <code>{mid}</code>\n"
                 f"━━━━━━━━━━━━━━━━━━\n\n"
                 f"⏰ У вас 5 минут, чтобы принять решение:",
-                chat_id=white_msg_to_edit.chat.id, 
-                message_id=white_msg_to_edit.message_id, 
+                chat_id=white_msg_to_edit.chat.id,
+                message_id=white_msg_to_edit.message_id,
                 reply_markup=kb_confirm
             )
         else:
@@ -1584,7 +1584,7 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
             except:
                 pass
     except Exception as e:
-        print(f"[TG Error] Не смог уведомить Белых ({white_user_id}): {e}")
+        print(f"[Match Confirm] Ошибка отправки белым: {e}")
 
     try:
         if black_msg_to_edit:
@@ -1597,8 +1597,8 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
                 f"🆔 <b>ID партии:</b> <code>{mid}</code>\n"
                 f"━━━━━━━━━━━━━━━━━━\n\n"
                 f"⏰ У вас 5 минут, чтобы принять решение:",
-                chat_id=black_msg_to_edit.chat.id, 
-                message_id=black_msg_to_edit.message_id, 
+                chat_id=black_msg_to_edit.chat.id,
+                message_id=black_msg_to_edit.message_id,
                 reply_markup=kb_confirm
             )
         else:
@@ -1619,7 +1619,7 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
             except:
                 pass
     except Exception as e:
-        print(f"[TG Error] Не смог уведомить Черных ({black_user_id}): {e}")
+        print(f"[Match Confirm] Ошибка отправки черным: {e}")
     # --- (Конец) Код, если соперник найден ---
 
 
@@ -2198,7 +2198,7 @@ async def handle_match_confirm(callback: types.CallbackQuery):
         from app.game.logic import load_match_from_db
         from app.game.state import Match
         from app.core.game_store import load_game_state
-        
+
         game_row = await load_match_from_db(match_id)
         if game_row:
             store_data = await load_game_state(match_id)
@@ -2333,3 +2333,84 @@ async def handle_match_decline(callback: types.CallbackQuery):
         print(f"[Match Decline] Ошибка уведомления оппонента: {e}")
 
     print(f"[Match Decline] Матч {match_id} отменен игроком {user_id}")
+
+# --- Команда /top ---
+@router.message(Command("top"))
+async def cmd_top(m: types.Message):
+    """Топ 100 игроков по рейтингу"""
+    conn = await db_connect()
+    try:
+        # Получаем топ-100 игроков
+        rows = await conn.fetch("SELECT username, elo FROM users WHERE is_banned = 0 ORDER BY elo DESC LIMIT 100")
+        if not rows:
+            await m.answer("Пока нет игроков в базе")
+            return
+
+        lines = ["🏆 <b>Топ-100 игроков</b>\n"]
+        for i, r in enumerate(rows, start=1):
+            name = r['username'] or "???"
+            rating = r['elo']
+
+            # Добавляем медали для топ-3
+            if i == 1:
+                medal = "🥇"
+            elif i == 2:
+                medal = "🥈"
+            elif i == 3:
+                medal = "🥉"
+            else:
+                medal = f"{i}."
+
+            lines.append(f"{medal} {name} — {rating}")
+
+        await m.answer("\n".join(lines))
+    except Exception as e:
+        print(f"[TG] Ошибка /top: {e}")
+        await m.answer(f"Ошибка при получении топа: {e}")
+    finally:
+        await db_release(conn)
+
+# --- Команда /rating ---
+@router.message(Command("rating"))
+async def cmd_rating(m: types.Message):
+    """Показать свой рейтинг и позицию в топе"""
+    user_id_str = str(m.from_user.id)
+
+    try:
+        # Получаем рейтинг игрока
+        rating = await get_rating(user_id_str)
+
+        # Получаем позицию в топе и общее количество игроков
+        conn = await db_connect()
+        try:
+            # Получаем позицию
+            row_pos = await conn.fetchrow(
+                "SELECT COUNT(*) as pos FROM users WHERE elo > $1 AND is_banned = 0",
+                rating
+            )
+            position = int(row_pos['pos']) + 1 if row_pos else 1
+
+            # Получаем общее количество игроков
+            row_total = await conn.fetchrow(
+                "SELECT COUNT(*) as total FROM users WHERE is_banned = 0"
+            )
+            total_players = int(row_total['total']) if row_total else 0
+
+            # Получаем имя пользователя
+            row_user = await conn.fetchrow(
+                "SELECT username FROM users WHERE tg_id = $1",
+                user_id_str
+            )
+            username = row_user['username'] if row_user and row_row_user['username'] else "Игрок"
+        finally:
+            await db_release(conn)
+
+        await m.answer(
+            f"📊 <b>Статистика игрока</b>\n\n"
+            f"👤 Имя: <b>{username}</b>\n"
+            f"🎯 Рейтинг: <b>{rating}</b>\n"
+            f"📍 Позиция в топе: <b>#{position}</b> из {total_players}"
+        )
+    except Exception as e:
+        print(f"[TG] Ошибка /rating: {e}")
+        await m.answer(f"Ошибка получения рейтинга: {e}")

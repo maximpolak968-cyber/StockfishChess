@@ -450,11 +450,19 @@ async def ws_game(ws: WebSocket, mid: str,
             await conn.close()
 
     # ✅ ИСПРАВЛЕНО: Логика старта игры - проверяем что оба игрока назначены И подключены
+    # Особая обработка для игр с ботом
+    is_bot_game = getattr(match, 'is_bot_game', False)
+    
     both_players_assigned = (match.white_tg is not None and match.black_tg is not None and 
                             match.white_tg != '' and match.black_tg != '')
-    both_players_connected = (match.white_connected and match.black_connected)
     
-    print(f"[WS Start Check] {match.id}: assigned={both_players_assigned} (W:{match.white_tg}, B:{match.black_tg}), connected={both_players_connected} (W:{match.white_connected}, B:{match.black_connected}), is_running={match.is_running}")
+    # Для игр с ботом: черные (бот) всегда считаются подключенными
+    if is_bot_game:
+        both_players_connected = match.white_connected  # Только белые должны подключиться
+    else:
+        both_players_connected = (match.white_connected and match.black_connected)
+    
+    print(f"[WS Start Check] {match.id}: assigned={both_players_assigned} (W:{match.white_tg}, B:{match.black_tg}), connected={both_players_connected} (W:{match.white_connected}, B:{match.black_connected}), is_running={match.is_running}, is_bot={is_bot_game}")
     
     if both_players_assigned and both_players_connected and not match.ended:
         print(f"[WS Start] Оба игрока подключены к {match.id}")
@@ -859,10 +867,27 @@ async def ws_game(ws: WebSocket, mid: str,
             elif mtype == "draw_offer":
                 if not is_player: continue
                 if match.ended: continue
+                
+                # Блокируем предложение ничьей для игр с ботом
+                if is_bot_game:
+                    await ws.send_text(json.dumps({"type": "error", "message": "Нельзя предложить ничью боту"}))
+                    continue
 
-                # Отправляем предложение ничьи только через WebSocket (показываем модальное окно в игре)
+                # Отправляем предложение ничьи только сопернику через WebSocket
                 payload = json.dumps({"type": "draw_offer"})
-                await broadcast(match, payload, exclude=ws)
+                opponent_id = match.black_tg if uid == match.white_tg else match.white_tg
+                
+                # Отправляем только сопернику
+                for other_ws, other_uid in list(match.sockets.items()):
+                    if other_uid == opponent_id:
+                        try:
+                            await other_ws.send_text(payload)
+                            print(f"[Draw Offer] Предложение ничьей от {uid} отправлено {opponent_id}")
+                        except Exception as e:
+                            print(f"[Draw Offer] Ошибка отправки: {e}")
+                
+                # Подтверждение отправителю
+                await ws.send_text(json.dumps({"type": "draw_offer_sent"}))
 
             elif mtype == "draw_accept":
                 if not is_player: continue

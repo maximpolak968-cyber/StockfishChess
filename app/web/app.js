@@ -638,6 +638,13 @@ function connect() {
       return;
     }
 
+    if (msg.type === 'draw_offer_sent') {
+      // Визуальное подтверждение что предложение отправлено
+      const statusEl = document.getElementById('status');
+      statusEl.textContent = '🤝 Предложение ничьей отправлено сопернику...';
+      return;
+    }
+
     if (msg.type === 'draw_declined') {
       if (!isEnded && amPlayer) {
         // Обновляем статус
