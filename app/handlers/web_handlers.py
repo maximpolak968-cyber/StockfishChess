@@ -204,9 +204,11 @@ async def ws_game(ws: WebSocket, mid: str,
         # 4. Собираем объект Match
         match = Match.from_db_data(mid, game_row, store_data)
 
-        if game_row['result']: # Проверяем 'result' из game_row
+        # ✅ ИСПРАВЛЕНИЕ: Проверяем завершенность из БД (game_row), а не из объекта match
+        game_result = game_row.get('result')
+        if game_result is not None and game_result != '':
             match.ended = True # Помечаем как завершенную
-            print(f"[WS] {mid} - это завершенная игра. Разрешаем переподключение для реванша.")
+            print(f"[WS] {mid} - это завершенная игра (result={game_result}). Разрешаем переподключение для реванша.")
         else:
             # 5. Добавляем в "горячий" кэш
             ACTIVE_MATCHES_IN_MEMORY[mid] = match
@@ -218,6 +220,7 @@ async def ws_game(ws: WebSocket, mid: str,
 
     # ✅ КАПЧА ОТКЛЮЧЕНА (для тестирования)
     print(f"[SECURITY] Captcha disabled - allowing connection")
+    print(f"[WS Auth] Матч {mid} статус: ended={match.ended}, is_running={match.is_running}")
 
     if match.ended:
         await ws.send_text(json.dumps({
@@ -1003,8 +1006,8 @@ async def ws_game(ws: WebSocket, mid: str,
                     await conn.execute(
                         """INSERT INTO games
                            (match_id, white_tg_id, black_tg_id, fen, base_sec, inc_sec,
-                            stake_cents, ts_start, white_token, black_token)
-                           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8, $9)""",
+                            stake_cents, ts_start, white_token, black_token, result, settled)
+                           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8, $9, NULL, 0)""",
                         new_match_id, new_white_tg, new_black_tg,
                         "startpos", base_sec, inc_sec, stake_cents,
                         white_token, black_token

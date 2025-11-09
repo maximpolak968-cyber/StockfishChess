@@ -644,6 +644,11 @@ function connect() {
     if (msg.type === 'rematch_accepted') {
       if (msg.game_link) {
         document.getElementById('status').textContent = 'Реванш принят! Переход к игре...';
+        
+        // ✅ ИСПРАВЛЕНИЕ: Очищаем старый UID перед переходом к новой игре
+        localStorage.removeItem('chess_uid');
+        console.log('[Rematch] Cleared old UID, redirecting to new game');
+        
         setTimeout(() => {
           window.location.href = msg.game_link;
         }, 1000);
