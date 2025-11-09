@@ -83,11 +83,11 @@
     <div class="modal-content">
       <h3>🔐 Проверка безопасности</h3>
       <p style="margin: 20px 0;">Пожалуйста, подтвердите что вы не робот</p>
-      <div id="turnstile-widget" style="display: flex; justify-content: center; margin: 20px 0;"></div>
+      <div id="turnstile-widget" style="display: flex; justify-content: center; align-items: center; margin: 20px 0; min-height: 65px;"></div>
+      <p id="captchaError" style="color: #ff4444; margin: 10px 0; display: none; font-size: 0.95em;"></p>
       <div class="modal-buttons">
-        <button id="captchaSubmitBtn" class="btn-success" disabled>✅ Подключиться</button>
+        <button id="captchaSubmitBtn" class="btn-success" disabled>⏳ Загрузка...</button>
       </div>
-      <p id="captchaError" style="color: red; margin-top: 10px; display: none;">Неверный ответ! Попробуйте ещё раз.</p>
       <p style="color: #666; font-size: 0.9em; margin-top: 10px;">Это защита от ботов 🤖</p>
     </div>
   </div>
