@@ -111,4 +111,5 @@ class FSMStates(StatesGroup):
     # [REMATCH WITH STAKES]
     rematch_offer_enter_stake = State()
     rematch_counter_enter_stake = State()
+    waiting_for_rematch_stake = State()
     waiting_for_time_control = State()

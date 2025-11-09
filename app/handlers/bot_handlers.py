@@ -2149,7 +2149,7 @@ async def handle_support_message(m: types.Message, state: FSMContext):
 
 @router.callback_query(F.data.startswith("rematch_from_bot:"))
 async def cb_rematch_from_bot(c: types.CallbackQuery, state: FSMContext):
-    """Обработчик кнопки реванша из Telegram"""
+    """Обработчик кнопки реванша с ботом - создает игру автоматически"""
     try:
         parts = c.data.split(":")
         if len(parts) != 3:
@@ -2157,31 +2157,59 @@ async def cb_rematch_from_bot(c: types.CallbackQuery, state: FSMContext):
             return
         
         _, old_match_id, opponent_id = parts
-        creator_id = str(c.from_user.id)
         
-        # Запускаем FSM для выбора ставки
+        # Проверяем что это действительно бот
+        if opponent_id != "BOT":
+            await c.answer("❌ Эта функция только для игры с ботом", show_alert=True)
+            return
+        
+        user_id_str = str(c.from_user.id)
         await state.clear()
-        await state.update_data(
-            rematch_opponent=opponent_id,
-            rematch_old_match=old_match_id
-        )
-        await state.set_state(FSMStates.waiting_for_rematch_stake)
+        
+        # Создаем новую игру с ботом (игрок всегда белые, бот черные)
+        mid = uuid.uuid4().hex[:8]
+        white_token = uuid.uuid4().hex
+        black_token = uuid.uuid4().hex
+        
+        white_tg_id = normalize_tg_id(user_id_str)
+        black_tg_id = "BOT"
+        
+        conn = await db_connect()
+        try:
+            await conn.execute(
+                """
+                INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                ON CONFLICT (match_id) DO NOTHING
+                """,
+                mid, white_tg_id, black_tg_id, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS, 'startpos', 0, white_token, black_token, True
+            )
+            print(f"[Bot Rematch] Игра {mid} создана: {user_id_str} (Игрок) vs BOT")
+        except Exception as e:
+            print(f"[Bot Rematch] Ошибка создания игры: {e}")
+            await c.answer("❌ Ошибка при создании игры", show_alert=True)
+            return
+        finally:
+            await db_release(conn)
+        
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🤖 Играть с Ботом", url=game_link(mid, token=white_token))]
+        ])
         
         await c.message.edit_text(
-            "💰 **Настройка реванша**\n\n"
-            "Выберите ставку для новой игры:",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🆓 Бесплатно ($0.00)", callback_data="rematch_stake_0")],
-                [InlineKeyboardButton(text="💵 $0.50", callback_data="rematch_stake_50")],
-                [InlineKeyboardButton(text="💵 $1.00", callback_data="rematch_stake_100")],
-                [InlineKeyboardButton(text="💵 $2.00", callback_data="rematch_stake_200")],
-                [InlineKeyboardButton(text="💵 $5.00", callback_data="rematch_stake_500")],
-                [InlineKeyboardButton(text="❌ Отмена", callback_data="rematch_cancel")]
-            ])
+            f"🤖 **Новая игра с ботом создана!**\n\n"
+            f"🎮 Вы играете **белыми**\n"
+            f"🤖 Противник: **Stockfish Bot**\n"
+            f"🆔 ID партии: <code>{mid}</code>\n\n"
+            f"💡 Это тренировочный режим - ставки не работают",
+            reply_markup=kb
         )
-        await c.answer()
+        await c.answer("✅ Игра создана!")
+        
     except Exception as e:
         print(f"[Rematch Callback] Ошибка: {e}")
+        import traceback
+        traceback.print_exc()
         await c.answer("❌ Произошла ошибка", show_alert=True)
 
 @router.callback_query(F.data.startswith("support_reply_"), StateFilter("*"))
@@ -2399,58 +2427,7 @@ async def handle_rematch_accept(callback: types.CallbackQuery, state: FSMContext
         # На всякий случай чистим предложение, если оно еще существует
         await delete_rematch_offer(offer_id)
 
-@router.callback_query(F.data.startswith("rematch_from_bot:"))
-async def handle_rematch_from_bot(callback: types.CallbackQuery, state: FSMContext):
-    """✅ НОВОЕ: Запускает FSM диалог для ввода ставки реванша"""
-    await callback.answer()
 
-    try:
-        # Парсим данные: rematch_from_bot:{match_id}:{opponent_id}
-        parts = callback.data.split(":", 2)
-        if len(parts) != 3:
-            await callback.message.answer("❌ Неверный формат запроса.")
-            return
-
-        _, old_match_id, opponent_id = parts
-        requester_id = str(callback.from_user.id)
-
-        # Проверяем, нет ли активного предложения от этого игрока
-        from app.core.game_store import get_user_rematch_offer
-        existing_offer = await get_user_rematch_offer(requester_id)
-        if existing_offer:
-            await callback.message.answer("⏳ У вас уже есть активное предложение реванша. Дождитесь ответа или отмените его.")
-            return
-
-        # Сохраняем данные в FSM state
-        await state.update_data(
-            rematch_match_id=old_match_id,
-            rematch_opponent_id=opponent_id
-        )
-
-        # Получаем баланс игрока
-        from app.core.wallet import get_balance
-        balance, _ = await get_balance(requester_id)
-
-        # Запускаем FSM диалог для ввода ставки
-        await state.set_state(FSMStates.rematch_offer_enter_stake)
-
-        await callback.message.answer(
-            f"💰 Введите ставку для реванша в долларах:\n\n"
-            f"💼 Ваш баланс: ${balance/100:.2f}\n\n"
-            f"Примеры: 0 (бесплатно), 1, 5, 10",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🆓 Бесплатно", callback_data="rematch_stake:0"),
-                 InlineKeyboardButton(text="$1", callback_data="rematch_stake:100")],
-                [InlineKeyboardButton(text="$5", callback_data="rematch_stake:500"),
-                 InlineKeyboardButton(text="$10", callback_data="rematch_stake:1000")],
-                [InlineKeyboardButton(text="✏️ Своя ставка", callback_data="rematch_custom_stake")],
-                [InlineKeyboardButton(text="❌ Отмена", callback_data="cancel_rematch")]
-            ])
-        )
-
-    except Exception as e:
-        print(f"[Rematch] Ошибка запуска FSM: {e}")
-        await callback.message.answer(f"❌ Произошла ошибка: {e}")
 
 @router.callback_query(F.data == "cancel_rematch")
 async def handle_cancel_rematch(callback: types.CallbackQuery, state: FSMContext):
