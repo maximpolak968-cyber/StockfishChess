@@ -106,15 +106,6 @@ app.mount("/web/static", StaticFiles(directory="app/web/static"), name="web_stat
 
 # --- Статические и Health-Check роуты ---
 
-
-@app.post("/api/veriodes = result.get("error-codes", [])
-                    print(f"[Turnstile] Verification failed: {error_codes}")
-                    return JSONResponse({"success": False, "error": "Verification failed", "error-codes": error_codes}, status_code=400)
-
-    except Exception as e:
-        print(f"[Turnstile] Error: {e}")
-        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
-
 @app.get("/")
 async def root(): 
     return {"ok": True, "msg": "Chess bot is up"}
