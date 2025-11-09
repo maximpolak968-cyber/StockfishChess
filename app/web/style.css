@@ -42,17 +42,11 @@ body {
   margin: 0 auto;
 }
 
-/* Desktop: увеличиваем контент для лучшей видимости */
+/* Desktop: ПОЛНОЭКРАННЫЙ режим - убраны все ограничения max-width */
 @media (min-width: 768px) {
   .app {
-    max-width: 95vw;
     padding: 20px;
     gap: 12px;
-  }
-  
-  #board {
-    width: min(80vw, 650px);
-    max-width: 650px;
   }
   
   .panel {
@@ -69,15 +63,10 @@ body {
   }
 }
 
-/* Большие экраны: максимальный размер для комфортной игры */
+/* Большие экраны: еще больше padding */
 @media (min-width: 1200px) {
   .app {
-    max-width: 95vw;
-  }
-  
-  #board {
-    width: min(70vw, 750px);
-    max-width: 750px;
+    padding: 30px;
   }
   
   .panel {
@@ -90,11 +79,10 @@ body {
   }
 }
 
-/* Очень большие экраны: еще больше доска */
+/* Очень большие экраны: ПОЛНОЭКРАННЫЙ режим без ограничений */
 @media (min-width: 1600px) {
   #board {
-    width: min(60vw, 800px);
-    max-width: 800px;
+    width: 90vw;
   }
 }
 
@@ -278,8 +266,8 @@ body {
 }
 
 #board { 
-  width:min(85vw, 480px); 
-  max-width:480px; 
+  width: 95vw;
+  max-width: 100%;
   margin:0 auto;
   filter: brightness(1.02);
 }

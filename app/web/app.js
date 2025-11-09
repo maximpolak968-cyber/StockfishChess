@@ -405,6 +405,38 @@ function handleOpponentDisconnected(data) {
 function handleGameResume(data) {
   console.log('Game resumed:', data);
 
+  // ✅ КРИТИЧНО: НЕ меняем myColor - он УЖЕ установлен из snapshot!
+  // amPlayer тоже уже известен
+  console.log('Reconnect detected: keeping myColor=', myColor, 'amPlayer=', amPlayer);
+
+  // ✅ КРИТИЧНО: Пересоздаем доску для reconnect!
+  const fen = data.fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  
+  if (typeof Chess !== 'undefined') {
+    game = new Chess(fen === 'startpos' ? undefined : fen);
+  }
+  
+  if (typeof Chessboard !== 'undefined' && board) {
+    // Уничтожаем старую доску если существует
+    if (typeof board.destroy === 'function') {
+      board.destroy();
+    }
+    
+    // Создаем новую доску с СОХРАНЕННЫМИ настройками (myColor и amPlayer не меняются!)
+    const config = {
+      draggable: amPlayer,
+      position: fen === 'startpos' ? 'start' : fen,
+      orientation: myColor === 'black' ? 'black' : 'white',
+      pieceTheme: '/web/static/img/{piece}.png',
+      onDragStart: onDragStart,
+      onDrop: onDrop,
+      onSnapEnd: onSnapEnd
+    };
+    
+    board = Chessboard('board', config);
+    console.log('Board recreated with draggable:', amPlayer, 'orientation:', myColor);
+  }
+
   // Обновляем имена игроков
   if (data.white_player) {
     document.getElementById('player_w').textContent = `${data.white_player.name} (${data.white_player.rating})`;
@@ -422,7 +454,17 @@ function handleGameResume(data) {
   }
   lastServerTime = { white: whiteTime, black: blackTime };
 
+  // ✅ КРИТИЧНО: Включаем кнопки для игрока (amPlayer уже установлен из snapshot)
+  if (amPlayer) {
+    const resignBtn = document.getElementById('resignBtn');
+    const drawBtn = document.getElementById('drawBtn');
+    if (resignBtn) resignBtn.removeAttribute('disabled');
+    if (drawBtn) drawBtn.removeAttribute('disabled');
+    console.log('Buttons enabled for player');
+  }
+
   updateTimers();
+  startTimerTick();
   updateStatus('Игра возобновлена');
 }
 

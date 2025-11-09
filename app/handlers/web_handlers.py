@@ -457,7 +457,9 @@ async def ws_game(ws: WebSocket, mid: str,
         "white_player": white_player,
         "black_player": black_player,
         "white_time": match.white_time_left_ms,
-        "black_time": match.black_time_left_ms
+        "black_time": match.black_time_left_ms,
+        "fen": match.fen,
+        "turn": match.turn
         }) 
         await broadcast(match, payload_resume)
 
