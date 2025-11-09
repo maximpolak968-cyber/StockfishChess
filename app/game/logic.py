@@ -53,8 +53,13 @@ async def broadcast(match: Match, payload: str, exclude: Optional[WebSocket] = N
             del match.sockets[s]
 
 async def _disconnect_countdown(match: Match, color: str, bot_instance, matches_dict: Dict):
-    """(Без изменений) Таймер обратного отсчета."""
+    """Таймер обратного отсчета при отключении игрока."""
     try:
+        # ✅ КРИТИЧЕСКОЕ ИСПРАВЛЕНИЕ: Проверяем ended ДО запуска таймера
+        if match.ended:
+            print(f"[Disconnect] {match.id}: Игра уже завершена, таймер не запускается.")
+            return
+
         player_name = "White" if color == 'white' else "Black"
         print(f"[Disconnect] {match.id}: Таймер {RECONNECT_GRACE_PERIOD_SEC} сек. запущен для {player_name}.")
         await asyncio.sleep(RECONNECT_GRACE_PERIOD_SEC)

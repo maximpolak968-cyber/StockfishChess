@@ -836,81 +836,32 @@ async def ws_game(ws: WebSocket, mid: str,
                 await broadcast(match, payload, exclude=ws)
 
             elif mtype == "rematch_request":
-                if not is_player: continue
-
-                if not match.ended:
-                    await ws.send_text(json.dumps({"type": "error", "message": "Game not ended yet"}))
+                if not is_player or not match.ended:
                     continue
 
-                # Определяем ID оппонента
-                opponent_id = None
-                if uid == match.white_tg:
-                    opponent_id = match.black_tg
-                elif uid == match.black_tg:
-                    opponent_id = match.white_tg
-
+                # Определяем оппонента
+                opponent_id = match.black_tg if uid == match.white_tg else match.white_tg
                 if not opponent_id:
-                    await ws.send_text(json.dumps({"type": "error", "message": "Opponent not found"}))
+                    await ws.send_text(json.dumps({"type": "error", "message": "opponent_not_found"}))
                     continue
 
-                # Для бота - создаем игру сразу
-                if opponent_id == "BOT":
-                    new_mid = uuid.uuid4().hex[:8]
-                    white_token = uuid.uuid4().hex
-                    black_token = uuid.uuid4().hex
-
-                    white_tg_id = normalize_tg_id(uid)
-                    black_tg_id = "BOT"
-
-                    conn = await db_connect()
-                    try:
-                        await conn.execute(
-                            """
-                            INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
-                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                            ON CONFLICT (match_id) DO NOTHING
-                            """,
-                            new_mid, white_tg_id, black_tg_id, match.base_sec, match.inc_ms // 1000, 'startpos', 0, white_token, black_token, True
-                        )
-
-                        new_match_url = f"{PUBLIC_BASE}/web/index.html?mid={new_mid}&token={white_token}"
-                        await ws.send_text(json.dumps({
-                            "type": "rematch_accepted",
-                            "new_match_url": new_match_url
-                        }))
-                        print(f"[Bot Rematch] Создана игра {new_mid} для {uid}")
-                    finally:
-                        await db_release(conn)
+                # Проверяем игру с ботом
+                is_bot_game = getattr(match, "is_bot_game", False)
+                if is_bot_game:
+                    await ws.send_text(json.dumps({"type": "error", "message": "no_rematch_with_bot"}))
                     continue
 
-                # Для обычных игр - отправляем предложение через WebSocket ВСЕМ подключенным
-                payload = json.dumps({"type": "rematch_offer", "from_player": uid})
-                await broadcast(match, payload, exclude=ws)
-
-                await ws.send_text(json.dumps({"type": "rematch_pending"}))
-                print(f"[Rematch] Игрок {uid} предложил реванш в игре {match.id}")
-                continue
-
-            elif mtype == "rematch_accept":
-                if not is_player:
-                    continue
-
-                if not match.ended:
-                    await ws.send_text(json.dumps({"type": "error", "message": "Game not ended yet"}))
-                    continue
-
-                # Получаем данные старой игры
+                # Получаем настройки старой игры
                 conn = await db_connect()
                 try:
-                    old_game = await conn.fetchrow("SELECT base_sec, inc_sec, stake_cents, is_bot_game FROM games WHERE match_id=$1", match.id)
+                    old_game = await conn.fetchrow("SELECT base_sec, inc_sec, stake_cents FROM games WHERE match_id=$1", match.id)
                     if not old_game:
-                        await ws.send_text(json.dumps({"type": "error", "message": "Old game not found"}))
+                        await ws.send_text(json.dumps({"type": "error", "message": "game_data_not_found"}))
                         continue
 
                     base_sec = int(old_game['base_sec'] or 300)
                     inc_sec = int(old_game['inc_sec'] or 0)
                     stake_cents = int(old_game['stake_cents'] or 0)
-                    is_bot_game = old_game.get('is_bot_game', False)
                 finally:
                     await db_release(conn)
 
@@ -926,65 +877,67 @@ async def ws_game(ws: WebSocket, mid: str,
                     await conn.execute(
                         """INSERT INTO games
                            (match_id, white_tg_id, black_tg_id, fen, base_sec, inc_sec,
-                            stake_cents, ts_start, white_token, black_token, is_bot_game)
-                           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8, $9, $10)""",
+                            stake_cents, ts_start, white_token, black_token)
+                           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8, $9)""",
                         new_match_id, new_white_tg, new_black_tg,
-                        "startpos", base_sec, inc_sec, stake_cents,
-                        white_token, black_token, is_bot_game
+                        "startpos",
+                        base_sec, inc_sec, stake_cents,
+                        white_token, black_token
                     )
-
-                    # Формируем ссылки для обоих игроков
-                    white_url = f"{PUBLIC_BASE}/web/index.html?mid={new_match_id}&token={white_token}"
-                    black_url = f"{PUBLIC_BASE}/web/index.html?mid={new_match_id}&token={black_token}"
-
-                    # Отправляем ссылки через WebSocket
-                    for socket, socket_uid in list(match.sockets.items()):
-                        try:
-                            if socket_uid == new_white_tg:
-                                await socket.send_text(json.dumps({
-                                    "type": "rematch_accepted",
-                                    "new_match_url": white_url
-                                }))
-                            elif socket_uid == new_black_tg:
-                                await socket.send_text(json.dumps({
-                                    "type": "rematch_accepted",
-                                    "new_match_url": black_url
-                                }))
-                        except Exception as e:
-                            print(f"[Rematch] Ошибка отправки ссылки игроку {socket_uid}: {e}")
-
-                    # Отправляем уведомления в Telegram
-                    if bot_instance:
-                        try:
-                            if new_white_tg and new_white_tg != "BOT":
-                                await bot_instance.send_message(
-                                    int(new_white_tg),
-                                    f"🔄 Реванш начался!\n\n🎮 Вы играете белыми\n⏱ Контроль времени: {base_sec//60}+{inc_sec}\n💰 Ставка: ${stake_cents/100:.2f}\n\n[Открыть игру]({white_url})",
-                                    parse_mode="Markdown",
-                                    disable_web_page_preview=False
-                                )
-                            if new_black_tg and new_black_tg != "BOT":
-                                await bot_instance.send_message(
-                                    int(new_black_tg),
-                                    f"🔄 Реванш начался!\n\n🎮 Вы играете черными\n⏱ Контроль времени: {base_sec//60}+{inc_sec}\n💰 Ставка: ${stake_cents/100:.2f}\n\n[Открыть игру]({black_url})",
-                                    parse_mode="Markdown",
-                                    disable_web_page_preview=False
-                                )
-                        except Exception as e:
-                            print(f"[Rematch] Ошибка отправки Telegram уведомлений: {e}")
-
-                    print(f"[Rematch] Создана игра {new_match_id}: {new_white_tg}(W) vs {new_black_tg}(B)")
                 finally:
                     await db_release(conn)
-                continue
 
-            elif mtype == "rematch_decline":
-                if not is_player:
-                    continue
+                # Формируем ссылки
+                white_link = f"{PUBLIC_BASE}/web/index.html?mid={new_match_id}&token={white_token}"
+                black_link = f"{PUBLIC_BASE}/web/index.html?mid={new_match_id}&token={black_token}"
 
-                payload = json.dumps({"type": "rematch_declined"})
-                await broadcast(match, payload, exclude=ws)
-                print(f"[Rematch] Игрок {uid} отклонил реванш в игре {match.id}")
+                # Отправляем уведомления обоим игрокам
+                stake_text = f"💰 Ставка: ${stake_cents/100:.2f}" if stake_cents > 0 else "🆓 Бесплатная игра"
+
+                # Получаем имя создателя реванша
+                conn_name = await db_connect()
+                try:
+                    row_name = await conn_name.fetchrow("SELECT name FROM users WHERE tg_id=$1", uid)
+                    creator_name = row_name['name'] if row_name and row_name['name'] else f"Игрок {uid[:4]}"
+                finally:
+                    await db_release(conn_name)
+
+                # Уведомление создателю (текущий пользователь)
+                try:
+                    my_color = "БЕЛЫМИ" if uid == new_white_tg else "ЧЁРНЫМИ"
+                    my_link = white_link if uid == new_white_tg else black_link
+
+                    await bot.send_message(
+                        chat_id=int(uid),
+                        text=f"✅ Реванш создан! Вы играете {my_color}.\n\n{stake_text}\n🔗 Ссылка на игру:",
+                        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                            [InlineKeyboardButton(text="🎮 Играть", url=my_link)]
+                        ])
+                    )
+                except Exception as e:
+                    print(f"[Rematch] Ошибка отправки уведомления создателю: {e}")
+
+                # Отправляем предложение оппоненту В БОТ (не WebSocket!)
+                try:
+                    opponent_color = "БЕЛЫМИ" if opponent_id == new_white_tg else "ЧЁРНЫМИ"
+                    opponent_link = white_link if opponent_id == new_white_tg else black_link
+
+                    await bot.send_message(
+                        chat_id=int(opponent_id),
+                        text=f"🎮 {creator_name} предлагает реванш! Вы играете {opponent_color}.\n\n{stake_text}\n🔗 Нажмите чтобы играть:",
+                        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                            [InlineKeyboardButton(text="✅ Играть", url=opponent_link)]
+                        ])
+                    )
+                except Exception as e:
+                    print(f"[Rematch] Ошибка отправки предложения оппоненту: {e}")
+
+                # Отправляем подтверждение через WebSocket
+                await ws.send_text(json.dumps({
+                    "type": "rematch_pending"
+                }))
+
+                print(f"[Rematch] Новая игра создана: {new_match_id} (W:{new_white_tg}, B:{new_black_tg}), Ставка: {stake_cents}")
                 continue
 
             elif mtype == "telemetry":
@@ -1067,14 +1020,28 @@ async def ws_game(ws: WebSocket, mid: str,
     except WebSocketDisconnect:
         print(f"connection closed for {uid}")
     finally:
-        if ws in match.sockets: del match.sockets[ws]
-        if ws in match.socket_secrets: del match.socket_secrets[ws]
+        # --- ❗️ ВАЖНО: Проверка на отключение игрока ---
+        if ws in match.sockets:
+            del match.sockets[ws]
 
-        disconnected_player_color = None
+        # ✅ ИСПРАВЛЕНИЕ: НЕ запускать таймер если игра уже завершена
         if uid == match.white_tg:
-            disconnected_player_color = 'white'
+            match.white_connected = False
+            if not match.ended and match.is_running:
+                if match.white_disconnect_task:
+                    match.white_disconnect_task.cancel()
+                match.white_disconnect_task = asyncio.create_task(_disconnect_countdown(match, 'white', bot_instance=bot, matches_dict=ACTIVE_MATCHES_IN_MEMORY))
+                payload = json.dumps({"type": "opponent_disconnected", "timeout": RECONNECT_GRACE_PERIOD_SEC})
+                await broadcast(match, payload, exclude=ws)
         elif uid == match.black_tg:
-            disconnected_player_color = 'black'
+            match.black_connected = False
+            if not match.ended and match.is_running:
+                if match.black_disconnect_task:
+                    match.black_disconnect_task.cancel()
+                match.black_disconnect_task = asyncio.create_task(_disconnect_countdown(match, 'black', bot_instance=bot, matches_dict=ACTIVE_MATCHES_IN_MEMORY))
+                payload = json.dumps({"type": "opponent_disconnected", "timeout": RECONNECT_GRACE_PERIOD_SEC})
+                await broadcast(match, payload, exclude=ws)
+
 
         white_still_here = False; black_still_here = False
         for other_ws, other_uid in match.sockets.items():
@@ -1083,7 +1050,7 @@ async def ws_game(ws: WebSocket, mid: str,
 
         match.white_connected = white_still_here
         match.black_connected = black_still_here
-        print(f"[WS] Player {uid} ({disconnected_player_color or 'spectator'}) disconnected. Remaining: W={white_still_here}, B={black_still_here}")
+        print(f"[WS] Player {uid} ({'white' if uid == match.white_tg else 'black' if uid == match.black_tg else 'spectator'}) disconnected. Remaining: W={white_still_here}, B={black_still_here}")
 
         # ❗️ НОВОЕ: Если все ушли, выгружаем из памяти
         if not match.sockets and not match.ended:
@@ -1118,9 +1085,9 @@ async def ws_game(ws: WebSocket, mid: str,
                 match.game_loop_task = None
 
         disconnected_color_to_start_timer = None
-        if not match.white_connected and disconnected_player_color == 'white':
+        if not match.white_connected and uid == match.white_tg:
             disconnected_color_to_start_timer = 'white'
-        elif not match.black_connected and disconnected_player_color == 'black':
+        elif not match.black_connected and uid == match.black_tg:
             disconnected_color_to_start_timer = 'black'
 
         if disconnected_color_to_start_timer:
