@@ -272,6 +272,58 @@ async def cb_cmd_invite(c: types.CallbackQuery):
     await c.answer()
     await cmd_invite(c.message)
 
+@router.message(Command("invite"))
+async def cmd_invite(m: types.Message):
+    """Команда /invite - Создать игру для друга"""
+    user = m.from_user
+    if not user:
+        await m.answer("Не удалось получить информацию о вас.")
+        return
+
+    user_id_str = str(user.id)
+    await ensure_user(user_id_str, user.full_name)
+
+    # Проверка на бан
+    user_tg_id = normalize_tg_id(user_id_str)
+
+    conn = await db_connect()
+    user_data = None
+    try:
+        user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until FROM users WHERE tg_id = $1", user_tg_id)
+    except Exception as e:
+        print(f"[TG] Ошибка /invite guard: {e}")
+    finally:
+        await db_release(conn)
+
+    if user_data:
+        if user_data['is_banned'] == 1:
+            await m.answer("🚫 Доступ к играм заблокирован **навсегда**.")
+            return
+        if user_data['temp_banned_until']:
+            ban_time = user_data['temp_banned_until']
+            if ban_time and datetime.datetime.now(ban_time.tzinfo) < ban_time:
+                remaining = ban_time - datetime.datetime.now(ban_time.tzinfo)
+                await m.answer(f"🚫 Доступ к играм временно заблокирован.\nОсталось: {str(remaining).split('.')[0]}")
+                return
+
+    # Показываем выбор контроля времени
+    kb_buttons = [
+        [InlineKeyboardButton(text="⚡️ Блиц (3+0)", callback_data="invite_time_blitz_3_0")],
+        [InlineKeyboardButton(text="⚡️ Блиц (5+0)", callback_data="invite_time_blitz_5_0")],
+        [InlineKeyboardButton(text="⏱ Рапид (10+0)", callback_data="invite_time_rapid_10_0")],
+        [InlineKeyboardButton(text="⏱ Рапид (15+10)", callback_data="invite_time_rapid_15_10")],
+        [InlineKeyboardButton(text="🧐 Классика (30+0)", callback_data="invite_time_classical_30_0")],
+        [InlineKeyboardButton(text="❌ Отмена", callback_data="cmd_start")]
+    ]
+
+    kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
+
+    await m.answer(
+        "🕒 <b>Выберите контроль времени</b>\n\n"
+        "После этого вы сможете выбрать ставку.",
+        reply_markup=kb
+    )
+
 @router.callback_query(F.data == "cmd_rating")
 async def cb_cmd_rating(c: types.CallbackQuery):
     await c.answer()
