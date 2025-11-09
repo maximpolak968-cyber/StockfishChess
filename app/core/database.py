@@ -359,6 +359,18 @@ async def _run_db_migration():
         if not await column_exists('games', 'is_bot_game'):
             print("[DB Migration] ... 🤖 Добавляю 'is_bot_game' в games")
             await conn.execute("ALTER TABLE games ADD COLUMN is_bot_game BOOLEAN DEFAULT FALSE")
+        
+        # Миграция 4.1: Исправление старых BOT игр (black_tg_id = NULL → 'BOT')
+        result = await conn.execute("UPDATE games SET black_tg_id = 'BOT' WHERE is_bot_game = true AND black_tg_id IS NULL")
+        if result:
+            # Парсим "UPDATE 9" -> 9
+            count_str = result.split()[-1] if result and ' ' in result else '0'
+            try:
+                count = int(count_str)
+                if count > 0:
+                    print(f"[DB Migration] ... 🤖 Исправлено BOT игр с NULL black_tg_id: {count}")
+            except ValueError:
+                pass
 
         if not await column_exists('games', 'match_id'):
             print("[DB Migration] ... 🆔 Добавляю 'match_id' в games")

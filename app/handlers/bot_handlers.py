@@ -1541,9 +1541,9 @@ async def cmd_bot(m: types.Message):
     white_user_id = user_id_str
     black_user_id = "BOT"  # Специальный ID для бота
 
-    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL (BOT → None)
+    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
     white_tg_id = normalize_tg_id(white_user_id)
-    black_tg_id = normalize_tg_id(black_user_id, allow_bot=True)  # "BOT" → None
+    black_tg_id = "BOT"  # Сохраняем "BOT" как есть для совместимости с results table (NOT NULL constraint)
 
     conn = await db_connect()
     try:

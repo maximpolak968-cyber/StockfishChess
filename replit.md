@@ -6,12 +6,25 @@ This project is a competitive online chess platform delivered as a Telegram bot 
 
 ## Recent Changes (November 9, 2025)
 
-**Database Type Standardization:**
-- All `tg_id` columns migrated to TEXT type for consistency
-- Affected tables: users, games, results, game_moves, wallet_tx, mouse_stats, security_log
-- `normalize_tg_id()` helper function returns `str` instead of `int`
-- Removed all manual `int(tg_id)` conversions from database.py, wallet.py
-- Updated init_db() schemas to create TEXT columns for new deployments
+**Database Type Standardization & BOT Game Fixes:**
+
+1. **tg_id Migration (BIGINT → TEXT):**
+   - All `tg_id` columns migrated to TEXT type for consistency
+   - Affected tables: users, games, results, game_moves, wallet_tx, mouse_stats, security_log
+   - `normalize_tg_id()` returns `str` instead of `int`
+   - Removed all `int(tg_id)` conversions from SQL operations
+   - Updated init_db() schemas to create TEXT columns
+
+2. **BOT Game Fixes:**
+   - Fixed `black_tg_id` storage for BOT games: now saves `"BOT"` instead of NULL
+   - Added migration to fix legacy BOT games (NULL → "BOT")
+   - Prevents NOT NULL violation in `results` table when finishing BOT games
+   - BOT games now complete successfully without database errors
+
+3. **Captcha Fix:**
+   - Cloudflare Turnstile captcha now skipped for BOT games
+   - WebSocket connections for BOT games work immediately
+   - Human vs human games still require captcha verification
 
 It enables players to find ELO-rated matches, play timed games, track performance, and manage in-game currency via a wallet system. Key features include stake-based matchmaking, an advanced anti-cheat system with Stockfish analysis, and comprehensive player statistics. The platform aims to provide a robust and fair online chess experience with integrated economic incentives and anti-fraud measures.
 

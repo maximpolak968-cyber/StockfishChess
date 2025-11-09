@@ -168,7 +168,8 @@ async def ws_game(ws: WebSocket, mid: str,
     my_color = None
 
     # ✅ КАПЧА: Проверяем что капча пройдена (для новых игроков)
-    if token and not stored_uid:  # Первый вход требует капчу
+    # ⚠️ ИСКЛЮЧЕНИЕ: Пропускаем капчу для BOT игр
+    if token and not stored_uid and not match.is_bot_game:  # Первый вход требует капчу (кроме bot games)
         captcha_key = f"captcha_passed:{mid}:{token}"
         captcha_passed = await redis_client.get(captcha_key)
 
@@ -180,6 +181,10 @@ async def ws_game(ws: WebSocket, mid: str,
 
         # Удаляем одноразовую метку капчи
         await redis_client.delete(captcha_key)
+    
+    # ✅ BOT GAMES: Логирование пропуска капчи
+    if match.is_bot_game and token and not stored_uid:
+        print(f"[SECURITY] Captcha skipped for bot game {mid}")
 
     # ✅ Проверяем лимит попыток подключения
     if token or stored_uid:
