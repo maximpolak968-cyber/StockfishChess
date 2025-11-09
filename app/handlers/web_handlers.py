@@ -16,7 +16,7 @@ from app.instances import app, bot, dp, redis as redis_client
 
 # Импорты из других частей приложения
 from app.core.config import WEBHOOK_SECRET, ADMIN_API_TOKEN, RECONNECT_GRACE_PERIOD_SEC, PUBLIC_BASE
-from app.core.database import db_connect, get_rating
+from app.core.database import db_connect, db_release, get_rating
 from app.core.wallet import wallet_lock
 # ❗️ ИЗМЕНЕНИЕ: Функции Redis теперь async
 from app.core.game_store import load_game_state, save_game_state, delete_game_state
