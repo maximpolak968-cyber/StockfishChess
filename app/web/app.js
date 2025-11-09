@@ -50,6 +50,7 @@ console.log('Match ID:', matchId, 'UID:', uid);
 let captchaToken = null;
 let turnstileSiteKey = null;
 let turnstileWidgetId = null;
+let captchaPassed = false;
 
 // Вызывается когда Turnstile script загружен
 window.onTurnstileLoad = function() {
@@ -118,6 +119,7 @@ async function verifyCaptcha(turnstileToken) {
     console.log('Captcha verification result:', result);
 
     if (result.success) {
+      captchaPassed = true;
       document.getElementById('captchaModal').style.display = 'none';
       initWebSocket();
     } else {
@@ -152,6 +154,7 @@ async function initApp() {
     if (data.is_bot_game) {
       // BOT игра - сразу подключаемся
       console.log('Bot game detected, skipping captcha');
+      captchaPassed = true;
       initWebSocket();
     } else {
       // Обычная игра - показываем капчу
@@ -202,9 +205,19 @@ function initWebSocket() {
     console.error('WebSocket error:', err);
   };
 
-  ws.onclose = () => {
-    console.log('WebSocket closed');
+  ws.onclose = (event) => {
+    console.log('WebSocket closed', event.code, event.reason);
+    
+    // Если капча не пройдена, не переподключаемся автоматически
+    if (!captchaPassed) {
+      console.error('WebSocket closed before captcha verification');
+      updateStatus('🔐 Требуется проверка безопасности. Обновите страницу.');
+      return;
+    }
+    
+    // Переподключаемся только если игра не завершена
     if (!isEnded) {
+      console.log('Reconnecting in 2 seconds...');
       setTimeout(initWebSocket, 2000);
     }
   };
@@ -471,10 +484,3 @@ document.getElementById('draw-btn')?.addEventListener('click', () => {
 // ЗАПУСК
 // ===========================
 console.log('Chess app loaded');
-
-// Инициализация WebSocket сразу при загрузке
-if (matchId) {
-  initWebSocket();
-} else {
-  console.error('No match ID provided');
-}
