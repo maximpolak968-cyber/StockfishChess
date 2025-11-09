@@ -845,48 +845,65 @@ async def ws_game(ws: WebSocket, mid: str,
                 payload = json.dumps({"type": "draw_declined"})
                 await broadcast(match, payload, exclude=ws)
 
-            elif mtype == "rematch_start_fsm": # ✅ ИЗМЕНЕНО (было rematch_request)
-                if not is_player: continue
+            elif mtype == "rematch_start_fsm":
+                if not is_player: 
+                    await ws.send_text(json.dumps({"type": "error", "message": "Only players can request rematch"}))
+                    continue
+                    
                 if not match.ended:
                     await ws.send_text(json.dumps({"type": "error", "message": "Game not ended yet"}))
                     continue
 
-                # ✅ НОВАЯ ЛОГИКА: Запускаем FSM-диалог в Telegram
-
-                # 1. Определяем ID оппонента
+                # Определяем ID оппонента
                 opponent_id = None
                 if uid == match.white_tg:
                     opponent_id = match.black_tg
                 elif uid == match.black_tg:
                     opponent_id = match.white_tg
 
-                if not opponent_id or opponent_id == "BOT":
-                    await ws.send_text(json.dumps({"type": "error", "message": "Cannot rematch this opponent"}))
+                if not opponent_id:
+                    await ws.send_text(json.dumps({"type": "error", "message": "Opponent not found"}))
                     continue
 
-                # 2. Отправляем игроку (который нажал кнопку) сообщение
-                #    с той же FSM-кнопкой, что и после игры
+                if opponent_id == "BOT":
+                    await ws.send_text(json.dumps({"type": "error", "message": "Cannot rematch with bot"}))
+                    continue
+
+                # Отправляем игроку сообщение в Telegram с кнопкой FSM
                 try:
+                    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+                    
                     kb = InlineKeyboardMarkup(inline_keyboard=[[
                         InlineKeyboardButton(
                             text="♟️ Настроить реванш", 
                             callback_data=f"rematch_from_bot:{match.id}:{opponent_id}"
                         )
                     ]])
+                    
                     await bot.send_message(
                         int(uid), 
-                        "Вы запросили реванш из игры. Пожалуйста, настройте ставку:",
+                        "🔄 Вы запросили реванш!\n\nПожалуйста, настройте ставку в Telegram:",
                         reply_markup=kb
                     )
 
-                    # 3. Уведомляем клиента, что FSM запущен
-                    await ws.send_text(json.dumps({"type": "rematch_fsm_started"}))
+                    # Уведомляем WebSocket-клиент об успешной отправке
+                    await ws.send_text(json.dumps({
+                        "type": "rematch_fsm_started",
+                        "message": "Check Telegram to configure rematch"
+                    }))
+                    
+                    print(f"[Rematch] FSM-диалог отправлен пользователю {uid} для реванша против {opponent_id}")
 
                 except Exception as e:
                     print(f"[Rematch FSM] Ошибка отправки сообщения в Telegram: {e}")
-                    await ws.send_text(json.dumps({"type": "error", "message": "Failed to start rematch flow. Try from Telegram bot."}))
+                    import traceback
+                    traceback.print_exc()
+                    await ws.send_text(json.dumps({
+                        "type": "error", 
+                        "message": "Failed to start rematch flow. Please try from Telegram bot."
+                    }))
 
-                continue # Заканчиваем обработку
+                continue
 
             elif mtype == "telemetry":
                 # ❗️❗️❗️ ИСПРАВЛЕНИЕ: Реализована логика подсчета "blur" времени
