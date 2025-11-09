@@ -465,7 +465,7 @@ function connect() {
       const resignBtn = document.getElementById('resignBtn');
       const drawBtn = document.getElementById('drawBtn');
       const rematchBtn = document.getElementById('rematchBtn');
-      
+
       resignBtn.disabled = !amPlayer || isEnded;
 
       // Для игры с ботом скрываем кнопку ничьи и реванша
@@ -483,7 +483,7 @@ function connect() {
           rematchBtn.style.display = 'none';
         }
       }
-      
+
       console.log('[Snapshot] Bot game:', isBotGame, 'Draw button visible:', drawBtn.style.display, 'Rematch button visible:', rematchBtn.style.display);
 
       // ❗️ ИСПРАВЛЕНИЕ: Сохранение UID для переподключения (НЕ удаляем при isEnded)
@@ -645,47 +645,44 @@ function connect() {
       return;
     }
 
-    if (msg.type === 'draw_declined') {
-      if (!isEnded && amPlayer) {
-        // Обновляем статус
-        document.getElementById('status').textContent = 'Соперник отклонил ничью';
-      }
-      return;
-    }
+    // Helper function to show status messages with temporary display
+    const showStatus = (text, duration) => {
+      const statusEl = document.getElementById('status');
+      const originalText = statusEl.textContent;
+      statusEl.textContent = text;
+      setTimeout(() => {
+        if (statusEl.textContent === text) { // Only reset if it hasn't changed
+          statusEl.textContent = originalText;
+        }
+      }, duration);
+    };
 
-    if (msg.type === 'rematch_offer') {
+    if (msg.type === 'draw_declined') {
+      console.log('[WS] Draw offer declined by opponent');
+      showStatus('Соперник отклонил ничью', 3000);
+      const drawBtn = document.getElementById('drawBtn');
+      drawBtn.disabled = false;
+      drawBtn.textContent = '🤝 Ничья';
+
+    } else if (data.type === 'match_confirmed') {
+      console.log('[Match Confirm] Игра подтверждена, переходим к новой игре');
+      const redirectUrl = data.redirect_url;
+      if (redirectUrl) {
+        showStatus('✅ Игра подтверждена! Переход к новой игре...', 2000);
+        setTimeout(() => {
+          window.location.href = redirectUrl;
+        }, 2000);
+      }
+
+    } else if (msg.type === 'rematch_offer') {
       if (isEnded && amPlayer) {
         pendingRematchOffer = msg;
-        
+
         // Показываем модальное окно подтверждения ставки
         const modal = document.getElementById('rematchStakeConfirmModal');
         const stakeAmount = msg.stake_cents > 0 ? `$${(msg.stake_cents / 100).toFixed(2)}` : 'Бесплатно 🆓';
         document.getElementById('opponentStakeAmount').textContent = stakeAmount;
         modal.style.display = 'flex';
-      }
-      return;
-    }
-
-    if (msg.type === 'rematch_declined') {
-      if (isEnded && amPlayer) {
-        document.getElementById('status').textContent = 'Соперник отклонил реванш';
-        document.getElementById('rematchBtn').disabled = false;
-        document.getElementById('rematchBtn').textContent = 'Сыграть ещё';
-      }
-      return;
-    }
-
-    if (msg.type === 'rematch_accepted') {
-      if (msg.game_link) {
-        document.getElementById('status').textContent = 'Реванш принят! Переход к игре...';
-        
-        // ✅ ИСПРАВЛЕНИЕ: Очищаем старый UID перед переходом к новой игре
-        localStorage.removeItem('chess_uid');
-        console.log('[Rematch] Cleared old UID, redirecting to new game');
-        
-        setTimeout(() => {
-          window.location.href = msg.game_link;
-        }, 1000);
       }
       return;
     }
@@ -754,7 +751,7 @@ document.getElementById('drawBtn').addEventListener('click', () => {
 
     // Обновляем статус
     const statusEl = document.getElementById('status');
-    const drawOfferMessage = '🤝 Предложение ничьей отправлено. Ожидаем ответ...';
+    const drawOfferMessage = '🤝 Предложение ничьей отправлено сопернику...';
     statusEl.textContent = drawOfferMessage;
 
     // Возвращаем кнопку через 3 секунды (если статус не изменился)
@@ -795,13 +792,13 @@ document.querySelectorAll('.stake-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     // Убираем выделение со всех кнопок
     document.querySelectorAll('.stake-btn').forEach(b => b.classList.remove('selected'));
-    
+
     // Выделяем выбранную кнопку
     btn.classList.add('selected');
-    
+
     // Сохраняем выбранную ставку
     selectedStakeCents = parseInt(btn.dataset.stake);
-    
+
     // Очищаем custom input
     document.getElementById('customStakeInput').value = '';
   });
@@ -811,7 +808,7 @@ document.querySelectorAll('.stake-btn').forEach(btn => {
 document.getElementById('customStakeInput').addEventListener('input', (e) => {
   // Убираем выделение с кнопок
   document.querySelectorAll('.stake-btn').forEach(btn => btn.classList.remove('selected'));
-  
+
   const value = parseFloat(e.target.value) || 0;
   selectedStakeCents = Math.round(value * 100);
 });
@@ -862,7 +859,7 @@ document.getElementById('counterOfferBtn').addEventListener('click', () => {
   // Закрываем окно подтверждения и открываем окно выбора ставки
   document.getElementById('rematchStakeConfirmModal').style.display = 'none';
   document.getElementById('rematchStakeModal').style.display = 'flex';
-  
+
   selectedStakeCents = 0;
   document.querySelectorAll('.stake-btn').forEach(btn => btn.classList.remove('selected'));
   document.getElementById('customStakeInput').value = '';
