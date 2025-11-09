@@ -227,47 +227,8 @@ async def ws_game(ws: WebSocket, mid: str,
     uid = None
     my_color = None
 
-    # ✅ КАПЧА: Проверяем что капча пройдена (для новых игроков)
-    # ⚠️ ИСКЛЮЧЕНИЕ: Пропускаем капчу для BOT игр И для Replit dev-доменов (временно)
-    is_replit_dev = "replit.dev" in (ws.url.hostname if hasattr(ws, 'url') else "")
-
-    if token and not stored_uid and not match.is_bot_game and not is_replit_dev:  # Первый вход требует капчу
-        captcha_key = f"captcha_passed:{mid}:{token}"
-        captcha_passed = await redis_client.get(captcha_key)
-
-        # Redis может вернуть bytes или str
-        if isinstance(captcha_passed, bytes):
-            captcha_passed = captcha_passed.decode()
-
-        if not captcha_passed:
-            print(f"[SECURITY] Captcha not passed for token {token[:8]}...")
-            await ws.send_text(json.dumps({"type": "error", "message": "Please complete captcha first"}))
-            await ws.close()
-            return
-
-        # Удаляем одноразовую метку капчи
-        await redis_client.delete(captcha_key)
-
-    # ✅ Логирование пропуска капчи
-    if is_replit_dev:
-        print(f"[SECURITY] Captcha skipped for Replit dev domain")
-
-    # ✅ BOT GAMES: Логирование пропуска капчи
-    if match.is_bot_game and token and not stored_uid:
-        print(f"[SECURITY] Captcha skipped for bot game {mid}")
-
-    # ✅ Проверяем лимит попыток подключения (пропускаем для bot игр)
-    if (token or stored_uid) and not match.is_bot_game:
-        connect_key = f"captcha_attempts:{mid}:{stored_uid or token}"
-        attempts = await redis_client.incr(connect_key)
-        if attempts == 1:
-            await redis_client.expire(connect_key, 300)
-
-        if attempts > 10:
-            print(f"[SECURITY] Too many connection attempts from {stored_uid or token}")
-            await ws.send_text(json.dumps({"type": "error", "message": "Too many attempts. Please try again later."}))
-            await ws.close()
-            return
+    # ✅ КАПЧА ОТКЛЮЧЕНА (для тестирования)
+    print(f"[SECURITY] Captcha disabled - allowing connection")
 
     if match.ended:
         await ws.send_text(json.dumps({

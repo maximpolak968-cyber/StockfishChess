@@ -379,7 +379,7 @@ function updateStatus () {
 const config = {
   draggable: true,
   position: 'start',
-  pieceTheme: '/static/img/{piece}.png',
+  pieceTheme: '/web/static/img/{piece}.png',
   onDragStart, onDrop, onSnapEnd
 };
 
@@ -743,14 +743,8 @@ disconnectStatusEl = document.getElementById('disconnect-status');
 
 if (matchId) {
   document.getElementById('status').textContent = '⌛️ Ожидаем соперника...';
-
-  // Показываем капчу только для игроков (тех, у кого есть токен или сохраненный UID)
-  if (isPlayerSession) {
-    showCaptcha();
-  } else {
-    // Наблюдатели подключаются сразу
-    connect();
-  }
+  // Капча отключена - подключаемся сразу
+  connect();
 }
 
 window.addEventListener('resize', fitBoard);
