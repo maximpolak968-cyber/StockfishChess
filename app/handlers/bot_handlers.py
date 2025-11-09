@@ -1646,28 +1646,7 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
 
 # --- Rematch Handlers ---
 
-@router.callback_query(F.data == "rematch_custom_stake", FSMStates.rematch_offer_enter_stake)
-async def handle_rematch_custom_stake(callback: types.CallbackQuery, state: FSMContext):
-    """Обработчик кнопки 'Своя ставка' для реванша"""
-    try:
-        await callback.answer()
-    except:
-        pass
 
-    user_id_str = str(callback.from_user.id)
-    from app.core.wallet import get_balance
-    balance, _ = await get_balance(user_id_str)
-
-    await callback.message.edit_text(
-        f"✏️ Введите свою ставку для реванша:\n\n"
-        f"💼 Ваш баланс: ${balance/100:.2f}\n\n"
-        f"Введите сумму в долларах (например: 2.50 или 15)\n"
-        f"Минимум: $0\n"
-        f"Максимум: ${balance/100:.2f}",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="❌ Отмена", callback_data="cancel_rematch")]
-        ])
-    )
 
 @router.message(Command("cancel"))
 async def cmd_cancel(m: types.Message, state: FSMContext):
@@ -2147,74 +2126,7 @@ async def handle_support_message(m: types.Message, state: FSMContext):
         print(f"[Support] Не удалось отправить тикет админу: {e}")
         await m.answer("Произошла ошибка при отправке сообщения. Попробуйте позже.")
 
-@router.callback_query(F.data.startswith("rematch_from_bot:"))
-async def cb_rematch_from_bot(c: types.CallbackQuery, state: FSMContext):
-    """Обработчик кнопки реванша с ботом из Telegram - создает игру автоматически"""
-    try:
-        parts = c.data.split(":")
-        if len(parts) != 3:
-            await c.answer("❌ Неверный формат данных", show_alert=True)
-            return
-        
-        _, old_match_id, opponent_id = parts
-        user_id_str = str(c.from_user.id)
-        await state.clear()
-        
-        # Проверяем тип игры
-        if opponent_id == "BOT":
-            # Реванш с ботом
-            mid = uuid.uuid4().hex[:8]
-            white_token = uuid.uuid4().hex
-            black_token = uuid.uuid4().hex
-            
-            white_tg_id = normalize_tg_id(user_id_str)
-            black_tg_id = "BOT"
-            
-            conn = await db_connect()
-            try:
-                await conn.execute(
-                    """
-                    INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                    ON CONFLICT (match_id) DO NOTHING
-                    """,
-                    mid, white_tg_id, black_tg_id, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS, 'startpos', 0, white_token, black_token, True
-                )
-                print(f"[Bot Rematch] Игра {mid} создана: {user_id_str} (Игрок) vs BOT")
-            except Exception as e:
-                print(f"[Bot Rematch] Ошибка создания игры: {e}")
-                await c.answer("❌ Ошибка при создании игры", show_alert=True)
-                return
-            finally:
-                await db_release(conn)
-            
-            kb = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🤖 Играть с Ботом", url=game_link(mid, token=white_token))]
-            ])
-            
-            await c.message.edit_text(
-                f"🤖 **Новая игра с ботом создана!**\n\n"
-                f"🎮 Вы играете **белыми**\n"
-                f"🤖 Противник: **Stockfish Bot**\n"
-                f"🆔 ID партии: <code>{mid}</code>\n\n"
-                f"💡 Это тренировочный режим - ставки не работают",
-                reply_markup=kb
-            )
-            await c.answer("✅ Игра создана!")
-        else:
-            # Реванш с живым игроком - уведомляем что нужно использовать кнопку в игре
-            await c.message.edit_text(
-                "🔄 **Для реванша с игроком используйте кнопку в игре**\n\n"
-                "После завершения партии нажмите кнопку \"Сыграть еще раз\" прямо в игре.\n"
-                "Соперник получит уведомление и сможет принять или отклонить предложение."
-            )
-            await c.answer("Используйте кнопку в игре")
-        
-    except Exception as e:
-        print(f"[Rematch Callback] Ошибка: {e}")
-        import traceback
-        traceback.print_exc()
-        await c.answer("❌ Произошла ошибка", show_alert=True)
+
 
 @router.callback_query(F.data.startswith("support_reply_"), StateFilter("*"))
 async def cb_support_reply_start(c: types.CallbackQuery, state: FSMContext):
@@ -2296,6 +2208,12 @@ async def cmd_community(m: types.Message):
 # --- Rematch Handlers ---
 
 @router.callback_query(F.data.startswith("rematch_accept:"))
+async def handle_rematch_accept_deprecated(callback: types.CallbackQuery, state: FSMContext):
+    """УСТАРЕЛО: Реванш теперь только в игре"""
+    await callback.answer("Используйте кнопку реванша в игре", show_alert=True)
+    return
+
+@router.callback_query(F.data.startswith("rematch_accept_old:"))
 async def handle_rematch_accept(callback: types.CallbackQuery, state: FSMContext):
     """
     ✅ ОБНОВЛЕННЫЙ Обработчик кнопки 'Принять реванш'.

@@ -464,13 +464,10 @@ function connect() {
       document.getElementById('resignBtn').disabled = !amPlayer || isEnded;
       document.getElementById('drawBtn').disabled = !amPlayer || isEnded;
 
-      // ❗️ ИСПРАВЛЕНИЕ: Сохранение UID для переподключения
-      if (amPlayer && msg.uid_for_storage) {
+      // ❗️ ИСПРАВЛЕНИЕ: Сохранение UID для переподключения (НЕ удаляем при isEnded)
+      if (msg.uid_for_storage) {
           localStorage.setItem('chess_uid', msg.uid_for_storage);
           console.log('[Auth] Saved UID for reconnection:', msg.uid_for_storage);
-      } else if (isEnded) {
-          localStorage.removeItem('chess_uid'); 
-          console.log('[Auth] Cleared UID (game ended)');
       }
 
       if (myColor === 'b') { board.orientation('black'); }
@@ -499,8 +496,13 @@ function connect() {
       if (isEnded) {
         document.querySelectorAll('.controls button').forEach(b => b.disabled = true);
         document.getElementById('status').textContent = 'Игра завершена';
-        document.getElementById('match-info').innerHTML =
-          `Игра завершена. <a href="https://t.me/MyChessplay_bot" target="_blank">Вернуться в бота</a>`;
+        document.getElementById('match-info').textContent = 'Игра завершена';
+        // Показываем кнопку реванша при переподключении к завершенной игре
+        const rematchBtn = document.getElementById('rematchBtn');
+        if (rematchBtn) {
+          rematchBtn.style.display = 'inline-block';
+          rematchBtn.disabled = false;
+        }
       }
       setTimeout(fitBoard, 0);
       return;
@@ -566,13 +568,11 @@ function connect() {
         clockWhiteEl.classList.remove('active');
         clockBlackEl.classList.remove('active');
       }
-      const BOT_LINK = 'https://t.me/MyChessplay_bot';
-      document.getElementById('match-info').innerHTML =
-        `Игра завершена. <a href="${BOT_LINK}" target="_blank">Вернуться в бота</a>`;
+      document.getElementById('match-info').textContent = 'Игра завершена';
 
-      // Показываем кнопку "Сыграть ещё"
+      // Показываем кнопку "Сыграть ещё" ОБОИМ игрокам (не только тому кто был amPlayer)
       const rematchBtn = document.getElementById('rematchBtn');
-      if (rematchBtn && amPlayer) {
+      if (rematchBtn) {
         rematchBtn.style.display = 'inline-block';
         rematchBtn.disabled = false;
       }
