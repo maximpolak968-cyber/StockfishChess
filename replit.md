@@ -17,14 +17,20 @@ This project is a competitive online chess platform delivered as a Telegram bot 
 
 2. **BOT Game Fixes:**
    - Fixed `black_tg_id` storage for BOT games: now saves `"BOT"` instead of NULL
-   - Added migration to fix legacy BOT games (NULL → "BOT")
+   - Added idempotent migration to fix legacy BOT games (NULL → "BOT")
    - Prevents NOT NULL violation in `results` table when finishing BOT games
    - BOT games now complete successfully without database errors
 
-3. **Captcha Fix:**
-   - Cloudflare Turnstile captcha now skipped for BOT games
-   - WebSocket connections for BOT games work immediately
-   - Human vs human games still require captcha verification
+3. **Cloudflare Turnstile Captcha Integration (CRITICAL FIX):**
+   - **Problem**: WebSocket infinite reconnect loop with "[SECURITY] Captcha not passed" error
+   - **Root cause**: Frontend attempted WebSocket connection before captcha verification
+   - **Solution implemented**:
+     - Added Turnstile script loading in index.html
+     - Created `/api/match_info/{mid}` endpoint to detect bot games before WebSocket
+     - Rewrote app.js captcha flow: shows modal for human games, auto-skips for BOT games
+     - Added `captchaPassed` flag to prevent reconnect loops when captcha not verified
+     - WebSocket only initializes after successful captcha or for BOT games
+   - **Result**: Human games show captcha → verify → connect. BOT games auto-connect. No more loops.
 
 It enables players to find ELO-rated matches, play timed games, track performance, and manage in-game currency via a wallet system. Key features include stake-based matchmaking, an advanced anti-cheat system with Stockfish analysis, and comprehensive player statistics. The platform aims to provide a robust and fair online chess experience with integrated economic incentives and anti-fraud measures.
 
