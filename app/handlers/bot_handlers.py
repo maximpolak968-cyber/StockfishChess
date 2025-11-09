@@ -3,7 +3,7 @@ import uuid
 import random
 import math
 # ❗️ ИЗМЕНЕНИЕ: Убираем sqlite3, он больше не нужен
-import json 
+import json
 from aiogram import Router, types, F
 from aiogram.filters import CommandStart, Command, CommandObject, StateFilter
 from aiogram.fsm.context import FSMContext
@@ -21,12 +21,12 @@ from app.core.database import *
 # --- ❗️ ИСПРАВЛЕНИЕ ЗДЕСЬ ❗️ ---
 # (Импорты в порядке)
 from app.core.wallet import (
-    _to_usd, get_balance, create_tx, wallet_lock, 
+    _to_usd, get_balance, create_tx, wallet_lock,
     wallet_adjust, wallet_unlock
 )
 from app.core.game_store import (
     load_waiting_pool, save_waiting_pool, delete_cached_rating,
-    delete_game_state 
+    delete_game_state
 )
 # --- ❗️ КОНЕЦ ИСПРАВЛЕНИЯ ❗️ ---
 
@@ -113,7 +113,7 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
             await m.answer("Неизвестная или устаревшая ссылка-приглашение.")
             return
 
-        token = payload.split("join_", 1)[1] 
+        token = payload.split("join_", 1)[1]
 
         conn = await db_connect() # ❗️ await (OK)
         game_row = None
@@ -127,7 +127,7 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
             async with conn.transaction():
                 # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2', .fetchone() -> .fetchrow()
                 game_row = await conn.fetchrow(
-                    "SELECT match_id, white_id, black_id, white_token FROM games WHERE (white_token = $1 OR black_token = $2) AND result IS NULL", 
+                    "SELECT match_id, white_id, black_id, white_token FROM games WHERE (white_token = $1 OR black_token = $2) AND result IS NULL",
                     token, token
                 )
 
@@ -271,7 +271,7 @@ async def cb_cmd_tos(c: types.CallbackQuery):
 @router.callback_query(F.data == "admin_setrating")
 async def cb_admin_setrating(c: types.CallbackQuery, state: FSMContext):
     await c.answer()
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
     await c.message.answer("👑 Введите TG ID игрока, которому меняем рейтинг:")
@@ -280,7 +280,7 @@ async def cb_admin_setrating(c: types.CallbackQuery, state: FSMContext):
 @router.callback_query(F.data == "admin_check_player")
 async def cb_admin_check_player(c: types.CallbackQuery, state: FSMContext):
     await c.answer()
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
     await c.message.answer("🕵️‍♂️ Введите TG ID игрока для проверки:")
@@ -289,7 +289,7 @@ async def cb_admin_check_player(c: types.CallbackQuery, state: FSMContext):
 @router.callback_query(F.data == "admin_ban")
 async def cb_admin_ban(c: types.CallbackQuery, state: FSMContext):
     await c.answer()
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
     await c.message.answer("🚫 Введите TG ID игрока для **перманентного** бана:")
@@ -298,7 +298,7 @@ async def cb_admin_ban(c: types.CallbackQuery, state: FSMContext):
 @router.callback_query(F.data == "admin_unban")
 async def cb_admin_unban(c: types.CallbackQuery, state: FSMContext):
     await c.answer()
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
     await c.message.answer("✅ Введите TG ID игрока для **полной разблокировки** (сбросит все счетчики):")
@@ -307,7 +307,7 @@ async def cb_admin_unban(c: types.CallbackQuery, state: FSMContext):
 @router.callback_query(F.data == "admin_re_analyze")
 async def cb_admin_re_analyze(c: types.CallbackQuery, state: FSMContext):
     await c.answer()
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
     await c.message.answer("🔄 Введите ID **матча** для повторного анализа:")
@@ -316,7 +316,7 @@ async def cb_admin_re_analyze(c: types.CallbackQuery, state: FSMContext):
 @router.callback_query(F.data == "admin_banned_list")
 async def cb_admin_banned_list(c: types.CallbackQuery):
     await c.answer()
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
     conn = await db_connect()
@@ -335,7 +335,7 @@ async def cb_admin_banned_list(c: types.CallbackQuery):
 @router.callback_query(F.data == "admin_search_banned")
 async def cb_admin_search_banned(c: types.CallbackQuery, state: FSMContext):
     await c.answer()
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
     await c.message.answer("🔍 Введите ID или часть Ника для поиска по **забаненным** игрокам:")
@@ -344,7 +344,7 @@ async def cb_admin_search_banned(c: types.CallbackQuery, state: FSMContext):
 @router.callback_query(F.data == "admin_audit_cpl")
 async def cb_admin_audit_cpl(c: types.CallbackQuery):
     await c.answer()
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
     conn = await db_connect()
@@ -363,7 +363,7 @@ async def cb_admin_audit_cpl(c: types.CallbackQuery):
 @router.callback_query(F.data == "admin_pending")
 async def cb_admin_pending(c: types.CallbackQuery):
     await c.answer()
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
     conn = await db_connect()
@@ -389,7 +389,7 @@ async def cb_admin_pending(c: types.CallbackQuery):
 @router.callback_query(F.data == "admin_credit")
 async def cb_admin_credit(c: types.CallbackQuery):
     await c.answer()
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
     await c.message.answer("💳 Используйте команду:\n<code>/credit USER_ID СУММА_USD</code>\nНапример: /credit 123456 10.00")
@@ -397,7 +397,7 @@ async def cb_admin_credit(c: types.CallbackQuery):
 @router.callback_query(F.data == "admin_setstake")
 async def cb_admin_setstake(c: types.CallbackQuery):
     await c.answer()
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
     await c.message.answer("🎯 Используйте команду:\n<code>/setstake MATCH_ID СУММА_USD</code>\nНапример: /setstake abc123 5.00")
@@ -474,12 +474,12 @@ async def on_deposit_amount(m: types.Message, state: FSMContext):
             InlineKeyboardButton(text="❌ Отклонить", callback_data=f"adm_dep_no_{txid}")
         ]])
         await bot.send_message(
-            int(ADMIN_TG_ID), 
+            int(ADMIN_TG_ID),
             f"💳 <b>Новая заявка на пополнение</b>\n"
             f"User: <code>{user_id}</code>\n"
             f"Сумма: {_to_usd(cents)}\n"
             f"ID: <code>{txid}</code>\n\n"
-            f"👉 Отправьте игроку ссылку на оплату через платёжный сервис", 
+            f"👉 Отправьте игроку ссылку на оплату через платёжный сервис",
             reply_markup=kb
         )
 
@@ -532,12 +532,12 @@ async def on_withdraw_amount(m: types.Message, state: FSMContext):
             InlineKeyboardButton(text="❌ Отклонить", callback_data=f"adm_wd_no_{txid}")
         ]])
         await bot.send_message(
-            int(ADMIN_TG_ID), 
+            int(ADMIN_TG_ID),
             f"🏧 <b>Заявка на вывод</b>\n"
             f"User: <code>{user_id}</code>\n"
             f"Сумма: {_to_usd(cents)}\n"
             f"ID: <code>{txid}</code>\n\n"
-            f"👉 Свяжитесь с игроком для уточнения платёжных данных и выполните вывод через платёжный сервис", 
+            f"👉 Свяжитесь с игроком для уточнения платёжных данных и выполните вывод через платёжный сервис",
             reply_markup=kb
         )
 
@@ -550,13 +550,13 @@ async def cmd_tx(m: types.Message):
         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1', .fetchall() -> .fetch()
         rows = await conn.fetch(
             """SELECT id, kind, amount_cents, status, created_at FROM wallet_tx
-               WHERE tg_id=$1 ORDER BY created_at DESC LIMIT 10""", 
+               WHERE tg_id=$1 ORDER BY created_at DESC LIMIT 10""",
             user_id
         )
     except Exception as e:
         print(f"[TG] Ошибка cmd_tx: {e}")
     finally:
-        await conn.close() 
+        await conn.close()
 
     if not rows:
         await m.answer("🧾 У вас пока нет операций.")
@@ -578,7 +578,7 @@ async def cmd_pending(m: types.Message):
     try:
         # ❗️ SQL ИЗМЕНЕНИЕ: Убраны from_address и to_address
         rows = await conn.fetch(
-            """SELECT id, tg_id, kind, amount_cents, created_at 
+            """SELECT id, tg_id, kind, amount_cents, created_at
                FROM wallet_tx WHERE status='pending' ORDER BY created_at ASC LIMIT 20"""
         )
     except Exception as e:
@@ -607,7 +607,7 @@ async def cmd_pending(m: types.Message):
 
 @router.callback_query(F.data.startswith("adm_dep_ok_"))
 async def cb_adm_dep_ok(c: types.CallbackQuery):
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.answer("Только для админа", show_alert=True); return
     txid = c.data.split("adm_dep_ok_")[1]
 
@@ -617,9 +617,9 @@ async def cb_adm_dep_ok(c: types.CallbackQuery):
         async with conn.transaction():
             # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
             row = await conn.fetchrow("SELECT tg_id, amount_cents, status FROM wallet_tx WHERE id=$1 FOR UPDATE", txid)
-            if not row: 
+            if not row:
                 await c.answer("Не найдено"); return
-            if row['status']!="pending": 
+            if row['status']!="pending":
                 await c.answer("Статус не pending"); return
 
             uid=row['tg_id']; cents=int(row['amount_cents'])
@@ -642,7 +642,7 @@ async def cb_adm_dep_ok(c: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("adm_dep_no_"))
 async def cb_adm_dep_no(c: types.CallbackQuery):
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.answer("Только для админа", show_alert=True); return
     txid = c.data.split("adm_dep_no_")[1]
 
@@ -664,7 +664,7 @@ async def cb_adm_dep_no(c: types.CallbackQuery):
         # ✅ НОВОЕ: Отправляем уведомление игроку
         try:
             await bot.send_message(
-                int(uid), 
+                int(uid),
                 f"⛔️ Запрос на пополнение {_to_usd(cents)} отклонен.\n\n"
                 f"Возможные причины:\n"
                 f"• Неверная сумма\n"
@@ -684,7 +684,7 @@ async def cb_adm_dep_no(c: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("adm_wd_ok_"))
 async def cb_adm_wd_ok(c: types.CallbackQuery):
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.answer("Только для админа", show_alert=True); return
     txid = c.data.split("adm_wd_ok_")[1]
 
@@ -693,9 +693,9 @@ async def cb_adm_wd_ok(c: types.CallbackQuery):
         # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
         async with conn.transaction():
             row = await conn.fetchrow("SELECT tg_id, amount_cents, status FROM wallet_tx WHERE id=$1 FOR UPDATE", txid)
-            if not row: 
+            if not row:
                 await c.answer("Не найдено"); return
-            if row['status']!="pending": 
+            if row['status']!="pending":
                 await c.answer("Статус не pending"); return
 
             uid=row['tg_id']; cents=int(row['amount_cents'])
@@ -722,7 +722,7 @@ async def cb_adm_wd_ok(c: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("adm_wd_no_"))
 async def cb_adm_wd_no(c: types.CallbackQuery):
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.answer("Только для админа", show_alert=True); return
     txid = c.data.split("adm_wd_no_")[1]
 
@@ -731,15 +731,15 @@ async def cb_adm_wd_no(c: types.CallbackQuery):
         # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
         async with conn.transaction():
             row = await conn.fetchrow("SELECT tg_id, amount_cents, status FROM wallet_tx WHERE id=$1 FOR UPDATE", txid)
-            if not row: 
+            if not row:
                 await c.answer("Не найдено"); return
-            if row['status']!="pending": 
+            if row['status']!="pending":
                 await c.answer("Статус не pending"); return
 
             uid=row['tg_id']; cents=int(row['amount_cents'])
             u = await conn.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1 FOR UPDATE", uid)
             bal=int(u['balance_cents']); locked=int(u['locked_cents'])
-            if locked<cents: 
+            if locked<cents:
                 await c.answer("locked меньше суммы"); return
 
             locked-=cents; bal+=cents
@@ -761,7 +761,7 @@ async def cb_adm_wd_no(c: types.CallbackQuery):
 
 @router.message(Command("credit"))
 async def cmd_credit(m: types.Message, state: FSMContext):
-    if not _is_admin(m.from_user.id): 
+    if not _is_admin(m.from_user.id):
         return
     await m.answer("💳 Введите TG ID пользователя для начисления токенов:")
     await state.set_state(FSMStates.waiting_for_credit_id)
@@ -795,7 +795,7 @@ async def handle_credit_amount(m: types.Message, state: FSMContext):
 
 @router.message(Command("setstake"))
 async def cmd_setstake(m: types.Message, state: FSMContext):
-    if not _is_admin(m.from_user.id): 
+    if not _is_admin(m.from_user.id):
         return
     await m.answer("🎯 Введите ID матча (например: abc12345):")
     await state.set_state(FSMStates.waiting_for_setstake_id)
@@ -840,7 +840,7 @@ async def handle_setstake_amount(m: types.Message, state: FSMContext):
 
 # --- Хэндлеры Игры и Рейтинга ---
 
-@router.message(Command("rating")) 
+@router.message(Command("rating"))
 async def cmd_rating(m: types.Message):
     await ensure_user(str(m.from_user.id), m.from_user.full_name) # ❗️ await (OK)
     r = await get_rating(str(m.from_user.id)) # ❗️ await (OK)
@@ -854,8 +854,8 @@ async def cmd_top(m: types.Message):
         # ✅ ИЗМЕНЕНО: Добавлен фильтр для исключения тестовых/бот-аккаунтов
         rows = await conn.fetch(
             """
-            SELECT name, rating FROM users 
-            WHERE name NOT IN ('Test User', 'User BOT', 'Wallet Test', 'Chess Club bot') 
+            SELECT name, rating FROM users
+            WHERE name NOT IN ('Test User', 'User BOT', 'Wallet Test', 'Chess Club bot')
             ORDER BY rating DESC LIMIT 10
             """
         )
@@ -870,315 +870,315 @@ async def cmd_top(m: types.Message):
     text = "🏆 Топ-10:\n" + "\n".join(f"{i+1}. {row['name'] or 'Без имени'} — <b>{row['rating']}</b>" for i, row in enumerate(rows))
     await m.answer(text)
 
-    @router.message(Command("invite"))
-    async def cmd_invite(m: types.Message):
-        # --- ❗️ ИЗМЕНЕНО: Теперь /invite спрашивает время ---
-        user = m.from_user
-        if not user:
-            await m.answer("Не удалось получить информацию о вас.")
+@router.message(Command("invite"))
+async def cmd_invite(m: types.Message):
+    # --- ❗️ ИЗМЕНЕНО: Теперь /invite спрашивает время ---
+    user = m.from_user
+    if not user:
+        await m.answer("Не удалось получить информацию о вас.")
+        return
+    if not BOT_USERNAME:
+        print("!!! [Invite Error] BOT_USERNAME не установлен.")
+        await m.answer("Ошибка: не могу сгенерировать ссылку.\n<b>Админу:</b> Пожалуйста, установите `BOT_USERNAME` в переменных окружения.")
+        return
+
+    user_id_str = str(user.id)
+    await ensure_user(user_id_str, user.full_name) # ❗️ await (OK)
+
+    # --- (Начало) Блок проверки банов (без изменений) ---
+    conn = await db_connect()
+    user_data = None
+    try:
+        user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until FROM users WHERE tg_id = $1", user_id_str)
+    except Exception as e:
+         print(f"[TG] Ошибка /invite guard: {e}")
+    finally:
+        await conn.close()
+
+    if user_data:
+        if user_data['is_banned'] == 1:
+            print(f"[Guard] Заблокированный юзер {user_id_str} попытался создать /invite")
+            await m.answer("🚫 Доступ к созданию игр заблокирован **навсегда**.")
             return
-        if not BOT_USERNAME: 
-            print("!!! [Invite Error] BOT_USERNAME не установлен.")
-            await m.answer("Ошибка: не могу сгенерировать ссылку.\n<b>Админу:</b> Пожалуйста, установите `BOT_USERNAME` в переменных окружения.")
+        if user_data['temp_banned_until']:
+            ban_time = user_data['temp_banned_until']
+            if ban_time and datetime.datetime.now(ban_time.tzinfo) < ban_time: # ❗️ Сравниваем с учетом таймзоны
+                print(f"[Guard] Временно заблокированный юзер {user_id_str} попытался создать /invite")
+                remaining = ban_time - datetime.datetime.now(ban_time.tzinfo)
+                await m.answer(f"🚫 Доступ к играм временно заблокирован за затягивание времени.\nОсталось: {str(remaining).split('.')[0]}")
+                return
+    # --- (Конец) Блок проверки банов ---
+
+    # --- (Начало) Блок очистки старых очередей (без изменений) ---
+    waiting_pools = await load_waiting_pool()
+    for pool, player_data in waiting_pools.items():
+        if player_data and player_data["user_id"] == user.id:
+            await m.answer(f"Вы уже в очереди на поиск (/new). Сначала отмените его: /cancel")
             return
+    # --- (Конец) Блок очистки ---
 
-        user_id_str = str(user.id)
-        await ensure_user(user_id_str, user.full_name) # ❗️ await (OK)
+    # ✅ НОВОЕ: Показываем выбор КОНТРОЛЯ ВРЕМЕНИ для /invite
+    kb_buttons = [
+        [InlineKeyboardButton(text="🔫 Пуля (1+0)", callback_data="invite_time_bullet_1_0")],
+        [InlineKeyboardButton(text="⚡️ Блиц (5+0)", callback_data="invite_time_blitz_5_0")],
+        [InlineKeyboardButton(text="⏱ Рапид (10+0)", callback_data="invite_time_rapid_10_0")],
+        [InlineKeyboardButton(text="🧐 Классика (30+0)", callback_data="invite_time_classical_30_0")]
+    ]
 
-        # --- (Начало) Блок проверки банов (без изменений) ---
-        conn = await db_connect() 
-        user_data = None
-        try:
-            user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until FROM users WHERE tg_id = $1", user_id_str)
-        except Exception as e:
-             print(f"[TG] Ошибка /invite guard: {e}")
-        finally:
-            await conn.close() 
+    kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
 
-        if user_data:
-            if user_data['is_banned'] == 1:
-                print(f"[Guard] Заблокированный юзер {user_id_str} попытался создать /invite")
-                await m.answer("🚫 Доступ к созданию игр заблокирован **навсегда**.")
-                return
-            if user_data['temp_banned_until']:
-                ban_time = user_data['temp_banned_until']
-                if ban_time and datetime.datetime.now(ban_time.tzinfo) < ban_time: # ❗️ Сравниваем с учетом таймзоны
-                    print(f"[Guard] Временно заблокированный юзер {user_id_str} попытался создать /invite")
-                    remaining = ban_time - datetime.datetime.now(ban_time.tzinfo)
-                    await m.answer(f"🚫 Доступ к играм временно заблокирован за затягивание времени.\nОсталось: {str(remaining).split('.')[0]}")
-                    return
-        # --- (Конец) Блок проверки банов ---
+    await m.answer(
+        "🤝 <b>Игра с другом</b>\n\n"
+        "Выберите контроль времени для вашего приглашения:",
+        reply_markup=kb
+    )
+# ✅ НОВЫЙ ОБРАБОТЧИК (для кнопок времени /invite)
+@router.callback_query(F.data.startswith("invite_time_"))
+async def cb_invite_time_selected(c: types.CallbackQuery):
+    """
+    Ловит выбор времени для /invite и создает игру.
+    (Это старая логика из cmd_invite)
+    """
+    await c.answer()
+    time_control_key = c.data.split("invite_time_")[1]
 
-        # --- (Начало) Блок очистки старых очередей (без изменений) ---
-        waiting_pools = await load_waiting_pool()
-        for pool, player_data in waiting_pools.items():
-            if player_data and player_data["user_id"] == user.id:
-                await m.answer(f"Вы уже в очереди на поиск (/new). Сначала отмените его: /cancel")
-                return
-        # --- (Конец) Блок очистки ---
+    user = c.from_user
+    user_id_str = str(user.id)
 
-        # ✅ НОВОЕ: Показываем выбор КОНТРОЛЯ ВРЕМЕНИ для /invite
-        kb_buttons = [
-            [InlineKeyboardButton(text="🔫 Пуля (1+0)", callback_data="invite_time_bullet_1_0")],
-            [InlineKeyboardButton(text="⚡️ Блиц (5+0)", callback_data="invite_time_blitz_5_0")],
-            [InlineKeyboardButton(text="⏱ Рапид (10+0)", callback_data="invite_time_rapid_10_0")],
-            [InlineKeyboardButton(text="🧐 Классика (30+0)", callback_data="invite_time_classical_30_0")]
-        ]
-
-        kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
-
-        await m.answer(
-            "🤝 <b>Игра с другом</b>\n\n"
-            "Выберите контроль времени для вашего приглашения:",
-            reply_markup=kb
+    # --- (Начало) Очистка старого приглашения ---
+    existing_invite_mid = None
+    conn = await db_connect()
+    try:
+        row = await conn.fetchrow(
+            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL",
+            user_id_str, user_id_str
         )
-    # ✅ НОВЫЙ ОБРАБОТЧИК (для кнопок времени /invite)
-    @router.callback_query(F.data.startswith("invite_time_"))
-    async def cb_invite_time_selected(c: types.CallbackQuery):
-        """
-        Ловит выбор времени для /invite и создает игру.
-        (Это старая логика из cmd_invite)
-        """
-        await c.answer()
-        time_control_key = c.data.split("invite_time_")[1]
+        if row:
+            existing_invite_mid = row[0]
+            await conn.execute("DELETE FROM games WHERE match_id = $1", existing_invite_mid)
+            print(f"[Invite] Автоматически отменено старое приглашение {existing_invite_mid} для {user_id_str}")
+    except Exception as e:
+         print(f"[TG] Ошибка /invite check existing: {e}")
+    finally:
+        await conn.close()
+    # --- (Конец) Очистка старого приглашения ---
 
-        user = c.from_user
-        user_id_str = str(user.id)
+    my_token = uuid.uuid4().hex
+    friend_token = uuid.uuid4().hex
+    mid = uuid.uuid4().hex[:8]
 
-        # --- (Начало) Очистка старого приглашения ---
-        existing_invite_mid = None
-        conn = await db_connect()
-        try:
-            row = await conn.fetchrow(
-                "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL", 
-                user_id_str, user_id_str
+    # ✅ ИЗМЕНЕНО: Получаем base_sec и inc_sec из конфига
+    from app.core.config import TIME_CONTROLS, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS
+    base_sec, inc_sec = TIME_CONTROLS.get(time_control_key, (DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS))
+
+    time_info_map = {
+        "bullet_1_0": "Пуля (1+0)",
+        "blitz_5_0": "Блиц (5+0)",
+        "rapid_10_0": "Рапид (10+0)",
+        "classical_30_0": "Классика (30+0)"
+    }
+    time_info = time_info_map.get(time_control_key, f"{base_sec}s + {inc_sec}s")
+
+    # --- (Начало) Назначение цветов (без изменений) ---
+    white_id_str, black_id_str = None, None
+    white_token, black_token = None, None
+    my_color_text = ""
+
+    if random.choice([True, False]):
+        white_id_str = user_id_str; white_token = my_token; black_token = friend_token
+        my_color_text = "Белыми"
+    else:
+        black_id_str = user_id_str; black_token = my_token; white_token = friend_token
+        my_color_text = "Черными"
+    # --- (Конец) Назначение цветов ---
+
+    conn = await db_connect()
+    try:
+        # ✅ ИЗМЕНЕНО: Вставляем правильные base_sec и inc_sec
+        await conn.execute(
+            """
+            INSERT INTO games(match_id, white_id, black_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            """,
+            mid, white_id_str, black_id_str, base_sec, inc_sec, 'startpos', DEFAULT_STAKE_CENTS, white_token, black_token
+        )
+    except Exception as e:
+         print(f"[TG] Ошибка /invite create game: {e}")
+         await c.message.answer(f"Ошибка создания игры: {e}")
+         return
+    finally:
+        await conn.close()
+
+    print(f"[Invite] Игрок {user_id_str} создал игру {mid} (играет {my_color_text}, время {time_info})")
+
+    # Редактируем сообщение с кнопками
+    await c.message.edit_text(
+        f"✅ Приватная игра <code>{mid}</code> создана.\n"
+        f"🕒 Время: <b>{time_info}</b>\n"
+        f"👤 Вы играете **{my_color_text}**.\n\n"
+        f"**Перешлите следующее сообщение вашему другу!**"
+    )
+
+    invite_link = f"https://t.me/{BOT_USERNAME}?start=join_{friend_token}"
+    kb_invite = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⚔️ Принять вызов", url=invite_link)]
+    ])
+    await c.message.answer(
+        f"♟ **Приглашение на шахматную партию!**\n\n"
+        f"🕒 Контроль времени: <b>{time_info}</b>\n"
+        "Ваш друг приглашает вас сыграть. Нажмите кнопку, чтобы принять.",
+        reply_markup=kb_invite
+    )
+
+    kb_creator_play = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"♟ Играть {my_color_text} (когда друг примет)", url=game_link(mid, token=my_token))]
+    ])
+    await c.message.answer("Это ваша кнопка для входа в игру:", reply_markup=kb_creator_play)
+
+@router.message(Command("new"))
+async def cmd_new(m: types.Message, state: FSMContext):
+    # --- ❗️ НОВОЕ: ЗАПРОС ВРЕМЕНИ ПЕРЕД СТАВКОЙ ❗️ ---
+    user = m.from_user
+    if not user:
+        await m.answer("Не удалось получить информацию о вас.")
+        return
+
+    user_id_str = str(user.id)
+    await ensure_user(user_id_str, user.full_name)
+
+    # --- (Начало) Блок проверки банов ---
+    conn = await db_connect()
+    user_data = None
+    try:
+        # ❗️ ИЗМЕНЕНО: Заодно получаем баланс
+        user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until, balance_cents FROM users WHERE tg_id = $1", user_id_str)
+    except Exception as e:
+         print(f"[TG] Ошибка /new guard: {e}")
+    finally:
+        await conn.close()
+
+    if user_data:
+        if user_data['is_banned'] == 1:
+            await m.answer("🚫 Доступ к играм заблокирован **навсегда**.")
+            return
+        if user_data['temp_banned_until']:
+            ban_time = user_data['temp_banned_until']
+            if ban_time and datetime.datetime.now(ban_time.tzinfo) < ban_time:
+                remaining = ban_time - datetime.datetime.now(ban_time.tzinfo)
+                await m.answer(f"🚫 Доступ к играм временно заблокирован за затягивание времени.\nОсталось: {str(remaining).split('.')[0]}")
+                return
+    # --- (Конец) Блок проверки банов ---
+
+    # --- (Начало) Блок очистки старых приглашений/очередей ---
+    existing_invite_mid = None
+    conn = await db_connect()
+    try:
+        row = await conn.fetchrow(
+            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL",
+            user_id_str, user_id_str
+        )
+        if row:
+            existing_invite_mid = row[0]
+            await conn.execute("DELETE FROM games WHERE match_id = $1", existing_invite_mid)
+            print(f"[New] Автоматически отменено старое приглашение {existing_invite_mid} для {user_id_str}")
+    except Exception as e:
+         print(f"[TG] Ошибка /new check existing: {e}")
+    finally:
+        await conn.close()
+
+    waiting_pools = await load_waiting_pool()
+    for pool, player_data in waiting_pools.items():
+        if player_data and player_data.get("user_id") == user.id:
+            await m.answer(
+                f"⏳ <b>Вы уже в очереди поиска</b>\n\n"
+                f"📊 Пул: <code>{pool}</code>\n\n"
+                f"Нажмите /cancel для отмены поиска."
             )
-            if row: 
-                existing_invite_mid = row[0]
-                await conn.execute("DELETE FROM games WHERE match_id = $1", existing_invite_mid)
-                print(f"[Invite] Автоматически отменено старое приглашение {existing_invite_mid} для {user_id_str}")
-        except Exception as e:
-             print(f"[TG] Ошибка /invite check existing: {e}")
-        finally:
-            await conn.close()
-        # --- (Конец) Очистка старого приглашения ---
+            return
+    # --- (Конец) Блок очистки ---
 
-        my_token = uuid.uuid4().hex
-        friend_token = uuid.uuid4().hex
-        mid = uuid.uuid4().hex[:8]
+    # ✅ НОВОЕ: Показываем выбор КОНТРОЛЯ ВРЕМЕНИ
+    kb_buttons = [
+        [InlineKeyboardButton(text="🔫 Пуля (1+0)", callback_data="time_bullet_1_0")],
+        [InlineKeyboardButton(text="⚡️ Блиц (5+0)", callback_data="time_blitz_5_0")],
+        [InlineKeyboardButton(text="⏱ Рапид (10+0)", callback_data="time_rapid_10_0")], # <--- ✅ ИСПРАВЛЕНО ЗДЕСЬ
+        [InlineKeyboardButton(text="🧐 Классика (30+0)", callback_data="time_classical_30_0")],
+        [InlineKeyboardButton(text="❌ Отмена", callback_data="cancel_matchmaking")]
+    ]
 
-        # ✅ ИЗМЕНЕНО: Получаем base_sec и inc_sec из конфига
-        from app.core.config import TIME_CONTROLS, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS
-        base_sec, inc_sec = TIME_CONTROLS.get(time_control_key, (DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS))
+    kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
 
-        time_info_map = {
-            "bullet_1_0": "Пуля (1+0)",
-            "blitz_5_0": "Блиц (5+0)",
-            "rapid_10_0": "Рапид (10+0)",
-            "classical_30_0": "Классика (30+0)"
-        }
-        time_info = time_info_map.get(time_control_key, f"{base_sec}s + {inc_sec}s")
+    await m.answer(
+        "🕒 <b>Выберите контроль времени</b>\n\n"
+        "Вы будете подобраны с игроком из той же категории.",
+        reply_markup=kb
+    )
 
-        # --- (Начало) Назначение цветов (без изменений) ---
-        white_id_str, black_id_str = None, None
-        white_token, black_token = None, None
-        my_color_text = ""
+    # Устанавливаем новый стейт
+    await state.set_state(FSMStates.waiting_for_time_control)
 
-        if random.choice([True, False]):
-            white_id_str = user_id_str; white_token = my_token; black_token = friend_token
-            my_color_text = "Белыми"
+# ✅ НОВЫЙ ОБРАБОТЧИК (для кнопок времени)
+@router.callback_query(F.data.startswith("time_"), FSMStates.waiting_for_time_control)
+async def cb_time_selected(c: types.CallbackQuery, state: FSMContext):
+    """Ловит выбор времени и показывает выбор ставки"""
+    await c.answer()
+    time_control_key = c.data.split("time_")[1]
+
+    # Сохраняем выбор времени в FSM
+    await state.update_data(time_control=time_control_key)
+
+    user_id_str = str(c.from_user.id)
+    balance, _ = await get_balance(user_id_str)
+
+    # --- Теперь показываем ВЫБОР СТАВКИ (код из старой cmd_new) ---
+    stake_options = [
+        ("Бесплатно (0)", 0),
+        ("$1 ставка", 100),
+        ("$5 ставка", 500),
+        ("$10 ставка", 1000),
+    ]
+
+    kb_buttons = []
+    for label, stake_cents in stake_options:
+        if stake_cents == 0:
+            kb_buttons.append([InlineKeyboardButton(
+                text=f"🆓 {label}",
+                callback_data=f"stake_{stake_cents}"
+            )])
+        elif balance >= stake_cents:
+            kb_buttons.append([InlineKeyboardButton(
+                text=f"💰 {label}",
+                callback_data=f"stake_{stake_cents}"
+            )])
         else:
-            black_id_str = user_id_str; black_token = my_token; white_token = friend_token
-            my_color_text = "Черными"
-        # --- (Конец) Назначение цветов ---
+            kb_buttons.append([InlineKeyboardButton(
+                text=f"🔒 {label} (недостаточно средств)",
+                callback_data="insufficient_balance"
+            )])
 
-        conn = await db_connect()
-        try:
-            # ✅ ИЗМЕНЕНО: Вставляем правильные base_sec и inc_sec
-            await conn.execute(
-                """
-                INSERT INTO games(match_id, white_id, black_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token) 
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-                """, 
-                mid, white_id_str, black_id_str, base_sec, inc_sec, 'startpos', DEFAULT_STAKE_CENTS, white_token, black_token
-            )
-        except Exception as e:
-             print(f"[TG] Ошибка /invite create game: {e}")
-             await c.message.answer(f"Ошибка создания игры: {e}")
-             return
-        finally:
-            await conn.close()
+    kb_buttons.append([InlineKeyboardButton(
+        text="✏️ Своя ставка",
+        callback_data="custom_stake"
+    )])
 
-        print(f"[Invite] Игрок {user_id_str} создал игру {mid} (играет {my_color_text}, время {time_info})")
+    kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
 
-        # Редактируем сообщение с кнопками
-        await c.message.edit_text(
-            f"✅ Приватная игра <code>{mid}</code> создана.\n"
-            f"🕒 Время: <b>{time_info}</b>\n"
-            f"👤 Вы играете **{my_color_text}**.\n\n"
-            f"**Перешлите следующее сообщение вашему другу!**"
-        )
+    await c.message.edit_text(
+        f"🎯 <b>Выберите ставку для игры</b>\n\n"
+        f"💼 Ваш баланс: <b>{_to_usd(balance)}</b>\n\n"
+        f"ℹ️ Вы будете подобраны с игроком той же ставки.",
+        reply_markup=kb
+    )
 
-        invite_link = f"https://t.me/{BOT_USERNAME}?start=join_{friend_token}"
-        kb_invite = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="⚔️ Принять вызов", url=invite_link)]
-        ])
-        await c.message.answer(
-            f"♟ **Приглашение на шахматную партию!**\n\n"
-            f"🕒 Контроль времени: <b>{time_info}</b>\n"
-            "Ваш друг приглашает вас сыграть. Нажмите кнопку, чтобы принять.",
-            reply_markup=kb_invite
-        )
+    # Переводим на следующий стейт
+    await state.set_state(FSMStates.waiting_for_stake_selection)
 
-        kb_creator_play = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=f"♟ Играть {my_color_text} (когда друг примет)", url=game_link(mid, token=my_token))]
-        ])
-        await c.message.answer("Это ваша кнопка для входа в игру:", reply_markup=kb_creator_play)
-
-    @router.message(Command("new"))
-    async def cmd_new(m: types.Message, state: FSMContext):
-        # --- ❗️ НОВОЕ: ЗАПРОС ВРЕМЕНИ ПЕРЕД СТАВКОЙ ❗️ ---
-        user = m.from_user
-        if not user:
-            await m.answer("Не удалось получить информацию о вас.")
-            return
-
-        user_id_str = str(user.id)
-        await ensure_user(user_id_str, user.full_name)
-
-        # --- (Начало) Блок проверки банов ---
-        conn = await db_connect()
-        user_data = None
-        try:
-            # ❗️ ИЗМЕНЕНО: Заодно получаем баланс
-            user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until, balance_cents FROM users WHERE tg_id = $1", user_id_str)
-        except Exception as e:
-             print(f"[TG] Ошибка /new guard: {e}")
-        finally:
-            await conn.close()
-
-        if user_data:
-            if user_data['is_banned'] == 1:
-                await m.answer("🚫 Доступ к играм заблокирован **навсегда**.")
-                return
-            if user_data['temp_banned_until']:
-                ban_time = user_data['temp_banned_until']
-                if ban_time and datetime.datetime.now(ban_time.tzinfo) < ban_time:
-                    remaining = ban_time - datetime.datetime.now(ban_time.tzinfo)
-                    await m.answer(f"🚫 Доступ к играм временно заблокирован за затягивание времени.\nОсталось: {str(remaining).split('.')[0]}")
-                    return
-        # --- (Конец) Блок проверки банов ---
-
-        # --- (Начало) Блок очистки старых приглашений/очередей ---
-        existing_invite_mid = None
-        conn = await db_connect()
-        try:
-            row = await conn.fetchrow(
-                "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL", 
-                user_id_str, user_id_str
-            )
-            if row: 
-                existing_invite_mid = row[0]
-                await conn.execute("DELETE FROM games WHERE match_id = $1", existing_invite_mid)
-                print(f"[New] Автоматически отменено старое приглашение {existing_invite_mid} для {user_id_str}")
-        except Exception as e:
-             print(f"[TG] Ошибка /new check existing: {e}")
-        finally:
-            await conn.close()
-
-        waiting_pools = await load_waiting_pool()
-        for pool, player_data in waiting_pools.items():
-            if player_data and player_data.get("user_id") == user.id:
-                await m.answer(
-                    f"⏳ <b>Вы уже в очереди поиска</b>\n\n"
-                    f"📊 Пул: <code>{pool}</code>\n\n"
-                    f"Нажмите /cancel для отмены поиска."
-                )
-                return
-        # --- (Конец) Блок очистки ---
-
-        # ✅ НОВОЕ: Показываем выбор КОНТРОЛЯ ВРЕМЕНИ
-        kb_buttons = [
-            [InlineKeyboardButton(text="🔫 Пуля (1+0)", callback_data="time_bullet_1_0")],
-            [InlineKeyboardButton(text="⚡️ Блиц (5+0)", callback_data="time_blitz_5_0")],
-            [InlineKeyboardButton(text="⏱ Рапид (10+0)", callback_data="time_rapid_10_0")], # <--- ✅ ИСПРАВЛЕНО ЗДЕСЬ
-            [InlineKeyboardButton(text="🧐 Классика (30+0)", callback_data="time_classical_30_0")],
-            [InlineKeyboardButton(text="❌ Отмена", callback_data="cancel_matchmaking")]
-        ]
-
-        kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
-
-        await m.answer(
-            "🕒 <b>Выберите контроль времени</b>\n\n"
-            "Вы будете подобраны с игроком из той же категории.",
-            reply_markup=kb
-        )
-
-        # Устанавливаем новый стейт
-        await state.set_state(FSMStates.waiting_for_time_control)
-
-    # ✅ НОВЫЙ ОБРАБОТЧИК (для кнопок времени)
-    @router.callback_query(F.data.startswith("time_"), FSMStates.waiting_for_time_control)
-    async def cb_time_selected(c: types.CallbackQuery, state: FSMContext):
-        """Ловит выбор времени и показывает выбор ставки"""
-        await c.answer()
-        time_control_key = c.data.split("time_")[1]
-
-        # Сохраняем выбор времени в FSM
-        await state.update_data(time_control=time_control_key)
-
-        user_id_str = str(c.from_user.id)
-        balance, _ = await get_balance(user_id_str)
-
-        # --- Теперь показываем ВЫБОР СТАВКИ (код из старой cmd_new) ---
-        stake_options = [
-            ("Бесплатно (0)", 0),
-            ("$1 ставка", 100),
-            ("$5 ставка", 500),
-            ("$10 ставка", 1000),
-        ]
-
-        kb_buttons = []
-        for label, stake_cents in stake_options:
-            if stake_cents == 0:
-                kb_buttons.append([InlineKeyboardButton(
-                    text=f"🆓 {label}", 
-                    callback_data=f"stake_{stake_cents}"
-                )])
-            elif balance >= stake_cents:
-                kb_buttons.append([InlineKeyboardButton(
-                    text=f"💰 {label}", 
-                    callback_data=f"stake_{stake_cents}"
-                )])
-            else:
-                kb_buttons.append([InlineKeyboardButton(
-                    text=f"🔒 {label} (недостаточно средств)", 
-                    callback_data="insufficient_balance"
-                )])
-
-        kb_buttons.append([InlineKeyboardButton(
-            text="✏️ Своя ставка", 
-            callback_data="custom_stake"
-        )])
-
-        kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
-
-        await c.message.edit_text(
-            f"🎯 <b>Выберите ставку для игры</b>\n\n"
-            f"💼 Ваш баланс: <b>{_to_usd(balance)}</b>\n\n"
-            f"ℹ️ Вы будете подобраны с игроком той же ставки.",
-            reply_markup=kb
-        )
-
-        # Переводим на следующий стейт
-        await state.set_state(FSMStates.waiting_for_stake_selection)
-
-    # ✅ НОВЫЙ ОБРАБОТЧИК (для кнопки Отмена)
-    @router.callback_query(F.data == "cancel_matchmaking", FSMStates.waiting_for_time_control)
-    async def cb_cancel_matchmaking(c: types.CallbackQuery, state: FSMContext):
-        await state.clear()
-        await c.message.edit_text("❌ Поиск отменен.")
-        await c.answer()
+# ✅ НОВЫЙ ОБРАБОТЧИК (для кнопки Отмена)
+@router.callback_query(F.data == "cancel_matchmaking", FSMStates.waiting_for_time_control)
+async def cb_cancel_matchmaking(c: types.CallbackQuery, state: FSMContext):
+    await state.clear()
+    await c.message.edit_text("❌ Поиск отменен.")
+    await c.answer()
 
     # Проверка бана
     conn = await db_connect()
@@ -1195,7 +1195,7 @@ async def cmd_top(m: types.Message):
             await m.answer("🚫 Доступ к играм заблокирован **навсегда**.")
             return
         if user_data['temp_banned_until']:
-            ban_time = user_data['temp_banned_until'] 
+            ban_time = user_data['temp_banned_until']
             if ban_time and datetime.datetime.now(ban_time.tzinfo) < ban_time:
                 remaining = ban_time - datetime.datetime.now(ban_time.tzinfo)
                 await m.answer(f"🚫 Доступ к играм временно заблокирован за затягивание времени.\nОсталось: {str(remaining).split('.')[0]}")
@@ -1206,10 +1206,10 @@ async def cmd_top(m: types.Message):
     conn = await db_connect()
     try:
         row = await conn.fetchrow(
-            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL", 
+            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL",
             user_id_str, user_id_str
         )
-        if row: 
+        if row:
             existing_invite_mid = row[0]
             # Автоматически удаляем старое приглашение
             await conn.execute("DELETE FROM games WHERE match_id = $1", existing_invite_mid)
@@ -1250,25 +1250,25 @@ async def cmd_top(m: types.Message):
         if stake_cents == 0:
             # Бесплатная игра всегда доступна
             kb_buttons.append([InlineKeyboardButton(
-                text=f"🆓 {label}", 
+                text=f"🆓 {label}",
                 callback_data=f"stake_{stake_cents}"
             )])
         elif user_balance >= stake_cents:
             # Платная игра доступна, если хватает баланса
             kb_buttons.append([InlineKeyboardButton(
-                text=f"💰 {label}", 
+                text=f"💰 {label}",
                 callback_data=f"stake_{stake_cents}"
             )])
         else:
             # Недостаточно средств
             kb_buttons.append([InlineKeyboardButton(
-                text=f"🔒 {label} (недостаточно средств)", 
+                text=f"🔒 {label} (недостаточно средств)",
                 callback_data="insufficient_balance"
             )])
 
     # ✅ НОВОЕ: Добавляем кнопку "Своя ставка"
     kb_buttons.append([InlineKeyboardButton(
-        text="✏️ Своя ставка", 
+        text="✏️ Своя ставка",
         callback_data="custom_stake"
     )])
 
@@ -1413,7 +1413,7 @@ async def process_custom_stake(m: types.Message, state: FSMContext):
             f"❌ Недостаточно средств\n\n"
             f"Ставка: ${stake_cents/100:.2f}\n"
             f"Ваш баланс: ${balance/100:.2f}\n\n"
-            f"Используйте /deposit для пополнения"
+            f"Используйте /deposit для пополнения."
         )
         return
 
@@ -1460,7 +1460,7 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
             f"💵 {stake_info}\n\n"
             f"⏱ Ищу достойного противника для вас!\n\n"
             f"💡 Нажмите /cancel для отмены"
-        ) 
+        )
 
         waiting_pools[pool_key] = {
             "user_id": user.id,
@@ -1479,7 +1479,7 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
 
     # --- (Начало) Код, если соперник найден ---
     print(f"[Matchmaking] Игрок {user.id} (рейтинг {user_rating}, ставка ${stake_cents/100:.2f}) нашел соперника в пуле {pool_key}.")
-    temp_message_p2 = await message.answer("⌛️ Соперник найден! Создаю игру...") 
+    temp_message_p2 = await message.answer("⌛️ Соперник найден! Создаю игру...")
 
     opponent_user_id = opponent_data["user_id"]
     opponent_username = opponent_data["user_username"]
@@ -1528,10 +1528,10 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
         # ✅ ИЗМЕНЕНО: Вставляем правильные base_sec и inc_sec
         await conn.execute(
             """
-            INSERT INTO games(match_id, white_id, black_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token) 
+            INSERT INTO games(match_id, white_id, black_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             ON CONFLICT (match_id) DO NOTHING
-            """, 
+            """,
             mid, white_user_id, black_user_id, base_sec, inc_sec, 'startpos', stake_cents, white_token, black_token
         )
     except Exception as e:
@@ -1556,8 +1556,8 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
                 f"⚔️ Соперник найден! ({black_user_name})\nВы играете **белыми**.{stake_info}\nID партии: <code>{mid}</code>",
                 chat_id=white_msg_to_edit.chat.id, message_id=white_msg_to_edit.message_id, reply_markup=kb_white
             )
-        else: 
-            await bot.send_message(white_chat_id, 
+        else:
+            await bot.send_message(white_chat_id,
                 f"⚔️ Соперник найден! ({black_user_name})\nВы играете **белыми**.{stake_info}\nID партии: <code>{mid}</code>",
                 reply_markup=kb_white)
             await bot.delete_message(chat_id=white_chat_id, message_id=white_message_id)
@@ -1626,10 +1626,10 @@ async def cmd_bot(m: types.Message):
     try:
         await conn.execute(
             """
-            INSERT INTO games(match_id, white_id, black_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game) 
+            INSERT INTO games(match_id, white_id, black_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             ON CONFLICT (match_id) DO NOTHING
-            """, 
+            """,
             mid, white_user_id, black_user_id, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS, 'startpos', 0, white_token, black_token, True
         )
         print(f"[Bot Game] Игра {mid} создана: {white_user_id} (Игрок) vs BOT")
@@ -1685,6 +1685,7 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
         queue_chat_id = player_data_to_clear["chat_id"]
 
         waiting_pools[found_in_pool] = None
+        # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await'
         await save_waiting_pool(waiting_pools)
 
         print(f"[Matchmaking] Игрок {user_id_str} отменил поиск (пул: {found_in_pool}).")
@@ -1698,12 +1699,14 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
     invite_mid_to_cancel = None
     conn = await db_connect()
     try:
+        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
         row = await conn.fetchrow(
-            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL", 
+            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL",
             user_id_str, user_id_str
         )
         if row:
             invite_mid_to_cancel = row[0]
+            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
             await conn.execute("DELETE FROM games WHERE match_id = $1", invite_mid_to_cancel)
     except Exception as e:
          print(f"[TG] Ошибка /cancel delete invite: {e}")
@@ -1711,6 +1714,7 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
         await conn.close()
 
     if invite_mid_to_cancel:
+        # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await'
         await delete_game_state(invite_mid_to_cancel)
         print(f"[Invite] Игрок {user_id_str} отменил свое приглашение {invite_mid_to_cancel}.")
         await m.answer(f"✅ Ваше приглашение в игру (ID: `{invite_mid_to_cancel}`) отменено.")
@@ -1791,7 +1795,7 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
     try:
         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
         row = await conn.fetchrow(
-            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL", 
+            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL",
             user_id_str, user_id_str
         )
         if row:
@@ -1877,7 +1881,7 @@ async def cmd_check_player_receive_id(m: types.Message, state: FSMContext):
             WHERE (g.white_id = $1 OR g.black_id = $2) AND a.status = 'done'
             ORDER BY g.ts_end DESC
             LIMIT 1
-            """, 
+            """,
             target_id, target_id
         )
 
@@ -1904,7 +1908,7 @@ async def cmd_check_player_receive_id(m: types.Message, state: FSMContext):
     except Exception as e:
         await m.answer(f"Ошибка получения досье: {e}")
     finally:
-        if conn: await conn.close() 
+        if conn: await conn.close()
 
 @router.message(Command("ban"))
 async def cmd_ban_start(m: types.Message, state: FSMContext):
@@ -1947,7 +1951,7 @@ async def cmd_unban_receive_id(m: types.Message, state: FSMContext):
     try:
         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1', temp_banned_until = NULL
         status_str = await conn.execute(
-            "UPDATE users SET is_banned = 0, suspicion_score = 0, temp_ban_count = 0, temp_banned_until = NULL WHERE tg_id = $1", 
+            "UPDATE users SET is_banned = 0, suspicion_score = 0, temp_ban_count = 0, temp_banned_until = NULL WHERE tg_id = $1",
             target_id
         )
         rowcount = 0
@@ -2022,7 +2026,7 @@ async def cmd_search_banned_receive_query(m: types.Message, state: FSMContext):
 
 @router.message(Command("setrating"))
 async def cmd_set_rating_start(m: types.Message, state: FSMContext):
-    if not _is_admin(m.from_user.id): 
+    if not _is_admin(m.from_user.id):
         print(f"[ADMIN] User {m.from_user.id} не является админом")
         return
     print(f"[ADMIN] cmd_set_rating_start вызван для {m.from_user.id}")
@@ -2053,9 +2057,9 @@ async def handle_setrating_rating(m: types.Message, state: FSMContext):
         await m.answer("Ошибка: ID игрока был потерян. Попробуйте /setrating заново.")
         return
 
-    try: 
+    try:
         new_rating = int(new_rating_str)
-    except ValueError: 
+    except ValueError:
         await m.answer("Ошибка. Рейтинг должен быть числом. Действие отменено.")
         return
 
@@ -2064,7 +2068,7 @@ async def handle_setrating_rating(m: types.Message, state: FSMContext):
         updated_rating = await get_rating(target_id) # ❗️ await (OK)
         await m.answer(f"✅ Готово.\nРейтинг для <code>{target_id}</code> теперь <b>{updated_rating}</b>.")
         print(f"[Admin] {m.from_user.id} установил рейтинг {new_rating} для {target_id}.")
-    except Exception as e: 
+    except Exception as e:
         await m.answer(f"Произошла ошибка базы данных: {e}")
 
 @router.message(Command("banned_list"))
@@ -2135,7 +2139,7 @@ async def cmd_audit_cpl(m: types.Message, command: CommandObject):
             WHERE ps.game_count > 3
             ORDER BY ps.avg_cpl ASC
             LIMIT $1
-            """, 
+            """,
             limit
         )
         text = f"🏆 **Топ-{limit} подозрительных игроков (по CPL)**\n(Проанализировано > 3 игр)\n\n"
@@ -2186,7 +2190,7 @@ async def handle_support_message(m: types.Message, state: FSMContext):
     except Exception:
         pass
     finally:
-        if conn: await conn.close() 
+        if conn: await conn.close()
 
     admin_text = (
         f"💬 **Новый запрос в поддержку!**\n\n"
@@ -2207,9 +2211,9 @@ async def handle_support_message(m: types.Message, state: FSMContext):
         print(f"[Support] Не удалось отправить тикет админу: {e}")
         await m.answer("Произошла ошибка при отправке сообщения. Попробуйте позже.")
 
-@router.callback_query(F.data.startswith("support_reply_"), StateFilter("*")) 
+@router.callback_query(F.data.startswith("support_reply_"), StateFilter("*"))
 async def cb_support_reply_start(c: types.CallbackQuery, state: FSMContext):
-    if not _is_admin(c.from_user.id): 
+    if not _is_admin(c.from_user.id):
         await c.answer("Это кнопка только для Админа!", show_alert=True)
         return
 
@@ -2257,7 +2261,7 @@ async def cmd_tos(m: types.Message):
         "**Как мы это ловим:** Наша система (3-Факторный Детектор) автоматически определяет это.\n"
         "• Штраф 1: Временный бан на 24 часа.\n"
         "• Штраф 2: Временный бан на 7 дней.\n"
-        "• Штраф 3: Бан навсегда.\n\n"
+        "• Штраф 3: Бан навгда.\n\n"
         "(Примечание: Если вы *честно* думали в сложной позиции или у вас было мало времени, система НЕ будет считать это нарушением).\n\n"
         "--- \n"
         "🚫 **3. ЗАПРЕЩЕНО: Намеренный Выход из Игры**\n\n"
@@ -2361,8 +2365,8 @@ async def handle_rematch_accept(callback: types.CallbackQuery, state: FSMContext
         conn = await db_connect()
         try:
             await conn.execute(
-                """INSERT INTO games 
-                   (match_id, white_id, black_id, fen, base_sec, inc_sec, 
+                """INSERT INTO games
+                   (match_id, white_id, black_id, fen, base_sec, inc_sec,
                     stake_cents, ts_start, white_token, black_token)
                    VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8, $9)""",
                 new_match_id, new_white_tg, new_black_tg,
@@ -2462,14 +2466,10 @@ async def handle_rematch_from_bot(callback: types.CallbackQuery, state: FSMConte
             f"💼 Ваш баланс: ${balance/100:.2f}\n\n"
             f"Примеры: 0 (бесплатно), 1, 5, 10",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [
-                    InlineKeyboardButton(text="🆓 Бесплатно", callback_data="rematch_stake:0"),
-                    InlineKeyboardButton(text="$1", callback_data="rematch_stake:100")
-                ],
-                [
-                    InlineKeyboardButton(text="$5", callback_data="rematch_stake:500"),
-                    InlineKeyboardButton(text="$10", callback_data="rematch_stake:1000")
-                ],
+                [InlineKeyboardButton(text="🆓 Бесплатно", callback_data="rematch_stake:0"),
+                 InlineKeyboardButton(text="$1", callback_data="rematch_stake:100")],
+                [InlineKeyboardButton(text="$5", callback_data="rematch_stake:500"),
+                 InlineKeyboardButton(text="$10", callback_data="rematch_stake:1000")],
                 [InlineKeyboardButton(text="✏️ Своя ставка", callback_data="rematch_custom_stake")],
                 [InlineKeyboardButton(text="❌ Отмена", callback_data="cancel_rematch")]
             ])
@@ -2638,17 +2638,13 @@ async def handle_rematch_change(callback: types.CallbackQuery, state: FSMContext
         f"💰 Текущая ставка: ${current_stake/100:.2f}\n"
         f"💼 Ваш баланс: ${balance/100:.2f}\n\n"
         f"Введите вашу ставку для реванша:\n\n"
-        f"Примеры: 0 (бесплатно), 1, 5, 10\n"
-        f"или отправьте сообщение боту с вашей ставкой!",
+        f"Примеры: 0 (бесплатно), 1, 5, 10",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [
-                InlineKeyboardButton(text="🆓 Бесплатно", callback_data="rematch_counter:0"),
-                InlineKeyboardButton(text="$1", callback_data="rematch_counter:100")
-            ],
-            [
-                InlineKeyboardButton(text="$5", callback_data="rematch_counter:500"),
-                InlineKeyboardButton(text="$10", callback_data="rematch_counter:1000")
-            ],
+            [InlineKeyboardButton(text="🆓 Бесплатно", callback_data="rematch_stake:0"),
+             InlineKeyboardButton(text="$1", callback_data="rematch_stake:100")],
+            [InlineKeyboardButton(text="$5", callback_data="rematch_stake:500"),
+             InlineKeyboardButton(text="$10", callback_data="rematch_stake:1000")],
+            [InlineKeyboardButton(text="✏️ Своя ставка", callback_data="rematch_custom_stake")],
             [InlineKeyboardButton(text="❌ Отмена", callback_data="cancel_rematch")]
         ])
     )
