@@ -449,6 +449,7 @@ function connect() {
       gameToken = msg.token;
       const m = msg.match;
       isEnded = !!m.ended;
+      const isBotGame = msg.match.is_bot_game || false;
       document.getElementById('match-info').textContent = `ID: ${m.id}`;
 
       myColor = (msg.my_color === 'b' || msg.my_color === 'w') ? msg.my_color : null;
@@ -460,9 +461,17 @@ function connect() {
         opponentId = (myColor === 'w') ? msg.black_player.id : msg.white_player.id;
       }
 
-      // ❗️ ИСПРАВЛЕНИЕ: Активируем кнопки
+      // ❗️ ИСПРАВЛЕНИЕ: Активируем кнопки (для бота скрываем ничью)
       document.getElementById('resignBtn').disabled = !amPlayer || isEnded;
-      document.getElementById('drawBtn').disabled = !amPlayer || isEnded;
+      
+      // Для игры с ботом скрываем кнопку ничьи
+      const drawBtn = document.getElementById('drawBtn');
+      if (isBotGame) {
+        drawBtn.style.display = 'none';
+      } else {
+        drawBtn.style.display = 'inline-block';
+        drawBtn.disabled = !amPlayer || isEnded;
+      }
 
       // ❗️ ИСПРАВЛЕНИЕ: Сохранение UID для переподключения (НЕ удаляем при isEnded)
       if (msg.uid_for_storage) {
@@ -497,9 +506,9 @@ function connect() {
         document.querySelectorAll('.controls button').forEach(b => b.disabled = true);
         document.getElementById('status').textContent = 'Игра завершена';
         document.getElementById('match-info').textContent = 'Игра завершена';
-        // Показываем кнопку реванша при переподключении к завершенной игре
+        // Показываем кнопку реванша при переподключении к завершенной игре (НЕ для бота)
         const rematchBtn = document.getElementById('rematchBtn');
-        if (rematchBtn) {
+        if (rematchBtn && !isBotGame) {
           rematchBtn.style.display = 'inline-block';
           rematchBtn.disabled = false;
         }
@@ -584,9 +593,9 @@ function connect() {
       }
       document.getElementById('match-info').textContent = 'Игра завершена';
 
-      // Показываем кнопку "Сыграть ещё" ОБОИМ игрокам (не только тому кто был amPlayer)
+      // Показываем кнопку "Сыграть ещё" ТОЛЬКО для игр с людьми (не с ботом)
       const rematchBtn = document.getElementById('rematchBtn');
-      if (rematchBtn) {
+      if (rematchBtn && msg.is_bot_game !== true) {
         rematchBtn.style.display = 'inline-block';
         rematchBtn.disabled = false;
       }

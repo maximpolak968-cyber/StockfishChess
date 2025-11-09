@@ -614,7 +614,7 @@ async def ws_game(ws: WebSocket, mid: str,
                     if is_white_move: match.pgn += f"{move_number}. {san_move} "
                     else: match.pgn += f"{san_move} "
                     try:
-                        # ✅ ИСПОЛЬЗУЕМ ТОЛЬКО СЕРВЕРНОЕ ВРЕМЯ (игноруем клиент)
+                        # ✅ ИСПОЛЬЗУЕМ ТОЛЬКО СЕРВЕРНОЕ ВРЕМЯ
                         match.move_times.append({
                         "match_id": match.id, "tg_id": match.sockets.get(ws),
                         "color": 'w' if is_white_move else 'b',
@@ -836,9 +836,7 @@ async def ws_game(ws: WebSocket, mid: str,
                 await broadcast(match, payload, exclude=ws)
 
             elif mtype == "rematch_request":
-                if not is_player:
-                    await ws.send_text(json.dumps({"type": "error", "message": "Only players can request rematch"}))
-                    continue
+                if not is_player: continue
 
                 if not match.ended:
                     await ws.send_text(json.dumps({"type": "error", "message": "Game not ended yet"}))
