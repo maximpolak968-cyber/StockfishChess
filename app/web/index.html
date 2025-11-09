@@ -5,10 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1, user-scalable=no"/>
 <title>Chess</title>
 
-<link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css" onerror="console.error('Failed to load Chessboard CSS')">
-<script src="https://code.jquery.com/jquery-3.6.0.min.js" onerror="console.error('Failed to load jQuery'); alert('Ошибка загрузки jQuery. Проверьте соединение.');"></script>
-<script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js" onerror="console.error('Failed to load Chessboard.js'); alert('Ошибка загрузки Chessboard.js');"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js" onerror="console.error('Failed to load Chess.js'); alert('Ошибка загрузки Chess.js');"></script>
+<meta http-equiv="Content-Security-Policy" content="
+  default-src 'self';
+  img-src 'self' data:;
+  style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://challenges.cloudflare.com;
+  script-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://challenges.cloudflare.com;
+  connect-src 'self' ws: wss: https://challenges.cloudflare.com;
+  frame-src https://challenges.cloudflare.com;
+">
+
+<link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+
+<link rel="stylesheet" href="/web/style.css">
+
 </head>
 <body>
 <div class="app">
@@ -65,7 +78,21 @@
     </div>
   </div>
 
+  <!-- Модальное окно Turnstile капчи -->
+  <div id="captchaModal" class="modal" style="display:none;">
+    <div class="modal-content">
+      <h3>🔐 Проверка безопасности</h3>
+      <p style="margin: 20px 0;">Пожалуйста, подтвердите что вы не робот</p>
+      <div id="turnstile-widget" style="display: flex; justify-content: center; margin: 20px 0;"></div>
+      <div class="modal-buttons">
+        <button id="captchaSubmitBtn" class="btn-success" disabled>✅ Подключиться</button>
+      </div>
+      <p id="captchaError" style="color: red; margin-top: 10px; display: none;">Неверный ответ! Попробуйте ещё раз.</p>
+      <p style="color: #666; font-size: 0.9em; margin-top: 10px;">Это защита от ботов 🤖</p>
+    </div>
   </div>
+
+</div>
 
 <script src="/web/app.js?v=20251106_local"></script>
 
