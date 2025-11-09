@@ -239,8 +239,8 @@ function initWebSocket() {
       const data = JSON.parse(event.data);
       console.log('WS message:', data);
       handleServerMessage(data);
-    } catch (err) {
-      console.error('Error parsing WS message:', err);
+    } catch (e) {
+      console.error('Error handling WebSocket message:', e, 'data:', data);
     }
   };
 
@@ -387,7 +387,6 @@ function handleSnapshot(data) {
     const resignBtn = document.getElementById('resignBtn');
     const drawBtn = document.getElementById('drawBtn');
     if (resignBtn) resignBtn.removeAttribute('disabled');
-    
     // Кнопка "Ничья" только для игр против людей
     if (drawBtn && !data.match?.is_bot_game) {
       drawBtn.removeAttribute('disabled');
@@ -410,38 +409,39 @@ function handleOpponentDisconnected(data) {
 }
 
 function handleGameResume(data) {
-  console.log('Game resumed:', data);
+  console.log('Game resumed. Refreshing board...');
 
-  // ✅ КРИТИЧНО: НЕ меняем myColor - он УЖЕ установлен из snapshot!
-  // amPlayer тоже уже известен
-  console.log('Reconnect detected: keeping myColor=', myColor, 'amPlayer=', amPlayer);
+  const fen = data.fen || 'start';
 
-  // ✅ КРИТИЧНО: Пересоздаем доску для reconnect!
-  const fen = data.fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-  
-  if (typeof Chess !== 'undefined') {
-    game = new Chess(fen === 'startpos' ? undefined : fen);
+  // ✅ ИСПРАВЛЕНИЕ: Пересоздаем доску с правильной конфигурацией
+  if (board && typeof board.destroy === 'function') {
+    board.destroy();
   }
-  
-  if (typeof Chessboard !== 'undefined' && board) {
-    // Уничтожаем старую доску если существует
-    if (typeof board.destroy === 'function') {
-      board.destroy();
+
+  // Создаем новую доску с СОХРАНЕННЫМИ настройками
+  const config = {
+    draggable: amPlayer,
+    position: fen === 'startpos' || fen === 'start' ? 'start' : fen,
+    orientation: myColor === 'black' ? 'black' : 'white',
+    pieceTheme: '/web/static/img/{piece}.png',
+    onDragStart: onDragStart,
+    onDrop: onDrop,
+    onSnapEnd: onSnapEnd
+  };
+
+  board = Chessboard('board', config);
+  console.log('Board recreated on game_resume. draggable:', amPlayer, 'orientation:', myColor, 'fen:', fen);
+
+  // ✅ Обновляем game.js движок
+  if (fen !== 'start' && fen !== 'startpos') {
+    try {
+      game.load(fen);
+    } catch (e) {
+      console.error('Error loading FEN into game:', e);
+      game.reset();
     }
-    
-    // Создаем новую доску с СОХРАНЕННЫМИ настройками (myColor и amPlayer не меняются!)
-    const config = {
-      draggable: amPlayer,
-      position: fen === 'startpos' ? 'start' : fen,
-      orientation: myColor === 'black' ? 'black' : 'white',
-      pieceTheme: '/web/static/img/{piece}.png',
-      onDragStart: onDragStart,
-      onDrop: onDrop,
-      onSnapEnd: onSnapEnd
-    };
-    
-    board = Chessboard('board', config);
-    console.log('Board recreated with draggable:', amPlayer, 'orientation:', myColor);
+  } else {
+    game.reset();
   }
 
   // Обновляем имена игроков
@@ -461,18 +461,12 @@ function handleGameResume(data) {
   }
   lastServerTime = { white: whiteTime, black: blackTime };
 
-  // ✅ КРИТИЧНО: Включаем кнопки для игрока (amPlayer уже установлен из snapshot)
+  // ✅ КРИТИЧНО: Включаем кнопки для игрока
   if (amPlayer) {
-    const resignBtn = document.getElementById('resignBtn');
-    const drawBtn = document.getElementById('drawBtn');
-    if (resignBtn) resignBtn.removeAttribute('disabled');
-    if (drawBtn) drawBtn.removeAttribute('disabled');
-    console.log('Buttons enabled for player');
+    enableButtons();
   }
 
-  updateTimers();
-  startTimerTick();
-  updateStatus('Игра возобновлена');
+  return;
 }
 
 function handleDrawOffer(data) {
@@ -539,7 +533,7 @@ function handleMove(data) {
     if (move) {
       board.position(game.fen());
       updateStatus();
-      
+
       // ✅ Обновляем историю из полученных данных
       if (data.history && Array.isArray(data.history)) {
         updateMoveHistory(data.history);
@@ -555,7 +549,7 @@ function handleMove(data) {
       try {
         game.load(data.fen);
         board.position(data.fen);
-        
+
         // Обновляем историю после синхронизации
         if (data.history) {
           updateMoveHistory(data.history);
@@ -814,6 +808,16 @@ document.getElementById('drawBtn')?.addEventListener('click', () => {
     ws.send(JSON.stringify({ type: 'draw_offer' }));
   }
 });
+
+// ===========================
+// ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+// ===========================
+function enableButtons() {
+  const resignBtn = document.getElementById('resignBtn');
+  const drawBtn = document.getElementById('drawBtn');
+  if (resignBtn) resignBtn.removeAttribute('disabled');
+  if (drawBtn) drawBtn.removeAttribute('disabled');
+}
 
 // ===========================
 // ЗАПУСК

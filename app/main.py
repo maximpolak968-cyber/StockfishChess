@@ -167,7 +167,7 @@ async def lifespan(app: FastAPI):
 # Привязываем lifespan
 app.router.lifespan_context = lifespan
 
-# 5. Middleware для логирования callback_query
+# Middleware для логирования callback_query
 from aiogram import BaseMiddleware
 class CallbackQueryLoggingMiddleware(BaseMiddleware):
     async def __call__(self, handler, event: types.CallbackQuery, data):
@@ -209,7 +209,7 @@ def run():
         port=5000,            # порт 5000 для Replit webview
         ws_ping_interval=5.0,
         ws_ping_timeout=10.0,
-        reload=False          # Отключено для стабильности в Replit
+        reload=False  # Отключено для стабильности
     )
 
 if __name__ == "__main__":

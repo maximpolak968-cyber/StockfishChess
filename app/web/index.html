@@ -9,10 +9,14 @@
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad" async defer></script>
-
-<link rel="stylesheet" href="/web/style.css">
-
+<!-- Cloudflare Turnstile -->
+  <script>
+    // Определяем callback ДО загрузки скрипта
+    window.onTurnstileLoad = function() {
+      console.log('[Turnstile] API loaded successfully');
+    };
+  </script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
 </head>
 <body>
 <div class="app">
