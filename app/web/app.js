@@ -464,24 +464,27 @@ function connect() {
       // ❗️ ИСПРАВЛЕНИЕ: Активируем кнопки (для бота скрываем ничью)
       const resignBtn = document.getElementById('resignBtn');
       const drawBtn = document.getElementById('drawBtn');
+      const rematchBtn = document.getElementById('rematchBtn');
       
       resignBtn.disabled = !amPlayer || isEnded;
 
-      // Для игры с ботом скрываем кнопку ничьи
+      // Для игры с ботом скрываем кнопку ничьи и реванша
       if (isBotGame) {
         drawBtn.style.display = 'none';
+        rematchBtn.style.display = 'none';
       } else {
         drawBtn.style.display = 'inline-block';
         drawBtn.disabled = !amPlayer || isEnded;
+        // Кнопка реванша будет показана только после завершения игры
+        if (isEnded) {
+          rematchBtn.style.display = 'inline-block';
+          rematchBtn.disabled = false;
+        } else {
+          rematchBtn.style.display = 'none';
+        }
       }
       
-      console.log('[Snapshot] Bot game:', isBotGame, 'Draw button visible:', drawBtn.style.display);
-
-      // ✅ НОВОЕ: Скрываем кнопку реванша для игр с ботом
-      const rematchBtn = document.getElementById('rematchBtn');
-      if (isBotGame) {
-        rematchBtn.style.display = 'none';
-      }
+      console.log('[Snapshot] Bot game:', isBotGame, 'Draw button visible:', drawBtn.style.display, 'Rematch button visible:', rematchBtn.style.display);
 
       // ❗️ ИСПРАВЛЕНИЕ: Сохранение UID для переподключения (НЕ удаляем при isEnded)
       if (msg.uid_for_storage) {
@@ -615,9 +618,13 @@ function connect() {
 
       // Показываем кнопку "Сыграть ещё" ТОЛЬКО для игр с людьми (не с ботом)
       const rematchBtn = document.getElementById('rematchBtn');
-      if (rematchBtn && msg.is_bot_game !== true) {
-        rematchBtn.style.display = 'inline-block';
-        rematchBtn.disabled = false;
+      if (rematchBtn) {
+        if (msg.is_bot_game === true) {
+          rematchBtn.style.display = 'none';
+        } else {
+          rematchBtn.style.display = 'inline-block';
+          rematchBtn.disabled = false;
+        }
       }
       return;
     }
