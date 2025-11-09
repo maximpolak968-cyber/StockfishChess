@@ -897,8 +897,8 @@ async def ws_game(ws: WebSocket, mid: str,
                 # Получаем имя создателя реванша
                 conn_name = await db_connect()
                 try:
-                    row_name = await conn_name.fetchrow("SELECT name FROM users WHERE tg_id=$1", uid)
-                    creator_name = row_name['name'] if row_name and row_name['name'] else f"Игрок {uid[:4]}"
+                    row_name = await conn_name.fetchrow("SELECT username FROM users WHERE tg_id=$1", uid)
+                    creator_name = row_name['username'] if row_name and row_name['username'] else f"Игрок {uid[:4]}"
                 finally:
                     await db_release(conn_name)
 
