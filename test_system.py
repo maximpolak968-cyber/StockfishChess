@@ -305,12 +305,17 @@ async def test_http_endpoints():
             ("/api/match_info/test_match", "Match API (404 expected)"),
         ]
         
-        # ✅ ИСПРАВЛЕНО: Правильное закрытие сессии
         timeout = aiohttp.ClientTimeout(total=10)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
+        connector = aiohttp.TCPConnector(limit=10, force_close=True)
+        session = aiohttp.ClientSession(timeout=timeout, connector=connector)
+        
+        try:
             for path, desc in endpoints:
                 try:
                     async with session.get(f"http://0.0.0.0:5000{path}") as resp:
+                        # Читаем тело ответа для полного завершения запроса
+                        await resp.read()
+                        
                         # Для API эндпоинта ожидаем 404 (это нормально)
                         if "/api/match_info/" in path:
                             success = resp.status in [200, 404]
@@ -322,9 +327,10 @@ async def test_http_endpoints():
                         print_test(f"HTTP {path}", success, f"{desc} - {status_text}")
                 except Exception as e:
                     print_test(f"HTTP {path}", False, str(e))
-            
-            # ✅ ВАЖНО: Небольшая задержка перед закрытием
-            await asyncio.sleep(0.1)
+        finally:
+            # Закрываем сессию и ждем завершения всех соединений
+            await session.close()
+            await asyncio.sleep(0.25)  # Даем время на graceful shutdown
         
         return True
     except Exception as e:
