@@ -45,24 +45,44 @@ body {
 /* ПК: оптимальная ширина контейнера */
 @media (min-width: 1200px) {
   .app {
-    max-width: 900px;
+    max-width: 700px;
     padding: 20px;
     gap: 16px;
   }
 }
 
-/* Большие мониторы */
+/* Большие мониторы - не увеличиваем */
 @media (min-width: 1600px) {
   .app {
-    max-width: 1000px;
+    max-width: 700px;
   }
 }
 
-/* Desktop: ПОЛНОЭКРАННЫЙ режим - убраны все ограничения max-width */
+/* Desktop: компактный режим */
 @media (min-width: 768px) {
   .app {
+    padding: 16px;
+    gap: 10px;
+  }
+
+  .panel {
+    padding: 12px 16px;
+  }
+
+  .clock {
+    font-size: 22px;
+    min-width: 100px;
+  }
+
+  .player-name {
+    font-size: 14px;
+  }
+}
+
+/* Большие экраны: умеренный padding */
+@media (min-width: 1200px) {
+  .app {
     padding: 20px;
-    gap: 12px;
   }
 
   .panel {
@@ -70,35 +90,8 @@ body {
   }
 
   .clock {
-    font-size: 26px;
-    min-width: 110px;
-  }
-
-  .player-name {
-    font-size: 16px;
-  }
-}
-
-/* Большие экраны: еще больше padding */
-@media (min-width: 1200px) {
-  .app {
-    padding: 30px;
-  }
-
-  .panel {
-    padding: 16px 22px;
-  }
-
-  .clock {
-    font-size: 28px;
-    min-width: 120px;
-  }
-}
-
-/* Очень большие экраны: ПОЛНОЭКРАННЫЙ режим без ограничений */
-@media (min-width: 1600px) {
-  #board {
-    width: 90vw;
+    font-size: 24px;
+    min-width: 105px;
   }
 }
 
@@ -202,14 +195,14 @@ body {
   z-index: 0;
 }
 
-/* Клетки доски с улучшенным контрастом */
+/* Клетки доски с насыщенными цветами */
 .white-1e1d7 { 
-  background: linear-gradient(135deg, #f0f0f0 0%, #ebecd0 100%);
+  background: #f0d9b5 !important;
   position: relative;
 }
 
 .black-3c85d { 
-  background: linear-gradient(135deg, #769656 0%, #739552 100%);
+  background: #b58863 !important;
   position: relative;
 }
 
@@ -272,7 +265,7 @@ body {
 /* Обертка доски */
 .board-wrap {
   width: 100%;
-  max-width: 600px;
+  max-width: 550px;
   margin: 0 auto;
   position: relative;
   min-height: 300px;
@@ -280,8 +273,8 @@ body {
 
 /* Критические стили для доски */
 #board {
-  width: 100%;
-  max-width: 500px;
+  width: 100% !important;
+  max-width: 480px !important;
   margin: 0 auto;
   touch-action: none;
 }
@@ -309,21 +302,33 @@ body {
 @media (max-width: 600px) {
   #board {
     width: 90vw !important;
-    max-width: 400px !important;
+    max-width: 380px !important;
+  }
+  
+  .board-wrap {
+    max-width: 400px;
   }
 }
 
 @media (min-width: 601px) and (max-width: 900px) {
   #board {
-    width: 70vw !important;
-    max-width: 450px !important;
+    width: 480px !important;
+    max-width: 480px !important;
+  }
+  
+  .board-wrap {
+    max-width: 500px;
   }
 }
 
 @media (min-width: 901px) {
   #board {
-    width: 500px !important;
-    max-width: 500px !important;
+    width: 480px !important;
+    max-width: 480px !important;
+  }
+  
+  .board-wrap {
+    max-width: 500px;
   }
 }
 
@@ -641,11 +646,6 @@ button:disabled {
 }
 
 @media (min-height: 900px) {
-  #board {
-    width: min(85vw, 520px);
-    max-width: 520px;
-  }
-
   .clock {
     font-size: 24px;
     padding: 8px 16px;
