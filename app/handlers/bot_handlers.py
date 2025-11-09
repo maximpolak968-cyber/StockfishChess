@@ -2548,14 +2548,6 @@ async def handle_match_confirm(callback: types.CallbackQuery):
         white_link = game_link(match_id, white_token)
         black_link = game_link(match_id, black_token)
 
-        # Красивое сообщение с автоматическим переходом
-        kb_white = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="🎮 Перейти в игру", url=white_link)
-        ]])
-        kb_black = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="🎮 Перейти в игру", url=black_link)
-        ]])
-
         try:
             await bot.send_message(
                 int(white_id),
@@ -2564,8 +2556,8 @@ async def handle_match_confirm(callback: types.CallbackQuery):
                 f"🎮 Игра началась!\n"
                 f"🎨 Вы играете: <b>Белыми ⚪️</b>\n"
                 f"━━━━━━━━━━━━━━━━━━\n\n"
-                f"♟ Нажмите кнопку ниже, чтобы начать игру:",
-                reply_markup=kb_white
+                f"🔗 Открываю игру...\n\n"
+                f"<a href='{white_link}'>Если игра не открылась автоматически, нажмите сюда</a>"
             )
         except Exception as e:
             print(f"[Match Confirm] Ошибка отправки белым: {e}")
@@ -2578,8 +2570,8 @@ async def handle_match_confirm(callback: types.CallbackQuery):
                 f"🎮 Игра началась!\n"
                 f"🎨 Вы играете: <b>Чёрными ⚫️</b>\n"
                 f"━━━━━━━━━━━━━━━━━━\n\n"
-                f"♟ Нажмите кнопку ниже, чтобы начать игру:",
-                reply_markup=kb_black
+                f"🔗 Открываю игру...\n\n"
+                f"<a href='{black_link}'>Если игра не открылась автоматически, нажмите сюда</a>"
             )
         except Exception as e:
             print(f"[Match Confirm] Ошибка отправки черным: {e}")
