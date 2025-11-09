@@ -1,0 +1,49 @@
+--- Запуск Uvicorn ---
+INFO:     Will watch for changes in these directories: ['/home/runner/workspace']
+INFO:     Uvicorn running on http://0.0.0.0:5000 (Press CTRL+C to quit)
+INFO:     Started reloader process [41116] using StatReload
+INFO:     Started server process [41127]
+INFO:     Waiting for application startup.
+--- Запуск приложения ---
+[Database] Пул соединений PostgreSQL успешно создан (5-20 connections).
+[Database] Инициализация таблиц (init_db) завершена.
+[DB Migration] Проверяю миграции...
+[DB Migration] Миграция завершена.
+[Redis] Соединение установлено успешно.
+[GameStore/Redis] Очистка старых данных из Redis...
+[GameStore/Redis] ...Очередь поиска (waiting_pool) очищена.
+[GameStore/Redis] Очистка 'match:*' и 'rating:*' пропущена (для совместимости с Upstash).
+[GameStore/Redis] Очистка завершена.
+ERROR:    Traceback (most recent call last):
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/starlette/routing.py", line 694, in lifespan
+    async with self.lifespan_context(app) as maybe_state:
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nix/store/h097imm3w6dpx10qynrd2sz9fks2wbq8-python3-3.12.11/lib/python3.12/contextlib.py", line 210, in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/app/main.py", line 105, in lifespan
+    await bot.set_webhook(webhook_url)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/aiogram/client/bot.py", line 3820, in set_webhook
+    return await self(call, request_timeout=request_timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/aiogram/client/bot.py", line 485, in __call__
+    return await self.session(self, method, timeout=request_timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/aiogram/client/session/base.py", line 254, in __call__
+    return cast(TelegramType, await middleware(bot, method))
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/aiogram/client/session/aiohttp.py", line 185, in make_request
+    response = self.check_response(
+               ^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/aiogram/client/session/base.py", line 110, in check_response
+    raise TelegramRetryAfter(
+aiogram.exceptions.TelegramRetryAfter: Telegram server says - Flood control exceeded on method 'SetWebhook'. Retry in 1 seconds.
+Original description: Too Many Requests: retry after 1
+(background on this error at: https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this)
+
+ERROR:    Application startup failed. Exiting.
+Unclosed client session
+client_session: <aiohttp.client.ClientSession object at 0x7fdc5e68aba0>
+Unclosed connector
+connections: ['deque([(<aiohttp.client_proto.ResponseHandler object at 0x7fdc5e6a1cd0>, 32217.865913889)])']
+connector: <aiohttp.connector.TCPConnector object at 0x7fdc5e68a120>
