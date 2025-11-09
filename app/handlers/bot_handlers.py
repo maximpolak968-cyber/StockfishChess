@@ -2541,37 +2541,52 @@ async def handle_match_confirm(callback: types.CallbackQuery):
 
     # Проверяем, подтвердили ли оба игрока
     if confirm_data["white_confirmed"] and confirm_data["black_confirmed"]:
-        # ✅ ОБА ПОДТВЕРДИЛИ - АВТОМАТИЧЕСКИ ПЕРЕНОСИМ В ИГРУ
+        # ✅ ОБА ПОДТВЕРДИЛИ - ОТПРАВЛЯЕМ КНОПКИ ДЛЯ ВХОДА
         white_token = confirm_data["white_token"]
         black_token = confirm_data["black_token"]
+        stake_cents = confirm_data["stake_cents"]
 
         white_link = game_link(match_id, white_token)
         black_link = game_link(match_id, black_token)
 
+        stake_text = f"💰 Ставка: ${stake_cents/100:.2f}" if stake_cents > 0 else "🆓 Бесплатная игра"
+
         try:
+            # Кнопка для белых
+            kb_white = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="♟️ Играть Белыми", url=white_link)]
+            ])
             await bot.send_message(
                 int(white_id),
                 f"✅ <b>ОБА ИГРОКА СОГЛАСНЫ!</b>\n\n"
                 f"━━━━━━━━━━━━━━━━━━\n"
                 f"🎮 Игра началась!\n"
                 f"🎨 Вы играете: <b>Белыми ⚪️</b>\n"
+                f"{stake_text}\n"
+                f"🆔 ID игры: <code>{match_id}</code>\n"
                 f"━━━━━━━━━━━━━━━━━━\n\n"
-                f"🔗 Открываю игру...\n\n"
-                f"<a href='{white_link}'>Если игра не открылась автоматически, нажмите сюда</a>"
+                f"👇 Нажмите кнопку ниже для входа:",
+                reply_markup=kb_white
             )
         except Exception as e:
             print(f"[Match Confirm] Ошибка отправки белым: {e}")
 
         try:
+            # Кнопка для черных
+            kb_black = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="♟️ Играть Чёрными", url=black_link)]
+            ])
             await bot.send_message(
                 int(black_id),
                 f"✅ <b>ОБА ИГРОКА СОГЛАСНЫ!</b>\n\n"
                 f"━━━━━━━━━━━━━━━━━━\n"
                 f"🎮 Игра началась!\n"
                 f"🎨 Вы играете: <b>Чёрными ⚫️</b>\n"
+                f"{stake_text}\n"
+                f"🆔 ID игры: <code>{match_id}</code>\n"
                 f"━━━━━━━━━━━━━━━━━━\n\n"
-                f"🔗 Открываю игру...\n\n"
-                f"<a href='{black_link}'>Если игра не открылась автоматически, нажмите сюда</a>"
+                f"👇 Нажмите кнопку ниже для входа:",
+                reply_markup=kb_black
             )
         except Exception as e:
             print(f"[Match Confirm] Ошибка отправки черным: {e}")
