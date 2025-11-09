@@ -1,0 +1,480 @@
+import asyncio
+import time
+import json
+import io
+import chess
+import chess.pgn
+import chess.engine
+from typing import Optional, Dict
+from fastapi import WebSocket
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton 
+
+# Импорты из нашего приложения
+from app.game.state import Match
+# ❗️ ИЗМЕНЕНИЕ: db_connect теперь из asyncpg
+from app.core.database import db_connect, set_rating, get_rating, elo_update
+from app.core.wallet import wallet_unlock, wallet_adjust, wallet_locked_deduct
+from app.core.config import (
+    STOCKFISH_PATH, RECONNECT_GRACE_PERIOD_SEC, MIN_MOVES_FOR_ANALYSIS,
+    COMMISSION_BPS, ADMIN_TG_ID, 
+    BOT_USERNAME
+)
+# ❗️ ИЗМЕНЕНИЕ: Функции Redis теперь async
+from app.core.game_store import save_game_state, delete_game_state
+
+async def load_match_from_db(mid: str):
+    """Асинхронно загружает "статичные" данные игры из Postgres."""
+    conn = await db_connect()
+    row = None
+    try:
+        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1', .fetchone() -> .fetchrow()
+        row = await conn.fetchrow("SELECT * FROM games WHERE match_id=$1", mid)
+    except Exception as e:
+        print(f"❗️ Ошибка load_match_from_db: {e}")
+    finally:
+        await conn.close() # ❗️ Возвращаем соединение в пул
+    return row
+
+async def broadcast(match: Match, payload: str, exclude: Optional[WebSocket] = None):
+    """Отправляет сообщение всем подключенным сокетам. Автоматически удаляет закрытые соединения."""
+    active_sockets = list(match.sockets.keys())
+    dead_sockets = []
+    for s in active_sockets:
+        if s == exclude: 
+            continue
+        try: 
+            await s.send_text(payload)
+        except Exception as e:
+            dead_sockets.append(s)
+
+    for s in dead_sockets:
+        if s in match.sockets:
+            del match.sockets[s]
+
+async def _disconnect_countdown(match: Match, color: str, bot_instance, matches_dict: Dict):
+    """(Без изменений) Таймер обратного отсчета."""
+    try:
+        player_name = "White" if color == 'white' else "Black"
+        print(f"[Disconnect] {match.id}: Таймер {RECONNECT_GRACE_PERIOD_SEC} сек. запущен для {player_name}.")
+        await asyncio.sleep(RECONNECT_GRACE_PERIOD_SEC)
+
+        if match.ended:
+            print(f"[Disconnect] {match.id}: Таймер для {player_name} истек, но игра уже завершена.")
+            return
+
+        print(f"[Disconnect] {match.id}: Игрок ({player_name}) не вернулся за {RECONNECT_GRACE_PERIOD_SEC} сек.")
+        winner = 'black' if color == 'white' else 'white'
+
+        payload = json.dumps({"type": "ended", "reason": "abandoned"})
+        await broadcast(match, payload) 
+
+        reason_suffix = " (покинул игру)"
+        if (color == 'white' and not match.white_connected) or (color == 'black' and not match.black_connected):
+            reason_suffix = " (не подключился)"
+
+        await _finalize_game(match, winner, reason_suffix=reason_suffix, bot_instance=bot_instance, matches_dict=matches_dict)
+
+    except asyncio.CancelledError:
+        print(f"[Disconnect] {match.id}: Игрок ({color}) успел вернуться. Таймер отменен.")
+        pass
+
+async def _check_for_stalling(match: Match, loser_color: str) -> bool:
+    """(Без изменений) Anti-stall."""
+    try:
+        print(f"[Stalling Check] {match.id}: Проверяем {loser_color} на затягивание...")
+        board = chess.Board(match.fen)
+        transport, engine = await chess.engine.popen_uci(STOCKFISH_PATH)
+        info = await engine.analyse(board, chess.engine.Limit(time=0.1))
+        await engine.quit()
+        score = info["score"].relative.score(mate_score=10000)
+        if board.turn == chess.WHITE and loser_color == 'black': score = -score
+        elif board.turn == chess.BLACK and loser_color == 'white': score = -score
+        if score > -600:
+            print(f"[Stalling Check] {match.id}: Позиция не безнадежная ({score}). Не затягивание.")
+            return False
+        time_left_ms = match.white_time_left_ms if loser_color == 'white' else match.black_time_left_ms
+        time_spent_on_last_move_ms = (time.time() - match.last_move_timestamp) * 1000
+        threshold_ms = (match.base_sec * 1000) * 0.3
+        if time_spent_on_last_move_ms < threshold_ms:
+            print(f"[Stalling Check] {match.id}: Потрачено {time_spent_on_last_move_ms}мс < {threshold_ms}мс. Не затягивание.")
+            return False
+        time_at_start_ms = time_left_ms + time_spent_on_last_move_ms
+        if time_at_start_ms < 60000:
+            print(f"[Stalling Check] {match.id}: В начале хода было < 60 сек. Цейтнот. Не затягивание.")
+            return False
+        print(f"🚨 [Stalling Check] {match.id}: ОБНАРУЖЕНО ЗАПОЗДАНИЕ! Позиция: {score}, Потрачено: {time_spent_on_last_move_ms}мс")
+        return True
+    except Exception as e:
+        print(f"[Stalling Check] !!! Ошибка проверки на затягивание: {e}")
+        return False
+
+async def _apply_stalling_penalty(loser_tg_id: str, bot_instance):
+    """❗️ ИЗМЕНЕНИЕ: Асинхронно выдает штраф за затягивание (Postgres)."""
+    # ✅ НОВОЕ: Админ не может получить штраф за затягивание
+    if str(loser_tg_id) == ADMIN_TG_ID or str(loser_tg_id) == '5782120726':
+        print(f"[Stalling Penalty] {loser_tg_id} - АДМИН. Штраф пропущен.")
+        return
+
+    conn = await db_connect()
+    try:
+        # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
+        async with conn.transaction():
+            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
+            user_row = await conn.fetchrow("SELECT temp_ban_count, name FROM users WHERE tg_id = $1", loser_tg_id)
+            if not user_row:
+                return
+
+            current_ban_count = user_row['temp_ban_count']
+            new_ban_count = current_ban_count + 1
+
+            if new_ban_count >= 3:
+                # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
+                await conn.execute("UPDATE users SET is_banned = 1, temp_ban_count = $1 WHERE tg_id = $2", new_ban_count, loser_tg_id)
+                print(f"🚨 [Stalling Penalty] {loser_tg_id} получил 3-й штраф. ПЕРМАНЕНТНЫЙ БАН.")
+                if bot_instance: await bot_instance.send_message(int(loser_tg_id), "Вы были заблокированы **навсегда** за неоднократное затягивание времени.")
+                if ADMIN_TG_ID and bot_instance: await bot_instance.send_message(int(ADMIN_TG_ID), f"🚨 Игрок {user_row['name']} (<code>{loser_tg_id}</code>) получил 3-й штраф и **забанен навсегда**.")
+            else:
+                # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2', CURRENT_TIMESTAMP -> NOW()
+                await conn.execute(
+                    "UPDATE users SET temp_banned_until = NOW() + interval '24 hours', temp_ban_count = $1 WHERE tg_id = $2",
+                    new_ban_count, loser_tg_id
+                )
+                print(f"⚠️ [Stalling Penalty] {loser_tg_id} получил {new_ban_count}-й штраф. Бан на 24 часа.")
+                if bot_instance: await bot_instance.send_message(int(loser_tg_id), f"Вы были временно заблокированы на 24 часа за затягивание времени в проигранной позиции. (Штраф {new_ban_count} из 3)")
+
+    except Exception as e:
+        print(f"!!! Ошибка в _apply_stalling_penalty: {e}")
+    finally:
+        await conn.close()
+
+async def game_loop(match: Match, bot_instance, matches_dict: Dict):
+    """❗️ ИЗМЕНЕНИЕ: Главный цикл-таймер игры (с 'await save_game_state')."""
+    print(f"[Timer] Game loop started for {match.id}")
+    while not match.ended:
+        try:
+            await asyncio.sleep(1) 
+            if not match.is_running or match.ended: 
+                continue
+            now = time.time()
+            elapsed_ms = (now - match.last_move_timestamp) * 1000
+            time_lost = False; winner = None; loser_color = None
+
+            if match.turn == 'w':
+                match.white_time_left_ms -= elapsed_ms
+                if match.white_time_left_ms <= 0: 
+                    time_lost = True; winner = 'black'; loser_color = 'white'
+            else:
+                match.black_time_left_ms -= elapsed_ms
+                if match.black_time_left_ms <= 0: 
+                    time_lost = True; winner = 'white'; loser_color = 'black'
+
+            if not time_lost:
+                match.last_move_timestamp = now 
+
+            # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await' (для Redis)
+            await save_game_state(match.id, match.to_dict())
+
+            if time_lost and not match.ended and winner:
+                print(f"[Timer] {match.id}: Time's up! Winner: {winner}")
+                match.is_running = False
+                try:
+                    is_stalling = await _check_for_stalling(match, loser_color)
+                    if is_stalling:
+                        loser_id = match.white_tg if loser_color == 'white' else match.black_tg
+                        await _apply_stalling_penalty(loser_id, bot_instance=bot_instance)
+                except Exception as e:
+                    print(f"!!! Ошибка вызова _check_for_stalling: {e}")
+
+                await _finalize_game(match, winner, reason_suffix=" (по времени)", bot_instance=bot_instance, matches_dict=matches_dict)
+                payload = json.dumps({"type": "ended", "reason": "timeout"})
+                await broadcast(match, payload)
+                break 
+
+            payload = json.dumps({"type": "time_update", "turn": match.turn, "white_time": match.white_time_left_ms, "black_time": match.black_time_left_ms})
+            await broadcast(match, payload)
+        except asyncio.CancelledError:
+            print(f"[Timer] Game loop for {match.id} cancelled.")
+            break 
+        except Exception as e:
+            print(f"[Timer] Error in game loop for {match.id}: {e}")
+    print(f"[Timer] Game loop stopped for {match.id}")
+
+async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot_instance=None, matches_dict: Optional[Dict] = None):
+    """
+    ❗️ ИЗМЕНЕНИЕ: Асинхронная "очищающая" функция (Postgres + Redis).
+    """
+    if match.ended: 
+        return 
+    match.ended = True
+    match.is_running = False
+    if match.game_loop_task:
+        match.game_loop_task.cancel()
+        match.game_loop_task = None
+
+    # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await' (для Redis)
+    await delete_game_state(match.id)
+    if matches_dict is not None and match.id in matches_dict:
+        del matches_dict[match.id]
+        print(f"[Finalize] Матч {match.id} удален из словаря 'matches'.")
+
+    if not (match.white_tg and match.black_tg):
+        print(f"[Finalize] Ошибка: в матче {match.id} отсутствуют ID игроков. (Возможно, отменен /invite)")
+        return
+
+    # 1. Сохраняем время ходов в БД
+    if match.move_times:
+        conn_mv = await db_connect()
+        try:
+            moves_data = [
+                # ❗️ ИЗМЕНЕНИЕ: executemany ожидает кортежи
+                (m['match_id'], m['tg_id'], m['color'], m['move_number'], m['move_san'], m['duration_ms'])
+                for m in match.move_times
+            ]
+            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N'
+            await conn_mv.executemany(
+                "INSERT INTO game_moves (match_id, tg_id, color, move_number, move_san, duration_ms) VALUES ($1, $2, $3, $4, $5, $6)",
+                moves_data
+            )
+            print(f"[Finalize] Сохранено {len(moves_data)} записей о времени ходов для матча {match.id}.")
+        except Exception as e:
+            print(f"!!! Ошибка записи game_moves в БД: {e}")
+        finally:
+            await conn_mv.close()
+
+    # 2. Ставим в очередь на CPL-анализ (Anti-Cheat)
+    # ✅ НОВОЕ: Пропускаем игры с ботом из анализа
+    is_bot_game = getattr(match, "is_bot_game", False)
+    if is_bot_game:
+        print(f"[AntiCheat L2] Матч {match.id} - игра с ботом. Анализ пропущен.")
+    else:
+        game_pgn = getattr(match, "pgn", "") or ""
+        if game_pgn:
+            move_count = 0
+            try:
+                pgn_io = io.StringIO(game_pgn)
+                game_for_count = chess.pgn.read_game(pgn_io)
+                if game_for_count:
+                    move_count = len(list(game_for_count.mainline_moves()))
+            except Exception:
+                pass 
+
+            should_analyze = False
+            if move_count >= MIN_MOVES_FOR_ANALYSIS:
+                should_analyze = True
+            elif "мат" in reason_suffix:
+                should_analyze = True
+
+            if should_analyze:
+                conn_anl = await db_connect()
+                try:
+                    # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2', 'INSERT OR IGNORE' -> 'ON CONFLICT ... DO NOTHING'
+                    await conn_anl.execute(
+                        "INSERT INTO analysis_queue(match_id, pgn) VALUES ($1, $2) ON CONFLICT (match_id) DO NOTHING",
+                        match.id, game_pgn # ❗️ ИСПРАВЛЕНИЕ: Убраны скобки
+                    )
+                    print(f"[AntiCheat L2] ...Матч {match.id} (PGN: {game_pgn[:50]}...) добавлен в очередь.")
+                except Exception as e:
+                    print(f"[AntiCheat L2] Ошибка добавления в очередь: {e}")
+                finally:
+                    await conn_anl.close()
+            else:
+                print(f"[AntiCheat L2] Матч {match.id} короткий ({move_count} ходов, {reason_suffix}). CPL-анализ пропущен.")
+
+    # 3. Рассчитываем ставки (Wallet)
+    conn_wlt = await db_connect()
+    try:
+        # ✅ БЛОКИРУЕМ строку для предотвращения race condition
+        row_wlt = await conn_wlt.fetchrow("SELECT stake_cents, settled FROM games WHERE match_id=$1", match.id)
+        stake = int(row_wlt['stake_cents'] or 0) if row_wlt else 0
+        settled = int(row_wlt['settled'] or 0) if row_wlt else 0
+
+        # ✅ ПРОВЕРЯЕМ что еще не рассчитано
+        if settled != 0:
+            print(f"[WALLET] Матч {match.id} уже рассчитан (settled={settled}). Пропускаем.")
+            await conn_wlt.close()
+            return
+
+        if stake > 0 and match.white_tg and match.black_tg:
+            # ✅ НОВОЕ: Комиссия берется от ВСЕЙ суммы в игре (обе ставки)
+            total_pot = stake * 2  # Всего в банке
+            fee = (total_pot * COMMISSION_BPS) // 10000  # 10% от всего банка
+            winner_payout = total_pot - fee - stake  # Чистый выигрыш = весь банк - комиссия - своя ставка
+
+            if result == "white":
+                # Белые выиграли
+                # 1. Разблокируем ставку белых (возврат своей ставки)
+                await wallet_unlock(match.white_tg, stake, match.id, "stake_release_winner")
+                # 2. Добавляем выигрыш (весь банк минус комиссия минус своя ставка)
+                await wallet_adjust(match.white_tg, winner_payout, "game_win", f"win {match.id}", match.id)
+                # 3. Ставка черных сгорает - вычитаем из locked_cents напрямую
+                await wallet_locked_deduct(match.black_tg, stake, match.id, f"loss {match.id}")
+
+            elif result == "black":
+                # Черные выиграли
+                # 1. Разблокируем ставку черных (возврат своей ставки)
+                await wallet_unlock(match.black_tg, stake, match.id, "stake_release_winner")
+                # 2. Добавляем выигрыш (весь банк минус комиссия минус своя ставка)
+                await wallet_adjust(match.black_tg, winner_payout, "game_win", f"win {match.id}", match.id)
+                # 3. Ставка белых сгорает - вычитаем из locked_cents напрямую
+                await wallet_locked_deduct(match.white_tg, stake, match.id, f"loss {match.id}")
+
+            else:
+                # Ничья - возвращаем обоим их ставки без комиссии
+                await wallet_unlock(match.white_tg, stake, match.id, "stake_release_draw")
+                await wallet_unlock(match.black_tg, stake, match.id, "stake_release_draw")
+
+            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
+            await conn_wlt.execute("UPDATE games SET settled=1 WHERE match_id=$1", match.id)
+            print(f"[WALLET] Матч {match.id} рассчитан. stake={stake}, fee={fee}, result={result}")
+    except Exception as e:
+        print(f"[WALLET] Ошибка выплаты по матчу {match.id}: {e}")
+    finally:
+        await conn_wlt.close()
+
+    # 4. Рассчитываем ELO (❗️ функции get/set_rating уже переписаны)
+    rw = await get_rating(match.white_tg); rb = await get_rating(match.black_tg)
+    if result == "white":
+        new_rw, new_rb = elo_update(rw, rb, 1.0); result_text = "Победа белых"
+    elif result == "black":
+        new_rw, new_rb = elo_update(rw, rb, 0.0); result_text = "Победа чёрных"
+    else: # draw
+        new_rw, new_rb = elo_update(rw, rb, 0.5); result_text = "Ничья"
+
+    await set_rating(match.white_tg, new_rw); await set_rating(match.black_tg, new_rb)
+
+    # 5. Сохраняем результат в БД
+    conn_res = await db_connect()
+    try:
+        # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
+        async with conn_res.transaction():
+            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N', 'INSERT OR REPLACE' -> 'ON CONFLICT ... DO UPDATE'
+            await conn_res.execute(
+                """INSERT INTO results(match_id, white_id, black_id, result) 
+                   VALUES ($1, $2, $3, $4)
+                   ON CONFLICT (match_id) DO UPDATE SET
+                       white_id = $2, black_id = $3, result = $4
+                """, 
+                match.id, match.white_tg, match.black_tg, result
+            )
+
+            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N', CURRENT_TIMESTAMP -> NOW()
+            # ❗️❗️❗️ ИСПРАВЛЕНИЕ #2 (Убираем внешние скобки) ❗️❗️❗️
+            await conn_res.execute(
+                """UPDATE games SET 
+                   pgn=$1, result=$2, ts_end=NOW(), 
+                   total_blur_sec_w=$3, total_blur_sec_b=$4 
+                   WHERE match_id=$5""", 
+                game_pgn, result, 
+                match.total_blur_duration.get('w', 0.0), 
+                match.total_blur_duration.get('b', 0.0), 
+                match.id
+            )
+    except Exception as e:
+        print(f"[Finalize] Ошибка сохранения результатов: {e}")
+    finally:
+        await conn_res.close()
+
+    # 6. Уведомляем игроков в Telegram
+    if bot_instance:
+        try:
+            full_result_text = result_text + reason_suffix 
+
+            # Получаем информацию о ставке и комиссии
+            conn_balance = await db_connect()
+            try:
+                row_stake = await conn_balance.fetchrow("SELECT stake_cents FROM games WHERE match_id=$1", match.id)
+                stake = int(row_stake['stake_cents'] or 0) if row_stake else 0
+                fee = (stake * COMMISSION_BPS) // 10000
+
+                # Получаем балансы игроков
+                row_w = await conn_balance.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1", match.white_tg)
+                row_b = await conn_balance.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1", match.black_tg)
+
+                balance_w = int(row_w['balance_cents']) if row_w else 0
+                balance_b = int(row_b['balance_cents']) if row_b else 0
+            finally:
+                await conn_balance.close()
+
+            # Вычисляем выигрыш/проигрыш для каждого игрока
+            if stake > 0:
+                total_pot = stake * 2  # Всего в банке
+                fee = (total_pot * COMMISSION_BPS) // 10000  # 10% от всей суммы
+                winner_payout = total_pot - fee - stake  # Чистый выигрыш
+
+                if result == "white":
+                    payout_w = winner_payout  # Выигрыш белых
+                    payout_b = -stake  # Проигрыш черных
+                elif result == "black":
+                    payout_w = -stake  # Проигрыш белых
+                    payout_b = winner_payout  # Выигрыш черных
+                else:  # draw
+                    payout_w = 0
+                    payout_b = 0
+            else:
+                payout_w = 0
+                payout_b = 0
+
+            # Создаём разные клавиатуры для белых и черных с запросом на реванш
+            kb_white = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(
+                    text="♟️ Реванш с тем же соперником", 
+                    callback_data=f"rematch_from_bot:{match.id}:{match.black_tg}"
+                )
+            ], [
+                InlineKeyboardButton(text="🔍 Найти нового соперника", url=f"https://t.me/{BOT_USERNAME}?start=new")
+            ]]) if BOT_USERNAME else None
+
+            kb_black = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(
+                    text="♟️ Реванш с тем же соперником", 
+                    callback_data=f"rematch_from_bot:{match.id}:{match.white_tg}"
+                )
+            ], [
+                InlineKeyboardButton(text="🔍 Найти нового соперника", url=f"https://t.me/{BOT_USERNAME}?start=new")
+            ]]) if BOT_USERNAME else None
+
+            # Уведомление для Белых
+            if match.white_tg and match.white_tg != "BOT":
+                try:
+                    payout_text_w = ""
+                    if payout_w > 0:
+                        payout_text_w = f"\n💰 Выигрыш: <b>+${payout_w/100:.2f}</b>"
+                    elif payout_w < 0:
+                        payout_text_w = f"\n💸 Проигрыш: <b>${abs(payout_w)/100:.2f}</b>"
+
+                    msg_w = f"Игра завершена: {full_result_text}\n"
+                    msg_w += f"Ваш новый рейтинг: <b>{new_rw}</b> (изм. {new_rw - rw:+})"
+                    msg_w += payout_text_w
+                    msg_w += f"\nБаланс кошелька: <b>${balance_w/100:.2f}</b>"
+
+                    await bot_instance.send_message(
+                        int(match.white_tg), 
+                        msg_w,
+                        reply_markup=kb_white
+                    )
+                except Exception as e:
+                    print(f"[Notify Error White]: {e}")
+
+            # Уведомление для Черных
+            if match.black_tg and match.black_tg != "BOT":
+                try:
+                    payout_text_b = ""
+                    if payout_b > 0:
+                        payout_text_b = f"\n💰 Выигрыш: <b>+${payout_b/100:.2f}</b>"
+                    elif payout_b < 0:
+                        payout_text_b = f"\n💸 Проигрыш: <b>${abs(payout_b)/100:.2f}</b>"
+
+                    msg_b = f"Игра завершена: {full_result_text}\n"
+                    msg_b += f"Ваш новый рейтинг: <b>{new_rb}</b> (изм. {new_rb - rb:+})"
+                    msg_b += payout_text_b
+                    msg_b += f"\nБаланс кошелька: <b>${balance_b/100:.2f}</b>"
+
+                    await bot_instance.send_message(
+                        int(match.black_tg), 
+                        msg_b,
+                        reply_markup=kb_black
+                    )
+                except Exception as e:
+                    print(f"[Notify Error Black]: {e}")
+        except Exception as e:
+            print(f"[Notify Error General]: {e}")

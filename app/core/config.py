@@ -1,0 +1,105 @@
+import os
+from typing import Optional
+
+# ========= [TELEGRAM BOT] CONFIG =========
+BOT_TOKEN: str = os.getenv("BOT_TOKEN", "")
+if not BOT_TOKEN:
+    raise ValueError("BOT_TOKEN не задан в переменных окружения!")
+PUBLIC_BASE: str = os.getenv("PUBLIC_BASE", "")
+WEBHOOK_SECRET: str = os.getenv("WEBHOOK_SECRET", "secret123")
+BOT_USERNAME: Optional[str] = os.getenv("BOT_USERNAME")
+ADMIN_TG_ID: Optional[str] = os.getenv("ADMIN_TG_ID", "").strip()
+
+# Redis configuration
+REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379") 
+
+# ❗️ ИЗМЕНЕНИЕ: Добавляем URL для PostgreSQL
+# Replit обычно предоставляет его в переменной 'DATABASE_URL'
+DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/chessdb")
+
+STOCKFISH_PATH = "./stockfish"
+ADMIN_API_TOKEN: str = os.getenv("ADMIN_API_TOKEN", "").strip()
+
+# ========= Cloudflare Turnstile =========
+TURNSTILE_SITE_KEY: str = "0x4AAAAAAB_eJ7jk8gnqGJFM"
+TURNSTILE_SECRET_KEY: str = os.getenv("TURNSTILE_SECRET_KEY", "")
+if not TURNSTILE_SECRET_KEY:
+    raise ValueError("TURNSTILE_SECRET_KEY не задан в переменных окружения!")
+
+# ========= Античит / Пороговые константы =========
+# --- 🔎 Параметры Анализа (Anti-Cheat Smart System v4 - BALANCED) ---
+
+# ✅ УЛУЧШЕНИЕ: Увеличен минимум игр и порог бана для защиты честных игроков
+MIN_MOVES_FOR_ANALYSIS = 15              # Минимум 15 ходов (было 12) - меньше ложных срабатываний
+MIN_GAMES_FOR_BAN = 5                    # Минимум 5 партий для бана (было 2) - больше данных для анализа
+MAX_CONCURRENT_GAMES = 3                 # Максимум одновременных игр на игрока
+
+# ✅ УЛУЧШЕНИЕ: Смягчены пороги CPL - сильные игроки не будут забанены
+# Базовые пороги для игроков среднего и низкого уровня
+SUSPICION_SCORE_CPL_LT_10_BASE = 3       # CPL < 10 базовые очки (было 4)
+SUSPICION_SCORE_CPL_LT_20_BASE = 2       # CPL < 20 базовые очки (было 3)
+SUSPICION_SCORE_CPL_LT_30_BASE = 1       # CPL < 30 базовые очки
+SUSPICION_SCORE_CPL_GT_100 = -2          # CPL > 100 = серьезная ошибка (было -1 для >80)
+
+# Множители для разных уровней рейтинга
+HIGH_RATING_CPL_MULTIPLIER = 0.3         # Сильные игроки (1600+): очень мягко
+MEDIUM_RATING_CPL_MULTIPLIER = 0.7       # Средние игроки (1400-1600): умеренно
+LOW_RATING_CPL_MULTIPLIER = 1.0          # Слабые игроки (<1400): стандартно
+
+# ✅ УЛУЧШЕНИЕ: Порог бана значительно повышен
+SUSPICION_SCORE_BAN_THRESHOLD = 45       # Было 25 - теперь 45! Меньше ложных банов
+
+# ✅ УЛУЧШЕНИЕ: Смягчены пороги временных паттернов
+TIME_PATTERN_MIN_MOVES = 15              # Минимум ходов для анализа паттернов (было 12)
+TIME_PATTERN_STABLE_THRESHOLD = 300      # Std dev < 300ms = подозрительно (было 400) - более естественно
+TIME_PATTERN_SAME_TIME_PERCENT = 0.55    # >55% ходов с одинаковым временем (было 0.45) - больше допуск
+
+# ✅ УЛУЧШЕНИЕ: Более мягкие пороги blur для честных игроков
+BLUR_EXTREME_THRESHOLD = 1               # < 1 сек общего blur = экстремально подозрительно (было 2)
+BLUR_SUSPICIOUS_THRESHOLD = 5            # < 5 сек общего blur = подозрительно (было 8)
+BLUR_PER_MOVE_HIGH_THRESHOLD = 3.0       # > 3 сек blur на ход = нормально (было 2.5)
+
+# ✅ УЛУЧШЕНИЕ: Учет сложности позиции более точный
+POSITION_COMPLEXITY_THRESHOLD = 10       # Количество легальных ходов для "простой" позиции (было 8)
+
+# ✅ УЛУЧШЕНИЕ: Более реалистичные пороги для быстрых ходов
+FAST_MOVE_THRESHOLD_MS = 1000            # Ход быстрее 1 сек в сложной позиции подозрителен (было 1500)
+FAST_MOVE_COMPLEX_POSITION = 20          # Позиция с >20 легальных ходов считается очень сложной (было 15)
+
+# ✅ НОВОЕ: Пороги рейтинга для более точной детекции
+HIGH_RATING_THRESHOLD = 1600             # Игроки >1600 - сильные, ожидаем низкий CPL
+MEDIUM_RATING_THRESHOLD = 1400           # Игроки >1400 - средние
+
+# Пороги для быстрых ходов в сложных позициях (по рейтингу)
+FAST_COMPLEX_SUSPICION_HIGH = 1          # Для сильных игроков (вместо 2)
+FAST_COMPLEX_SUSPICION_BASE = 2          # Для остальных игроков
+
+# ❗️ ИЗМЕНЕНИЕ: 1 минута на переподключение
+RECONNECT_GRACE_PERIOD_SEC = 60 
+
+# ========= [DB / GAME] CONFIG =========
+# ❗️ ИЗМЕНЕНИЕ: DB_PATH больше не нужен
+# DB_PATH = "chess.db" 
+# ❗️ ИЗМЕНЕНИЕ: Словарь контролей времени (в секундах)
+# Ключ: (base_sec, inc_sec)
+TIME_CONTROLS = {
+    "bullet_1_0": (60, 0),
+    "blitz_5_0": (300, 0),
+    "rapid_10_0": (600, 0),
+    "classical_30_0": (1800, 0),
+}
+
+# Оставляем 30+0 как значение по умолчанию (для /invite или старых игр)
+DEFAULT_GAME_TIME_SECONDS = 1800
+DEFAULT_INCREMENT_SECONDS = 0
+
+# ========= [RATE LIMIT] CONFIG =========
+RATE_LIMIT_MAX_REQUESTS = 100 
+RATE_LIMIT_WINDOW_SECONDS = 10 
+RATE_LIMIT_BAN_SECONDS = 60
+
+# ========= [WALLET] CONFIG =========
+MIN_DEPOSIT_CENTS = int(os.getenv("MIN_DEPOSIT_CENTS", "500"))
+MIN_WITHDRAW_CENTS = int(os.getenv("MIN_WITHDRAW_CENTS", "1000"))
+COMMISSION_BPS = int(os.getenv("COMMISSION_BPS", "1000"))
+DEFAULT_STAKE_CENTS = int(os.getenv("DEFAULT_STAKE_CENTS", "0"))

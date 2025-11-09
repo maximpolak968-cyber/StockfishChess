@@ -1,0 +1,89 @@
+# Chess Online Platform
+
+## Overview
+
+This project is a competitive online chess platform delivered as a Telegram bot with a web-based game interface. It enables players to find ELO-rated matches, play timed games, track performance, and manage in-game currency via a wallet system. Key features include stake-based matchmaking, an advanced anti-cheat system with Stockfish analysis, and comprehensive player statistics. The platform aims to provide a robust and fair online chess experience with integrated economic incentives and anti-fraud measures.
+
+## User Preferences
+
+Preferred communication style: Simple, everyday language.
+
+## System Architecture
+
+### Backend Architecture
+
+The backend utilizes FastAPI for web sockets and HTTP endpoints, and Aiogram 3.x for Telegram bot interactions, all powered by Python 3.11+ and Asyncio. Game logic relies on the `python-chess` library for move validation and Stockfish for post-game analysis (centipawn loss for anti-cheat). Game states are primarily held in memory for performance, with critical data periodically persisted to Redis and permanent records stored in PostgreSQL. WebSocket broadcasts facilitate real-time game updates.
+
+### Frontend Architecture
+
+The web interface is a vanilla JavaScript Single Page Application (SPA) using ChessBoard.js for board rendering and WebSockets for real-time communication. Client-side game state is managed with FEN notation, and Visibility API integration supports anti-cheat telemetry. The Telegram bot interface uses FSM-based conversation flows, inline keyboards, and deep linking, including a `/bot` command for AI (Stockfish) practice games.
+
+### Database Architecture
+
+PostgreSQL is used for persistent storage, chosen for scalability. The schema includes `users` (profiles, ELO, wallet balances, ban status), `games` (match records, PGN, FEN, stakes, outcomes, bot game flag), and `wallet_tx` (transaction ledger). A two-balance system (`balance_cents`, `locked_cents`) and atomic transactions with PostgreSQL row-level locking prevent double-spending. Redis (Upstash) serves as a cache for matchmaking queues, ephemeral game states, and user ratings, ensuring low latency.
+
+### Real-Time Communication
+
+A custom JSON-based WebSocket protocol handles real-time interactions, including moves, telemetry, and chat. All moves are server-validated. The platform implements a server-side, increment-based (Fischer timing) clock system with client synchronization.
+
+### Anti-Cheat System (v4 - BALANCED)
+
+The multi-layered anti-cheat system prioritizes preventing false positives. It includes:
+- **Rating-Aware CPL Analysis**: Stockfish analysis with thresholds adjusted for player ELO and position complexity.
+- **Mouse Movement Analysis**: Detects bot-like patterns (linearity, jitter, teleportation, speed).
+- **Smart Blur Detection**: Monitors tab visibility with rating-adjusted multipliers.
+- **Move Timing Analysis**: Identifies unnatural consistency or patterns in move timings.
+- **Player Behavioral Profiling & Anomaly Detection**: Builds a baseline profile for each player and flags significant deviations in performance or play style.
+
+The system requires multiple signals and sufficient game history (min 5 games, min 15 moves) before applying penalties, with a high ban threshold (45 suspicion points) and exclusions for admin users and bot games.
+
+### Wallet & Economy
+
+All financial amounts are handled in cents to prevent floating-point errors, using a `balance_cents` (available) and `locked_cents` (in-game) system. Transactions are atomic, leveraging PostgreSQL's row-level locking, and a `wallet_tx` table provides an immutable audit trail.
+
+**Commission & Payout System:**
+- Commission (10% configurable via `COMMISSION_BPS`) is taken from the TOTAL pot (both stakes combined)
+- **Winner payout**: Receives their stake back + (total pot - commission - their stake) = net winnings
+- **Example**: $10 game → Total pot $20 → Commission $2 → Winner gets $18 total ($8 net profit)
+- **Loser payout**: Locked stake is automatically deducted via `wallet_locked_deduct()`
+- **Draw payout**: Both players receive their stakes back with no commission
+- **Stake locking**: Stakes are locked ONCE when both players connect to the game via WebSocket (not during matchmaking)
+- This ensures single-lock behavior for all game types (/new matchmaking, /invite private games, /bot practice)
+
+**Payment Integration:**
+- Wallet addresses are NOT stored locally for security
+- All payments are processed through external payment service integration
+- Deposit/withdraw flows create pending requests that admin processes via payment service
+- No hardcoded wallet addresses in codebase - all payment data managed by payment provider
+
+### Matchmaking Algorithm
+
+A new stake-based ELO pairing system matches players within pools defined by both rating and chosen stake amount ($0, $1, $5, $10). Players are only matched with others selecting the same stake. Funds are validated and locked automatically upon match creation.
+
+## External Dependencies
+
+### Third-Party Services
+
+- **Upstash Redis**: Cloud-hosted Redis for matchmaking queues and game state caching.
+- **PostgreSQL Database**: Primary relational database for persistent data.
+- **Telegram Bot API**: Platform for bot interactions.
+- **Cloudflare Turnstile**: CAPTCHA alternative for bot protection on WebSockets.
+
+### Libraries & Packages
+
+- `aiogram`: Telegram bot framework.
+- `fastapi`: Web framework.
+- `uvicorn`: ASGI server.
+- `asyncpg`: PostgreSQL driver.
+- `redis[asyncio]`: Redis client.
+- `python-chess`: Chess logic and PGN handling.
+- Stockfish binary: Chess engine for game analysis.
+- `websockets`, `aiohttp`, `pydantic`, `nest_asyncio`.
+
+### Environment Variables
+
+Key environment variables include `BOT_TOKEN`, `REDIS_URL`, `DATABASE_URL`, `PUBLIC_BASE`, `WEBHOOK_SECRET`, `ADMIN_TG_ID`, `TURNSTILE_SECRET_KEY`, and various economic configuration parameters.
+
+### External Binaries
+
+- **Stockfish**: Local binary (`./stockfish`) used exclusively for post-game anti-cheat analysis.

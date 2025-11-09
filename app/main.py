@@ -1,0 +1,155 @@
+import uvicorn
+import asyncio
+import os
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from aiogram import types
+from aiogram.types import BotCommand, BotCommandScopeChat, BotCommandScopeAllPrivateChats
+
+# 1. Главные объекты
+from app.instances import app, bot, dp, router as tg_router, FSMStates, redis
+
+# 2. Конфиг и ядро
+from app.core.config import (
+    BOT_TOKEN, BOT_USERNAME, ADMIN_TG_ID, PUBLIC_BASE,
+    WEBHOOK_SECRET, STOCKFISH_PATH
+)
+from app.core.database import init_db, _run_db_migration, close_db_pool
+from app.core.game_store import clear_all_game_data
+
+# 3. Настройка команд Telegram
+async def setup_bot_commands():
+    commands_list = [
+        BotCommand(command="start",  description="Начать"),
+        BotCommand(command="new",    description="🚀 Найти игру"),
+        BotCommand(command="bot",    description="🤖 С компьютером"),
+        BotCommand(command="invite", description="🤝 Пригласить друга"),
+        BotCommand(command="cancel", description="❌ Отменить"),
+        BotCommand(command="rating", description="🏆 Мой рейтинг"),
+        BotCommand(command="top",    description="🏅 Топ-10"),
+        BotCommand(command="support", description="💬 Поддержка"),
+        BotCommand(command="community", description="👥 Сообщество"),
+        BotCommand(command="tos",    description="📜 Политика"),
+        BotCommand(command="wallet", description="💼 Кошелёк"),
+        BotCommand(command="deposit", description="➕ Пополнить"),
+        BotCommand(command="withdraw", description="➖ Вывести"),
+        BotCommand(command="tx",     description="🧾 Операции"),
+    ]
+    if ADMIN_TG_ID:
+        admin_extra = [
+            BotCommand(command="setrating", description="👑 Установить рейтинг"),
+            BotCommand(command="check_player", description="🕵️‍♂️ Досье"),
+            BotCommand(command="ban", description="🚫 Забанить"),
+            BotCommand(command="unban", description="✅ Разбанить"),
+            BotCommand(command="re_analyze", description="🔄 Переанализ"),
+            BotCommand(command="banned_list", description="📜 Список банов"),
+            BotCommand(command="search_banned", description="🔍 По банам"),
+            BotCommand(command="audit_cpl", description="🏆 Топ читеров"),
+            BotCommand(command="pending", description="⏳ Заявки"),
+            BotCommand(command="credit", description="💳 Зачислить"),
+            BotCommand(command="setstake", description="🎯 Ставка"),
+        ]
+        try:
+            await bot.set_my_commands(commands_list + admin_extra,
+                                      scope=BotCommandScopeChat(chat_id=int(ADMIN_TG_ID)))
+            await bot.set_my_commands(commands_list,
+                                      scope=BotCommandScopeAllPrivateChats())
+        except:
+            await bot.set_my_commands(commands_list)
+    else:
+        await bot.set_my_commands(commands_list)
+
+# 4. Lifespan: стартап и шутдаун
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    print("--- Запуск приложения ---")
+
+    # Postgres
+    await init_db()
+    await _run_db_migration()
+
+    # Redis
+    from app.instances import init_redis_connection
+    if await init_redis_connection():
+        await clear_all_game_data()
+    else:
+        print("[GameStore/Redis] Redis недоступен, пропускаем очистку.")
+
+    # Telegram бот
+    try:
+        me = await bot.get_me()
+        if not BOT_USERNAME:
+            from app.core.config import config
+            config.BOT_USERNAME = me.username
+    except:
+        pass
+
+    await bot.delete_webhook(drop_pending_updates=False)
+    await bot.set_webhook(f"{PUBLIC_BASE}/webhook/{WEBHOOK_SECRET}")
+    await setup_bot_commands()
+
+    # Stockfish-анализ
+    if os.path.exists(STOCKFISH_PATH):
+        os.chmod(STOCKFISH_PATH, 0o755)
+        from app.core.analysis import analysis_worker_pool
+        asyncio.create_task(analysis_worker_pool(bot_instance=bot))
+    else:
+        print(f"[Analyzer] '{STOCKFISH_PATH}' не найден, анализатор не запущен.")
+
+    yield
+
+    print("--- Остановка приложения ---")
+    await bot.delete_webhook()
+    print("[Database] Закрываю пул Postgres...")
+    await close_db_pool()
+    print("[Redis] Закрываю пул Redis...")
+    await redis.close()
+
+# Привязываем lifespan
+app.router.lifespan_context = lifespan
+
+# 5. Middleware для логирования callback_query
+from aiogram import BaseMiddleware
+class CallbackQueryLoggingMiddleware(BaseMiddleware):
+    async def __call__(self, handler, event: types.CallbackQuery, data):
+        print(f"[CALLBACK] {event.from_user.id}: {event.data}")
+        try:
+            return await handler(event, data)
+        except Exception as e:
+            print(f"[CALLBACK ERROR] {e}")
+            await event.answer("❌ Произошла ошибка.")
+            raise
+dp.callback_query.middleware(CallbackQueryLoggingMiddleware())
+
+# 6. Регистрируем маршруты Telegram
+dp.include_router(tg_router)
+
+# 7. Статика и отдача web-файлов
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+@app.get("/web/{file_path:path}")
+async def serve_web_files(file_path: str):
+    full = os.path.join("web", file_path)
+    if os.path.isfile(full):
+        return FileResponse(full, headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache", "Expires": "0"
+        })
+    return JSONResponse({"error": "File not found"}, status_code=404)
+
+# 8. Запуск Uvicorn
+def run():
+    print("--- Запуск Uvicorn ---")
+    uvicorn.run(
+        "app.main:app",
+        host="0.0.0.0",
+        port=5000,            # порт 5000 для Replit webview
+        ws_ping_interval=5.0,
+        ws_ping_timeout=10.0,
+        reload=True
+    )
+
+if __name__ == "__main__":
+    run()

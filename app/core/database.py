@@ -1,0 +1,349 @@
+import asyncpg # ❗️ НОВОЕ: Используем asyncpg
+import math
+import asyncio
+from app.core.config import DATABASE_URL # ❗️ НОВОЕ: Импортируем DATABASE_URL
+
+# ❗️ ИЗМЕНЕНИЕ: Кэш-функции перенесены сюда для удобства
+from app.core.game_store import (
+    get_cached_rating, set_cached_rating, delete_cached_rating
+)
+
+# ❗️ НОВОЕ: Создаем пул соединений
+from typing import Optional
+_db_pool: Optional[asyncpg.Pool] = None
+
+async def get_db_pool():
+    """Инициализирует и возвращает пул соединений."""
+    global _db_pool
+    if _db_pool is None:
+        try:
+            _db_pool = await asyncpg.create_pool(DATABASE_URL)
+            print("[Database] Пул соединений PostgreSQL успешно создан.")
+        except Exception as e:
+            print(f"[Database] !!! КРИТИЧЕСКАЯ ОШИБКА: Не удалось создать пул PostgreSQL: {e}")
+            raise e
+    return _db_pool
+
+async def db_connect() -> asyncpg.Connection:
+    """❗️ ИЗМЕНЕНИЕ: Берет соединение из пула."""
+    pool = await get_db_pool()
+    # ❗️ ИЗМЕНЕНИЕ: Мы "арендуем" соединение, а не создаем новое
+    conn = await pool.acquire()
+    return conn
+
+async def close_db_pool():
+    """❗️ НОВОЕ: Функция для закрытия пула при остановке приложения."""
+    global _db_pool
+    if _db_pool:
+        await _db_pool.close()
+        _db_pool = None
+        print("[Database] Пул соединений PostgreSQL закрыт.")
+
+
+async def init_db():
+    """❗️ ИЗМЕНЕНИЕ: Асинхронная инициализация таблиц в Postgres."""
+    conn = await db_connect()
+    try:
+        # ❗️ SQL ИЗМЕНЕНИЕ: 'DATETIME' -> 'TIMESTAMPTZ', 'INTEGER PRIMARY KEY AUTOINCREMENT' -> 'SERIAL PRIMARY KEY'
+        # ❗️ SQL ИЗМЕНЕНИЕ: Все таблицы создаются с 'IF NOT EXISTS'
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                tg_id   TEXT PRIMARY KEY,
+                name    TEXT,
+                rating  INTEGER NOT NULL DEFAULT 1200,
+                is_banned INTEGER DEFAULT 0,
+                suspicion_score INTEGER DEFAULT 0,
+                temp_ban_count INTEGER DEFAULT 0,
+                temp_banned_until TIMESTAMPTZ DEFAULT NULL,
+                balance_cents INTEGER NOT NULL DEFAULT 0,
+                locked_cents INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS games (
+                match_id TEXT PRIMARY KEY,
+                white_id TEXT,
+                black_id TEXT,
+                pgn      TEXT,
+                result   TEXT,
+                base_sec INTEGER NOT NULL DEFAULT 600,
+                inc_sec  INTEGER NOT NULL DEFAULT 0,
+                ts_start TIMESTAMPTZ DEFAULT NOW(),
+                ts_end   TIMESTAMPTZ,
+                fen      TEXT DEFAULT 'startpos',
+                white_token TEXT,
+                black_token TEXT,
+                stake_cents INTEGER NOT NULL DEFAULT 0,
+                settled INTEGER NOT NULL DEFAULT 0,
+                total_blur_sec_w REAL DEFAULT 0.0,
+                total_blur_sec_b REAL DEFAULT 0.0
+            )
+        """)
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_white_token ON games(white_token)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_black_token ON games(black_token)")
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS results (
+                match_id TEXT PRIMARY KEY,
+                white_id TEXT NOT NULL,
+                black_id TEXT NOT NULL,
+                result   TEXT NOT NULL,
+                ts       TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS analysis_queue (
+                match_id TEXT PRIMARY KEY,
+                pgn      TEXT NOT NULL,
+                status   TEXT NOT NULL DEFAULT 'pending',
+                added_at TIMESTAMPTZ DEFAULT NOW(),
+                white_cpl REAL,
+                black_cpl REAL
+            )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS game_moves (
+                move_id SERIAL PRIMARY KEY,
+                match_id TEXT NOT NULL,
+                tg_id TEXT NOT NULL,
+                color TEXT NOT NULL,
+                move_number INTEGER NOT NULL,
+                move_san TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL,
+                cpl REAL DEFAULT NULL,
+                ts TIMESTAMPTZ DEFAULT NOW(),
+                FOREIGN KEY(match_id) REFERENCES games(match_id) ON DELETE CASCADE
+            )
+        """)
+
+        # ✅ НОВАЯ ТАБЛИЦА: Статистика движения мыши для античита
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS mouse_stats (
+                id SERIAL PRIMARY KEY,
+                match_id TEXT NOT NULL,
+                tg_id TEXT NOT NULL,
+                total_movements INTEGER NOT NULL DEFAULT 0,
+                avg_speed REAL DEFAULT 0.0,
+                linearity_score REAL DEFAULT 0.0,
+                teleport_count INTEGER DEFAULT 0,
+                micro_jitter_score REAL DEFAULT 0.0,
+                avg_pause_duration REAL DEFAULT 0.0,
+                recorded_at TIMESTAMPTZ DEFAULT NOW(),
+                FOREIGN KEY(match_id) REFERENCES games(match_id) ON DELETE CASCADE
+            )
+        """)
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_mouse_stats_match ON mouse_stats(match_id)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_mouse_stats_tg ON mouse_stats(tg_id)")
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS wallet_tx (
+                id TEXT PRIMARY KEY,
+                tg_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                amount_cents INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                from_address TEXT,
+                to_address TEXT,
+                match_id TEXT,
+                comment TEXT,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS security_log (
+                id SERIAL PRIMARY KEY,
+                tg_id TEXT,
+                match_id TEXT,
+                event_type TEXT NOT NULL,
+                ip_address TEXT,
+                user_agent TEXT,
+                fingerprint TEXT,
+                details TEXT,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_security_log_tg_id ON security_log(tg_id)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_security_log_event ON security_log(event_type)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_security_log_created ON security_log(created_at)")
+
+        # ✅ НОВАЯ ТАБЛИЦА: Профили игроков (цифровой отпечаток)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS player_profiles (
+                tg_id TEXT PRIMARY KEY,
+                total_games INTEGER NOT NULL DEFAULT 0,
+                avg_cpl REAL DEFAULT 50.0,
+                avg_move_time_ms INTEGER DEFAULT 3000,
+                avg_game_length INTEGER DEFAULT 40,
+                opening_repertoire JSONB DEFAULT '[]',
+                endgame_accuracy REAL DEFAULT 0.5,
+                tactical_sharpness REAL DEFAULT 0.5,
+                blunder_rate REAL DEFAULT 0.15,
+                time_pressure_performance REAL DEFAULT 1.0,
+                typical_blur_rate REAL DEFAULT 0.1,
+                mouse_movement_pattern TEXT DEFAULT 'human',
+                last_updated TIMESTAMPTZ DEFAULT NOW(),
+                FOREIGN KEY(tg_id) REFERENCES users(tg_id) ON DELETE CASCADE
+            )
+        """)
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_player_profiles_updated ON player_profiles(last_updated)")
+
+        print("[Database] Инициализация таблиц (init_db) завершена.")
+    except Exception as e:
+        print(f"[Database] Ошибка init_db: {e}")
+    finally:
+        # ❗️ ИЗМЕНЕНИЕ: .close() теперь возвращает соединение в пул
+        await conn.close() 
+
+async def _run_db_migration():
+    """❗️ ИЗМЕНЕНИЕ: Асинхронно применяет миграции (синтаксис Postgres)."""
+    print("[DB Migration] Проверяю миграции...")
+    conn = await db_connect()
+
+    async def column_exists(table, column):
+        """Проверяет, существует ли колонка."""
+        row = await conn.fetchrow(
+            "SELECT 1 FROM information_schema.columns WHERE table_name=$1 AND column_name=$2",
+            table, column
+        )
+        return bool(row)
+
+    try:
+        # --- Tаблица USERS ---
+        if not await column_exists('users', 'is_banned'):
+            print("[DB Migration] ... Добавляю 'is_banned'")
+            await conn.execute("ALTER TABLE users ADD COLUMN is_banned INTEGER DEFAULT 0")
+
+        if not await column_exists('users', 'suspicion_score'):
+            print("[DB Migration] ... Добавляю 'suspicion_score'")
+            await conn.execute("ALTER TABLE users ADD COLUMN suspicion_score INTEGER DEFAULT 0")
+
+        if not await column_exists('users', 'temp_ban_count'):
+            print("[DB Migration] ... Добавляю 'temp_ban_count'")
+            await conn.execute("ALTER TABLE users ADD COLUMN temp_ban_count INTEGER DEFAULT 0")
+
+        if not await column_exists('users', 'temp_banned_until'):
+            print("[DB Migration] ... Добавляю 'temp_banned_until'")
+            await conn.execute("ALTER TABLE users ADD COLUMN temp_banned_until TIMESTAMPTZ DEFAULT NULL")
+
+        if not await column_exists('users', 'balance_cents'):
+            print("[DB Migration] ... Добавляю 'balance_cents'")
+            await conn.execute("ALTER TABLE users ADD COLUMN balance_cents INTEGER NOT NULL DEFAULT 0")
+
+        if not await column_exists('users', 'locked_cents'):
+            print("[DB Migration] ... Добавляю 'locked_cents'")
+            await conn.execute("ALTER TABLE users ADD COLUMN locked_cents INTEGER NOT NULL DEFAULT 0")
+
+        # --- Tаблица GAMES ---
+        if not await column_exists('games', 'stake_cents'):
+            print("[DB Migration] ... Добавляю 'stake_cents' в games")
+            await conn.execute("ALTER TABLE games ADD COLUMN stake_cents INTEGER NOT NULL DEFAULT 0")
+
+        if not await column_exists('games', 'settled'):
+            print("[DB Migration] ... Добавляю 'settled' в games")
+            await conn.execute("ALTER TABLE games ADD COLUMN settled INTEGER NOT NULL DEFAULT 0")
+
+        if not await column_exists('games', 'white_token'):
+            print("[DB Migration] ... 🔑 Добавляю 'white_token' в games")
+            await conn.execute("ALTER TABLE games ADD COLUMN white_token TEXT")
+            await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_white_token ON games(white_token)")
+
+        if not await column_exists('games', 'black_token'):
+            print("[DB Migration] ... 🔑 Добавляю 'black_token' в games")
+            await conn.execute("ALTER TABLE games ADD COLUMN black_token TEXT")
+            await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_black_token ON games(black_token)")
+
+        if not await column_exists('games', 'total_blur_sec_w'):
+            print("[DB Migration] ... 👁️ Добавляю 'total_blur_sec_w' в games")
+            await conn.execute("ALTER TABLE games ADD COLUMN total_blur_sec_w REAL DEFAULT 0.0")
+
+        if not await column_exists('games', 'total_blur_sec_b'):
+            print("[DB Migration] ... 👁️ Добавляю 'total_blur_sec_b' в games")
+            await conn.execute("ALTER TABLE games ADD COLUMN total_blur_sec_b REAL DEFAULT 0.0")
+
+        print("[DB Migration] Миграция завершена.")
+    except Exception as e:
+        print(f"[DB Migration] !!! ОШИБКА МИГРАЦИИ: {e}")
+    finally:
+        await conn.close() # Возвращаем соединение в пул
+
+
+async def ensure_user(tg_id: str, name: str):
+    """❗️ ИЗМЕНЕНИЕ: Асинхронно создает/обновляет пользователя (Postgres)."""
+    conn = await db_connect()
+    # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2', 'INSERT OR IGNORE' -> 'ON CONFLICT'
+    try:
+        await conn.execute(
+            "INSERT INTO users(tg_id, name) VALUES($1, $2) ON CONFLICT (tg_id) DO NOTHING",
+            tg_id, name
+        )
+        if name:
+            await conn.execute(
+                "UPDATE users SET name=$1 WHERE tg_id=$2",
+                name, tg_id
+            )
+    except Exception as e:
+        print(f"Ошибка в ensure_user: {e}")
+    finally:
+        await conn.close()
+
+async def get_rating(tg_id: str) -> int:
+    """❗️ ИЗМЕНЕНИЕ: Асинхронно получает рейтинг (с кэшем)."""
+    # 1. Пытаемся получить из кэша
+    cached_rating = await get_cached_rating(tg_id) 
+    if cached_rating is not None:
+        return cached_rating
+
+    # 2. Если в кэше нет, идем в БД
+    conn = await db_connect()
+    row = None
+    try:
+        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1', .fetchone() -> .fetchrow()
+        row = await conn.fetchrow("SELECT rating FROM users WHERE tg_id=$1", tg_id)
+    except Exception as e:
+        print(f"Ошибка в get_rating: {e}")
+    finally:
+        await conn.close()
+
+    rating = row['rating'] if row else 1200 # ❗️ ИЗМЕНЕНИЕ: row[0] -> row['rating']
+
+    # 3. Сохраняем в кэш на будущее
+    await set_cached_rating(tg_id, rating) 
+
+    return rating
+
+async def set_rating(tg_id: str, rating: int):
+    """❗️ ИЗМЕНЕНИЕ: Асинхронно устанавливает рейтинг и чистит кэш."""
+    conn = await db_connect()
+    try:
+        # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
+        async with conn.transaction():
+            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2', 'INSERT OR IGNORE' -> 'ON CONFLICT'
+            await conn.execute(
+                "INSERT INTO users(tg_id, name) VALUES($1, $2) ON CONFLICT (tg_id) DO NOTHING",
+                tg_id, f"User {tg_id}"
+            )
+            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
+            await conn.execute(
+                "UPDATE users SET rating=$1 WHERE tg_id=$2",
+                rating, tg_id
+            )
+    except Exception as e:
+        print(f"Ошибка в set_rating: {e}")
+    finally:
+        await conn.close()
+
+    # Очищаем старое значение из кэша
+    await delete_cached_rating(tg_id) 
+
+def elo_update(r1: int, r2: int, result: float, k: int = 32):
+    """(Эта функция не трогает БД, остается синхронной)"""
+    exp1 = 1.0 / (1.0 + math.pow(10, (r2 - r1) / 400))
+    exp2 = 1.0 - exp1
+    new_r1 = round(r1 + k * (result - exp1))
+    new_r2 = round(r2 + k * ((1.0 - result) - exp2))
+    return new_r1, new_r2

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1, user-scalable=no"/>
+<title>Chess</title>
+
+<meta http-equiv="Content-Security-Policy" content="
+  default-src 'self';
+  img-src 'self' data:;
+  style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://challenges.cloudflare.com;
+  script-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://challenges.cloudflare.com;
+  connect-src 'self' ws: wss: https://challenges.cloudflare.com;
+  frame-src https://challenges.cloudflare.com;
+">
+
+<link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+
+<link rel="stylesheet" href="/web/style.css">
+
+</head>
+<body>
+<div class="app">
+
+  <div class="panel" id="panel_top">
+    <div class="player-name" id="player_b">Ожидание...</div>
+    <div class="clock" id="clock_b">30:00</div>
+    <div class="side-right muted" id="top_side_note">Чёрные</div>
+  </div>
+
+  <div class="status-card">
+    <div id="status">⌛️ Ожидаем соперника...</div>
+    <div id="disconnect-status"></div>
+    <div id="match-info" class="muted"></div>
+  </div>
+
+  <div class="board-wrap">
+    <div id="board"></div>
+  </div>
+
+  <div class="panel" id="panel_bottom">
+    <div class="player-name" id="player_w">Ожидание...</div>
+    <div class="clock" id="clock_w">30:00</div>
+    <div class="side-right muted" id="bottom_side_note">Белые</div>
+  </div>
+
+  <div class="controls">
+    <button id="resignBtn" disabled>Сдаться</button>
+    <button class="alt" id="drawBtn" disabled>Предложить ничью</button>
+    <button id="rematchBtn" style="display:none;">Сыграть ещё</button>
+  </div>
+
+  <!-- Модальное окно предложения ничьи -->
+  <div id="drawModal" class="modal" style="display:none;">
+    <div class="modal-content">
+      <h3>🤝 Предложение ничьи</h3>
+      <p>Противник предлагает вам ничью.<br>Принять предложение?</p>
+      <div class="modal-buttons">
+        <button id="drawAcceptBtn" class="btn-success">✅ Согласен</button>
+        <button id="drawDeclineBtn" class="btn-danger">❌ Отклонить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модальное окно подтверждения сдачи -->
+  <div id="resignModal" class="modal" style="display:none;">
+    <div class="modal-content">
+      <h3>⚠️ Подтверждение сдачи</h3>
+      <p style="margin: 20px 0;">Вы уверены, что хотите сдаться?<br><span style="color: #666; font-size: 0.9em;">Это действие нельзя отменить</span></p>
+      <div class="modal-buttons">
+        <button id="resignConfirmBtn" class="btn-danger">✅ Да, сдаюсь</button>
+        <button id="resignCancelBtn" class="btn-success">❌ Отмена</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модальное окно Turnstile капчи -->
+  <div id="captchaModal" class="modal" style="display:none;">
+    <div class="modal-content">
+      <h3>🔐 Проверка безопасности</h3>
+      <p style="margin: 20px 0;">Пожалуйста, подтвердите что вы не робот</p>
+      <div id="turnstile-widget" style="display: flex; justify-content: center; margin: 20px 0;"></div>
+      <div class="modal-buttons">
+        <button id="captchaSubmitBtn" class="btn-success" disabled>✅ Подключиться</button>
+      </div>
+      <p id="captchaError" style="color: red; margin-top: 10px; display: none;">Неверный ответ! Попробуйте ещё раз.</p>
+      <p style="color: #666; font-size: 0.9em; margin-top: 10px;">Это защита от ботов 🤖</p>
+    </div>
+  </div>
+
+</div>
+
+<script src="/web/app.js?v=20251106_local"></script>
+
+</body>
+</html>

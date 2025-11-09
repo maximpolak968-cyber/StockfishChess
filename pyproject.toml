@@ -1,0 +1,19 @@
+[project]
+name = "repl-nix-workspace"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.11"
+dependencies = [
+    "aiogram>=3.22.0",
+    "aiosqlite>=0.21.0",
+    "asyncpg>=0.30.0",
+    "chess==1.11.1",
+    "fastapi>=0.121.1",
+    "pydantic>=2.11.0,<2.12",
+    "python-chess>=1.999",
+    "python-multipart>=0.0.20",
+    "redis>=7.0.1",
+    "uvicorn>=0.38.0",
+    "websockets>=15.0.1",
+    "nest-asyncio>=1.6.0",
+]
