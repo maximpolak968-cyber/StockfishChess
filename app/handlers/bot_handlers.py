@@ -1701,69 +1701,6 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
         return
 
     await m.answer("Вы не находитесь в очереди и у вас нет активных приглашений.")
-        await state.clear()
-        await m.answer("Действие отменено.")
-        return
-
-    user = m.from_user
-    if not user:
-        await m.answer("Не удалось получить информацию о вас.")
-        return
-
-    user_id_str = str(user.id)
-
-    # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await'
-    waiting_pools = await load_waiting_pool()
-    found_in_pool = None
-    player_data_to_clear = None
-
-    for pool, player_data in waiting_pools.items():
-        if player_data and player_data["user_id"] == user.id:
-            found_in_pool = pool
-            player_data_to_clear = player_data
-            break
-
-    if found_in_pool:
-        queue_message_id = player_data_to_clear["message_id"]
-        queue_chat_id = player_data_to_clear["chat_id"]
-
-        waiting_pools[found_in_pool] = None
-        # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await'
-        await save_waiting_pool(waiting_pools)
-
-        print(f"[Matchmaking] Игрок {user_id_str} отменил поиск (пул: {found_in_pool}).")
-        await m.answer("✅ Поиск отменен.")
-        try:
-            await bot.edit_message_text("❌ Поиск отменен.", chat_id=queue_chat_id, message_id=queue_message_id, reply_markup=None)
-        except Exception as e:
-            print(f"[TG Error] Не смог отредактировать старое сообщение об отмене: {e}")
-        return
-
-    invite_mid_to_cancel = None
-    conn = await db_connect()
-    try:
-        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
-        row = await conn.fetchrow(
-            "SELECT match_id FROM games WHERE ((white_tg_id = $1 AND black_tg_id IS NULL) OR (black_tg_id = $2 AND white_tg_id IS NULL)) AND result IS NULL",
-            user_id_str, user_id_str
-        )
-        if row:
-            invite_mid_to_cancel = row[0]
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-            await conn.execute("DELETE FROM games WHERE match_id = $1", invite_mid_to_cancel)
-    except Exception as e:
-         print(f"[TG] Ошибка /cancel delete invite: {e}")
-    finally:
-        await db_release(conn)
-
-    if invite_mid_to_cancel:
-        # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await'
-        await delete_game_state(invite_mid_to_cancel)
-        print(f"[Invite] Игрок {user_id_str} отменил свое приглашение {invite_mid_to_cancel}.")
-        await m.answer(f"✅ Ваше приглашение в игру (ID: `{invite_mid_to_cancel}`) отменено.")
-        return
-
-    await m.answer("Вы не находитесь в очереди и у вас нет активных приглашений.")
 
 # --- Хэндлеры Админки (Модерация) ---
 
