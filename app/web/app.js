@@ -342,6 +342,14 @@ function handleSnapshot(data) {
     board = Chessboard('board', config);
     console.log('✅ Board created:', typeof board, board);
     
+    // Автоматическая адаптация размера доски при изменении окна
+    window.addEventListener('resize', () => {
+      if (board && typeof board.resize === 'function') {
+        board.resize();
+        console.log('♻️ Board resized to fit window');
+      }
+    });
+    
     // Проверяем что доска реально создалась и имеет методы
     if (!board || typeof board.position !== 'function') {
       throw new Error('Board object invalid after creation');

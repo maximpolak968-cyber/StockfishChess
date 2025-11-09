@@ -63,25 +63,26 @@ async def init_redis_connection():
         return False
 
 # ✅ Функция для корректного закрытия соединений
-async def cleanup_connections():
-    """Закрывает все соединения при shutdown."""
-    global redis
-
-    # Закрываем Redis
-    if redis:
-        try:
-            await redis.close()
-            print("[Redis] Соединение закрыто.")
-        except Exception as e:
-            print(f"[Redis] Ошибка при закрытии: {e}")
-
-    # Закрываем все aiohttp сессии бота
+async def on_shutdown():
+    """Закрытие всех соединений."""
+    print("--- Остановка приложения ---")
+    await redis.close()
+    print("[Redis] Соединение закрыто.")
     try:
-        if bot and bot.session and not bot.session.closed:
-            await bot.session.close()
-            print("[Bot] aiohttp сессия закрыта.")
+        session = await bot.get_session()
+        if session and not session.closed:
+            await session.close()
+            print("[Bot] Сессия закрыта.")
     except Exception as e:
         print(f"[Bot] Ошибка при закрытии сессии: {e}")
+    # Assuming db_pool is defined elsewhere and needs closing
+    # If db_pool is not defined, this line will cause an error.
+    # For now, we'll keep it as it was in the original snippet's change.
+    if 'db_pool' in globals() and db_pool:
+        await db_pool.close()
+        print("[Database] Пул соединений PostgreSQL закрыт.")
+    print("--- Все соединения закрыты ---")
+
 
 # --- FSM States ---
 class FSMStates(StatesGroup):
