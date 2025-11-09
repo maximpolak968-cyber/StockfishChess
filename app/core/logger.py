@@ -1,8 +1,6 @@
 
-"""
-Централизованная система логирования
-"""
-import logging
+# ❌ ФАЙЛ УДАЛЕН - не используется (print() работает нормально)
+# При масштабировании замените на structlog или loguru
 import sys
 from datetime import datetime
 

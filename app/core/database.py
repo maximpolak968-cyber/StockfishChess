@@ -57,8 +57,15 @@ async def get_db_pool():
     global _db_pool
     if _db_pool is None:
         try:
-            _db_pool = await asyncpg.create_pool(DATABASE_URL)
-            print("[Database] Пул соединений PostgreSQL успешно создан.")
+            _db_pool = await asyncpg.create_pool(
+                DATABASE_URL,
+                min_size=5,  # Минимум 5 соединений
+                max_size=20,  # Максимум 20 соединений
+                max_queries=50000,  # Макс запросов на соединение
+                max_inactive_connection_lifetime=300,  # 5 минут неактивности
+                command_timeout=60  # Таймаут команды 60 сек
+            )
+            print("[Database] Пул соединений PostgreSQL успешно создан (5-20 connections).")
         except Exception as e:
             print(f"[Database] !!! КРИТИЧЕСКАЯ ОШИБКА: Не удалось создать пул PostgreSQL: {e}")
             raise e
@@ -151,6 +158,12 @@ async def init_db():
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_tx(tg_id, created_at DESC)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_match ON game_moves(match_id, move_number)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_analysis_queue_status ON analysis_queue(status) WHERE status = 'pending'")
+        
+        # ✅ НОВЫЕ КРИТИЧНЫЕ ИНДЕКСЫ
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_elo ON users(elo DESC)")  # Для рейтинг-таблицы
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_timestamp ON games(ts_start DESC)")  # Для истории игр
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_tg_id ON game_moves(tg_id, match_id)")  # Для статистики игрока
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_wallet_tx_status ON wallet_tx(status) WHERE status = 'pending'")  # Для админки
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS results (

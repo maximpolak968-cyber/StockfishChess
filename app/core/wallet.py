@@ -66,14 +66,26 @@ async def wallet_lock(tg_id:str, amount_cents:int, match_id:str, comment:str="st
     if amount_cents > MAX_STAKE_CENTS:
         raise ValueError(f"Ставка слишком высока: {amount_cents} центов (макс: {MAX_STAKE_CENTS})")
     
+    # ✅ ЗАЩИТА: Проверка дублирования блокировки для одного матча
+    conn = await db_connect()
+    try:
+        existing_lock = await conn.fetchval(
+            "SELECT id FROM wallet_tx WHERE tg_id=$1 AND match_id=$2 AND kind='stake_lock' AND status='completed' LIMIT 1",
+            tg_id, match_id
+        )
+        if existing_lock:
+            print(f"[WALLET SECURITY] Попытка двойной блокировки для {tg_id} в матче {match_id}")
+            raise RuntimeError("stake_already_locked")
+    finally:
+        await db_release(conn)
+    
     conn = await db_connect()
     txid = uuid.uuid4().hex
-
 
     # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию для атомарности
     try:
         async with conn.transaction():
-            row = await conn.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1 FOR UPDATE", tg_id)
+            row = await conn.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1 FOR UPDATE NOWAIT", tg_id)
             if not row: 
                 raise RuntimeError("user_not_found")
 

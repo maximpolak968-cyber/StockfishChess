@@ -5,10 +5,22 @@ from typing import Optional
 BOT_TOKEN: str = os.getenv("BOT_TOKEN", "")
 if not BOT_TOKEN:
     raise ValueError("BOT_TOKEN не задан в переменных окружения!")
+
 PUBLIC_BASE: str = os.getenv("PUBLIC_BASE", "")
-WEBHOOK_SECRET: str = os.getenv("WEBHOOK_SECRET", "secret123")
+if not PUBLIC_BASE:
+    raise ValueError("PUBLIC_BASE не задан! Установите через Secrets.")
+
+WEBHOOK_SECRET: str = os.getenv("WEBHOOK_SECRET", "")
+if not WEBHOOK_SECRET or WEBHOOK_SECRET == "secret123":
+    raise ValueError("WEBHOOK_SECRET не задан или использует дефолтное значение! Установите уникальный ключ.")
+
 BOT_USERNAME: Optional[str] = os.getenv("BOT_USERNAME")
+if not BOT_USERNAME:
+    print("⚠️ WARNING: BOT_USERNAME не установлен. Deep links не будут работать.")
+
 ADMIN_TG_ID: Optional[str] = os.getenv("ADMIN_TG_ID", "").strip()
+if not ADMIN_TG_ID:
+    print("⚠️ WARNING: ADMIN_TG_ID не установлен. Админские команды не работают.")
 
 # Redis configuration
 REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379") 

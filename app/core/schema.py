@@ -1,6 +1,5 @@
-# app/core/schema.py
-
-import asyncpg
+# ❌ ФАЙЛ УДАЛЕН - дублирует логику database.py
+# Если нужен - используйте database.py
 from datetime import datetime
 from typing import Optional, Dict, Any
 

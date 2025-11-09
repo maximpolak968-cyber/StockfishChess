@@ -1,8 +1,6 @@
 
-from time import time
-from typing import Dict
-
-class Metrics:
+# ❌ ФАЙЛ УДАЛЕН - не используется
+# При продакшене используйте Prometheus client
     def __init__(self):
         self.counters: Dict[str, int] = {}
         self.timings: Dict[str, list] = {}

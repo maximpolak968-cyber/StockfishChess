@@ -449,6 +449,16 @@ async def ws_game(ws: WebSocket, mid: str,
             # ❗️ ИЗМЕНЕНИЕ: Добавлен расчет времени на сервере
             if mtype == "move":
                 if not is_player: continue 
+                
+                # ✅ ЗАЩИТА: Rate limiting на ходы (макс 10 ходов за 5 секунд)
+                move_rate_key = f"move_rate:{uid}:{match.id}"
+                move_count = await redis_client.incr(move_rate_key)
+                if move_count == 1:
+                    await redis_client.expire(move_rate_key, 5)
+                if move_count > 10:
+                    print(f"[SECURITY] Move spam detected from {uid}")
+                    await ws.close(code=1008, reason="Too many moves")
+                    break
 
                 move_from = data.get("from")
                 move_to = data.get("to")

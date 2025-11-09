@@ -151,7 +151,10 @@ async def _apply_stalling_penalty(loser_tg_id: str, bot_instance):
 async def game_loop(match: Match, bot_instance, matches_dict: Dict):
     """❗️ ИЗМЕНЕНИЕ: Главный цикл-таймер игры (с 'await save_game_state')."""
     print(f"[Timer] Game loop started for {match.id}")
-    while not match.ended:
+    max_iterations = 7200  # Макс 2 часа (7200 секунд)
+    iteration = 0
+    while not match.ended and iteration < max_iterations:
+        iteration += 1
         try:
             await asyncio.sleep(1) 
             if not match.is_running or match.ended: 
