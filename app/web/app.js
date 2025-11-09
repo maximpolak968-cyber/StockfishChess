@@ -621,10 +621,12 @@ function connect() {
 
     if (msg.type === 'rematch_offer') {
       if (isEnded && amPlayer) {
-        // Показываем модальное окно с предложением реванша
-        const modal = document.getElementById('rematchOfferModal');
-        const stakeText = msg.stake_cents > 0 ? `$${(msg.stake_cents / 100).toFixed(2)}` : 'Бесплатная игра';
-        document.getElementById('rematchStakeInfo').textContent = stakeText;
+        pendingRematchOffer = msg;
+        
+        // Показываем модальное окно подтверждения ставки
+        const modal = document.getElementById('rematchStakeConfirmModal');
+        const stakeAmount = msg.stake_cents > 0 ? `$${(msg.stake_cents / 100).toFixed(2)}` : 'Бесплатно 🆓';
+        document.getElementById('opponentStakeAmount').textContent = stakeAmount;
         modal.style.display = 'flex';
       }
       return;
@@ -634,6 +636,7 @@ function connect() {
       if (isEnded && amPlayer) {
         document.getElementById('status').textContent = 'Соперник отклонил реванш';
         document.getElementById('rematchBtn').disabled = false;
+        document.getElementById('rematchBtn').textContent = 'Сыграть ещё';
       }
       return;
     }
@@ -729,7 +732,11 @@ document.getElementById('drawBtn').addEventListener('click', () => {
   }
 });
 
-// Обработчик кнопки "Сыграть ещё"
+// Переменные для управления ставкой
+let selectedStakeCents = 0;
+let pendingRematchOffer = null;
+
+// Обработчик кнопки "Сыграть ещё" - показываем окно выбора ставки
 document.getElementById('rematchBtn').addEventListener('click', () => {
   if (!isEnded || !amPlayer) return;
   if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -737,36 +744,96 @@ document.getElementById('rematchBtn').addEventListener('click', () => {
     return;
   }
 
-  const btn = document.getElementById('rematchBtn');
-  btn.disabled = true;
-  btn.textContent = 'Отправка предложения...';
-
-  // Отправляем предложение реванша через WebSocket
-  ws.send(JSON.stringify({
-    type: 'rematch_request',
-    token: gameToken
-  }));
-
-  document.getElementById('status').textContent = 'Ожидаем ответа соперника...';
+  // Показываем модальное окно выбора ставки
+  document.getElementById('rematchStakeModal').style.display = 'flex';
+  selectedStakeCents = 0; // Сброс выбора
+  document.querySelectorAll('.stake-btn').forEach(btn => btn.classList.remove('selected'));
+  document.getElementById('customStakeInput').value = '';
 });
 
-// Обработчики модального окна реванша
-document.getElementById('acceptRematchBtn').addEventListener('click', () => {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+// Обработчики кнопок выбора ставки
+document.querySelectorAll('.stake-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    // Убираем выделение со всех кнопок
+    document.querySelectorAll('.stake-btn').forEach(b => b.classList.remove('selected'));
+    
+    // Выделяем выбранную кнопку
+    btn.classList.add('selected');
+    
+    // Сохраняем выбранную ставку
+    selectedStakeCents = parseInt(btn.dataset.stake);
+    
+    // Очищаем custom input
+    document.getElementById('customStakeInput').value = '';
+  });
+});
 
-  document.getElementById('rematchOfferModal').style.display = 'none';
+// Обработчик custom input
+document.getElementById('customStakeInput').addEventListener('input', (e) => {
+  // Убираем выделение с кнопок
+  document.querySelectorAll('.stake-btn').forEach(btn => btn.classList.remove('selected'));
+  
+  const value = parseFloat(e.target.value) || 0;
+  selectedStakeCents = Math.round(value * 100);
+});
+
+// Подтверждение выбранной ставки
+document.getElementById('confirmStakeBtn').addEventListener('click', () => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    alert('Соединение потеряно. Обновите страницу.');
+    return;
+  }
+
+  // Скрываем модальное окно
+  document.getElementById('rematchStakeModal').style.display = 'none';
+
+  // Отправляем предложение реванша с выбранной ставкой
+  ws.send(JSON.stringify({
+    type: 'rematch_request',
+    token: gameToken,
+    stake_cents: selectedStakeCents
+  }));
+
+  document.getElementById('status').textContent = `Предложение реванша отправлено (ставка: $${(selectedStakeCents/100).toFixed(2)})...`;
+  document.getElementById('rematchBtn').disabled = true;
+  document.getElementById('rematchBtn').textContent = 'Ожидаем ответа...';
+});
+
+// Отмена реванша
+document.getElementById('cancelRematchBtn').addEventListener('click', () => {
+  document.getElementById('rematchStakeModal').style.display = 'none';
+});
+
+// Обработчики модального окна подтверждения ставки от соперника
+document.getElementById('acceptOpponentStakeBtn').addEventListener('click', () => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  if (!pendingRematchOffer) return;
+
+  document.getElementById('rematchStakeConfirmModal').style.display = 'none';
   document.getElementById('status').textContent = 'Создаём игру...';
 
   ws.send(JSON.stringify({
     type: 'rematch_accept',
-    token: gameToken
+    token: gameToken,
+    offer_id: pendingRematchOffer.offer_id
   }));
+});
+
+document.getElementById('counterOfferBtn').addEventListener('click', () => {
+  // Закрываем окно подтверждения и открываем окно выбора ставки
+  document.getElementById('rematchStakeConfirmModal').style.display = 'none';
+  document.getElementById('rematchStakeModal').style.display = 'flex';
+  
+  selectedStakeCents = 0;
+  document.querySelectorAll('.stake-btn').forEach(btn => btn.classList.remove('selected'));
+  document.getElementById('customStakeInput').value = '';
 });
 
 document.getElementById('declineRematchBtn').addEventListener('click', () => {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
 
-  document.getElementById('rematchOfferModal').style.display = 'none';
+  document.getElementById('rematchStakeConfirmModal').style.display = 'none';
+  pendingRematchOffer = null;
 
   ws.send(JSON.stringify({
     type: 'rematch_decline',
