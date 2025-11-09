@@ -265,16 +265,16 @@ body {
 /* Обертка доски */
 .board-wrap {
   width: 100%;
-  max-width: 550px;
+  max-width: 100%;
   margin: 0 auto;
   position: relative;
-  min-height: 300px;
+  padding: 0;
 }
 
 /* Критические стили для доски */
 #board {
   width: 100% !important;
-  max-width: 480px !important;
+  max-width: 100% !important;
   margin: 0 auto;
   touch-action: none;
 }
@@ -282,6 +282,8 @@ body {
 /* Убедимся что клетки доски видимы */
 .board-b72b1 {
   border: 2px solid #404040;
+  max-width: 100%;
+  width: 100% !important;
 }
 
 .white-1e1d7, .black-3c85d {
@@ -298,37 +300,71 @@ body {
   cursor: grabbing;
 }
 
-/* Адаптивный размер доски */
+/* Адаптивный размер доски для МОБИЛЬНЫХ */
 @media (max-width: 600px) {
   #board {
-    width: 90vw !important;
-    max-width: 380px !important;
+    width: 100% !important;
+    max-width: 95vw !important;
   }
   
   .board-wrap {
-    max-width: 400px;
+    max-width: 95vw;
+    padding: 0 5px;
+  }
+
+  .board-b72b1 {
+    max-width: 95vw !important;
+    width: 95vw !important;
   }
 }
 
+/* Адаптивный размер доски для ПЛАНШЕТОВ */
 @media (min-width: 601px) and (max-width: 900px) {
   #board {
-    width: 480px !important;
-    max-width: 480px !important;
+    width: 70vw !important;
+    max-width: 500px !important;
   }
   
   .board-wrap {
     max-width: 500px;
+  }
+
+  .board-b72b1 {
+    max-width: 500px !important;
   }
 }
 
+/* Адаптивный размер доски для ПК */
 @media (min-width: 901px) {
   #board {
-    width: 480px !important;
-    max-width: 480px !important;
+    width: 450px !important;
+    max-width: 450px !important;
+  }
+  
+  .board-wrap {
+    max-width: 450px;
+  }
+
+  .board-b72b1 {
+    max-width: 450px !important;
+    width: 450px !important;
+  }
+}
+
+/* Для очень больших мониторов (Full HD+) */
+@media (min-width: 1600px) {
+  #board {
+    width: 500px !important;
+    max-width: 500px !important;
   }
   
   .board-wrap {
     max-width: 500px;
+  }
+
+  .board-b72b1 {
+    max-width: 500px !important;
+    width: 500px !important;
   }
 }
 
