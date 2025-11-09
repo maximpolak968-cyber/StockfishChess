@@ -437,23 +437,17 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                     payout_w = 0
                     payout_b = 0
 
-                # Создаём разные клавиатуры для белых и черных с запросом на реванш
+                # Создаём клавиатуру только с кнопкой поиска новой игры
                 kb_white = InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(
-                        text="♟️ Реванш с тем же соперником", 
-                        callback_data=f"rematch_from_bot:{match.id}:{match.black_tg}"
-                    )
+                    InlineKeyboardButton(text="🔍 Найти игру", callback_data="cmd_new")
                 ], [
-                    InlineKeyboardButton(text="🔍 Найти нового соперника", url=f"https://t.me/{BOT_USERNAME}?start=new")
+                    InlineKeyboardButton(text="🤖 Играть с ботом", callback_data="cmd_bot")
                 ]]) if BOT_USERNAME else None
 
                 kb_black = InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(
-                        text="♟️ Реванш с тем же соперником", 
-                        callback_data=f"rematch_from_bot:{match.id}:{match.white_tg}"
-                    )
+                    InlineKeyboardButton(text="🔍 Найти игру", callback_data="cmd_new")
                 ], [
-                    InlineKeyboardButton(text="🔍 Найти нового соперника", url=f"https://t.me/{BOT_USERNAME}?start=new")
+                    InlineKeyboardButton(text="🤖 Играть с ботом", callback_data="cmd_bot")
                 ]]) if BOT_USERNAME else None
 
                 # Уведомление для Белых
