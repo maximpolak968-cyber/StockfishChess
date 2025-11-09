@@ -151,7 +151,7 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
 
                     # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
                     joiner_tg_id = normalize_tg_id(user_id_str)
-                    
+
                     if is_white_token:
                         my_color_text = "Белыми"
                         opponent_color_text = "Черными"
@@ -924,7 +924,7 @@ async def cmd_invite(m: types.Message):
             return
     # --- (Конец) Блок очистки ---
 
-    # ✅ НОВОЕ: Показываем выбор КОНТРОЛЯ ВРЕМЕНИ для /invite
+    # ✅ ИСПРАВЛЕНИЕ: Показываем выбор КОНТРОЛЯ ВРЕМЕНИ для /invite
     kb_buttons = [
         [InlineKeyboardButton(text="🔫 Пуля (1+0)", callback_data="invite_time_bullet_1_0")],
         [InlineKeyboardButton(text="⚡️ Блиц (5+0)", callback_data="invite_time_blitz_5_0")],
@@ -1441,7 +1441,6 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
 
     conn = await db_connect()
     try:
-        # ✅ ИЗМЕНЕНО: Вставляем правильные base_sec и inc_sec
         await conn.execute(
             """
             INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token)
@@ -1511,7 +1510,7 @@ async def cmd_bot(m: types.Message):
     # Проверка на бан
     # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
     user_tg_id = normalize_tg_id(user_id_str)
-    
+
     conn = await db_connect()
     user_data = None
     try:
@@ -1750,11 +1749,11 @@ async def cmd_check_player_start(m: types.Message, state: FSMContext):
 @router.message(FSMStates.waiting_for_check_player_id)
 async def cmd_check_player_receive_id(m: types.Message, state: FSMContext):
     await state.clear()
-    
+
     # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL (сохраняем raw для отображения)
     raw_target_id = m.text.strip()
     target_tg_id = normalize_tg_id(raw_target_id, allow_bot=True)
-    
+
     conn = await db_connect()
     try:
         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
@@ -1817,7 +1816,7 @@ async def cmd_check_player_receive_id(m: types.Message, state: FSMContext):
         else:
             last_match_id = last_game_row['match_id']
             text += f"Матч: <code>{last_match_id}</code>\n"
-            
+
             # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
             moves = await conn.fetch(
                 "SELECT move_number, color, move_san, duration_ms, cpl FROM game_moves WHERE match_id = $1 AND tg_id = $2 ORDER BY move_id ASC",
@@ -1847,10 +1846,10 @@ async def cmd_ban_start(m: types.Message, state: FSMContext):
 async def cmd_ban_receive_id(m: types.Message, state: FSMContext):
     await state.clear()
     target_id = m.text.strip()
-    
+
     # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
     target_tg_id = normalize_tg_id(target_id)
-    
+
     conn = await db_connect()
     try:
         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
@@ -1878,10 +1877,10 @@ async def cmd_unban_start(m: types.Message, state: FSMContext):
 async def cmd_unban_receive_id(m: types.Message, state: FSMContext):
     await state.clear()
     target_id = m.text.strip()
-    
+
     # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
     target_tg_id = normalize_tg_id(target_id)
-    
+
     conn = await db_connect()
     try:
         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1', temp_banned_until = NULL
@@ -2032,9 +2031,11 @@ async def cmd_banned_list(m: types.Message, command: CommandObject):
             text += "• *Список пуст.*\n"
         else:
             for i, user in enumerate(banned_users):
-                text += f"{offset + i + 1}. `{user['tg_id']}`\n"
-                text += f"    • {user['name'] or 'Без имени'} ({user['rating']} ELO)\n"
-                text += f"    • CPL Score: {user['suspicion_score']}\n"
+                text += (
+                    f"{offset + i + 1}. `{user['tg_id']}`\n"
+                    f"    • {user['name'] or 'Без имени'} ({user['rating']} ELO)\n"
+                    f"    • CPL Score: {user['suspicion_score']}\n"
+                )
         text += f"\nИспользуйте <code>/banned_list {page + 1}</code> для след. страницы."
         await m.answer(text)
     except Exception as e:
@@ -2214,7 +2215,7 @@ async def cmd_tos(m: types.Message):
 async def cmd_community(m: types.Message):
     COMMUNITY_LINK = "https://t.me/MyChessNews" # <--- ВАША ССЫЛКА
     text = (
-        "👥 **Наше Сообщество**\n\n"
+        "👥 <b>Наше Сообщество</b>\n\n"
         "Присоединяйтесь к нашему главному Telegram-каналу, чтобы "
         "следить за новостями, обновлениями бота и обсуждать партии!"
     )
@@ -2510,7 +2511,8 @@ async def process_rematch_stake(user_id: int, stake_cents: int, state: FSMContex
         # Получаем имя игрока
         conn = await db_connect()
         try:
-            row = await conn.fetchrow("SELECT username FROM users WHERE tg_id=$1", user_id_str)
+            # ✅ ИСПРАВЛЕНИЕ: Запрос имени через 'name' вместо 'username'
+            row = await conn.fetchrow("SELECT name FROM users WHERE tg_id=$1", user_id_str)
             player_name = row['name'] if row and row['name'] else f"Игрок {user_id_str[:4]}"
         finally:
             await db_release(conn)
@@ -2549,7 +2551,7 @@ async def handle_rematch_change(callback: types.CallbackQuery, state: FSMContext
     offer_id = callback.data.split(":", 1)[1]
     user_id_str = str(callback.from_user.id)
 
-    from app.core.game_store import get_rematch_offer
+    from app.core.game_store import get_rematch_offer, update_rematch_offer
     offer = await get_rematch_offer(offer_id)
 
     if not offer:
@@ -2662,7 +2664,8 @@ async def process_rematch_counter(user_id: int, stake_cents: int, state: FSMCont
         # Получаем имя игрока
         conn = await db_connect()
         try:
-            row = await conn.fetchrow("SELECT username FROM users WHERE tg_id=$1", user_id_str)
+            # ✅ ИСПРАВЛЕНИЕ: Запрос имени через 'name' вместо 'username'
+            row = await conn.fetchrow("SELECT name FROM users WHERE tg_id=$1", user_id_str)
             player_name = row['name'] if row and row['name'] else f"Игрок {user_id_str[:4]}"
         finally:
             await db_release(conn)
@@ -2731,7 +2734,8 @@ async def handle_rematch_decline(callback: types.CallbackQuery):
         try:
             conn = await db_connect()
             try:
-                row = await conn.fetchrow("SELECT username FROM users WHERE tg_id=$1", user_id_str)
+                # ✅ ИСПРАВЛЕНИЕ: Запрос имени через 'name' вместо 'username'
+                row = await conn.fetchrow("SELECT name FROM users WHERE tg_id=$1", user_id_str)
                 player_name = row['name'] if row and row['name'] else f"Игрок {user_id_str[:4]}"
             finally:
                 await db_release(conn)
