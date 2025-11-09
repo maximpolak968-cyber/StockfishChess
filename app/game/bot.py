@@ -22,23 +22,18 @@ async def get_bot_move(fen: str) -> Optional[str]:
         Ход в формате UCI (например, "e2e4") или None при ошибке
     """
     process = None
-    start_time = time.time()
     
     try:
-        # ✅ УЛУЧШЕНИЕ: Жесткий таймаут на весь процесс (20 сек максимум)
-        async def _get_move_with_timeout():
-            nonlocal process
-            
-            # Запускаем Stockfish с таймаутом
-            process = await asyncio.wait_for(
-                asyncio.create_subprocess_exec(
-                    STOCKFISH_PATH,
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE
-                ),
-                timeout=3.0
-            )
+        # Запускаем Stockfish
+        process = await asyncio.wait_for(
+            asyncio.create_subprocess_exec(
+                STOCKFISH_PATH,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE
+            ),
+            timeout=3.0
+        )
 
         # Отправляем команды по очереди и читаем вывод
         commands = [
@@ -73,10 +68,6 @@ async def get_bot_move(fen: str) -> Optional[str]:
 
                 line_str = line.decode().strip()
                 
-                # Логируем важные строки для отладки
-                if line_str.startswith(("info", "bestmove")):
-                    print(f"[Bot Debug] {line_str[:100]}")
-                
                 if line_str.startswith("bestmove"):
                     parts = line_str.split()
                     if len(parts) >= 2:
@@ -107,7 +98,7 @@ async def get_bot_move(fen: str) -> Optional[str]:
             if process and process.returncode is None:
                 process.kill()
                 await process.wait()
-        except:
+        except Exception:
             pass
         return None
 

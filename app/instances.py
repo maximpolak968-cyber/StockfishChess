@@ -75,12 +75,14 @@ async def on_shutdown():
             print("[Bot] Сессия закрыта.")
     except Exception as e:
         print(f"[Bot] Ошибка при закрытии сессии: {e}")
-    # Assuming db_pool is defined elsewhere and needs closing
-    # If db_pool is not defined, this line will cause an error.
-    # For now, we'll keep it as it was in the original snippet's change.
-    if 'db_pool' in globals() and db_pool:
-        await db_pool.close()
-        print("[Database] Пул соединений PostgreSQL закрыт.")
+    
+    # Закрываем database pool
+    try:
+        from app.core.database import close_db_pool
+        await close_db_pool()
+    except Exception as e:
+        print(f"[Database] Ошибка при закрытии пула: {e}")
+    
     print("--- Все соединения закрыты ---")
 
 

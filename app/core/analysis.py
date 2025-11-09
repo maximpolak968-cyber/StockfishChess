@@ -89,7 +89,6 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
 
         avg_white_cpl = (white_cpl_total / white_moves) if white_moves > 0 else 0
         avg_black_cpl = (black_cpl_total / black_moves) if black_moves > 0 else 0
-        print(f"[Analyzer DEBUG] Итого подсчет: W_total={white_cpl_total:.0f}, W_moves={white_moves} | B_total={black_cpl_total:.0f}, B_moves={black_moves}")
         return avg_white_cpl, avg_black_cpl, move_cpl_data
     except Exception as e:
         print(f"[Analyzer] Критическая ошибка анализа: {e}")
