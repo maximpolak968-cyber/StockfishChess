@@ -40,14 +40,21 @@ async def clear_all_game_data():
 
 async def save_game_state(mid: str, match_data: Dict[str, Any]):
     """Сохраняет текущее состояние игры (FEN, PGN, время) в Redis."""
-    try:
-        key = f"{KEY_MATCH_PREFIX}{mid}"
-        # Используем pipeline для батчинга
-        pipe = redis.pipeline()
-        pipe.set(key, json.dumps(match_data), ex=3600)
-        await pipe.execute()
-    except Exception as e:
-        print(f"❗️ Ошибка сохранения в Redis (save_game_state): {e}")
+    max_retries = 3
+    for attempt in range(max_retries):
+        try:
+            key = f"{KEY_MATCH_PREFIX}{mid}"
+            # Используем pipeline для батчинга
+            pipe = redis.pipeline()
+            pipe.set(key, json.dumps(match_data), ex=3600)
+            await pipe.execute()
+            return
+        except Exception as e:
+            if attempt < max_retries - 1:
+                print(f"❗️ Redis retry {attempt + 1}/{max_retries}: {e}")
+                await asyncio.sleep(0.1 * (attempt + 1))
+            else:
+                print(f"❗️ Ошибка сохранения в Redis после {max_retries} попыток: {e}")
 
 async def load_game_state(mid: str) -> Optional[Dict[str, Any]]:
     """Загружает состояние игры из Redis."""

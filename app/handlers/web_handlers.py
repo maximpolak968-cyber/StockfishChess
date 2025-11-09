@@ -31,6 +31,23 @@ from app.game.bot import make_bot_move_for_match
 # --- Локальный кэш активных игр ---
 ACTIVE_MATCHES_IN_MEMORY: Dict[str, Match] = {}
 
+# --- Cleanup задача ---
+async def cleanup_ended_matches():
+    """Периодически очищает завершенные матчи из памяти."""
+    while True:
+        try:
+            await asyncio.sleep(300)  # Каждые 5 минут
+            ended_matches = [mid for mid, match in ACTIVE_MATCHES_IN_MEMORY.items() if match.ended]
+            for mid in ended_matches:
+                if mid in ACTIVE_MATCHES_IN_MEMORY:
+                    del ACTIVE_MATCHES_IN_MEMORY[mid]
+                    print(f"[Cleanup] Удален завершенный матч {mid} из памяти")
+            if ended_matches:
+                print(f"[Cleanup] Очищено {len(ended_matches)} завершенных матчей")
+        except Exception as e:
+            print(f"[Cleanup] Ошибка очистки: {e}")
+            await asyncio.sleep(60)
+
 
 def _fen4(s: str) -> str:
     """(Без изменений) Возвращает первые 4 поля FEN."""
@@ -251,16 +268,19 @@ async def ws_game(ws: WebSocket, mid: str,
         print(f"[WS Auth] Попытка реконнекта с uid={stored_uid}")
 
         # ✅ ЗАЩИТА: Проверяем частоту реконнектов (анти-спам)
-        reconnect_key = f"reconnect_rate:{mid}:{stored_uid}"
-        reconnect_count = await redis_client.incr(reconnect_key)
-        if reconnect_count == 1:
-            await redis_client.expire(reconnect_key, 60)  # 60 секунд окно
+        try:
+            reconnect_key = f"reconnect_rate:{mid}:{stored_uid}"
+            reconnect_count = await redis_client.incr(reconnect_key)
+            if reconnect_count == 1:
+                await redis_client.expire(reconnect_key, 60)  # 60 секунд окно
 
-        if reconnect_count > 10:  # Максимум 10 реконнектов в минуту
-            print(f"[SECURITY] Reconnect flood detected from {stored_uid} to {mid}")
-            await ws.send_text(json.dumps({"type": "error", "message": "Too many reconnection attempts"}))
-            await ws.close()
-            return
+            if reconnect_count > 10:  # Максимум 10 реконнектов в минуту
+                print(f"[SECURITY] Reconnect flood detected from {stored_uid} to {mid}")
+                await ws.send_text(json.dumps({"type": "error", "message": "Too many reconnection attempts"}))
+                await ws.close()
+                return
+        except Exception as e:
+            print(f"[SECURITY] Redis error during reconnect check: {e}")
 
         if stored_uid == match.white_tg:
             uid = match.white_tg

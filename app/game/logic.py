@@ -224,7 +224,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
     
     try:
         match.ended = True
-    match.is_running = False
+        match.is_running = False
     if match.game_loop_task:
         match.game_loop_task.cancel()
         match.game_loop_task = None

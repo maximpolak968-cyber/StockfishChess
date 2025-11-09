@@ -21,13 +21,17 @@ async def get_bot_move(fen: str) -> Optional[str]:
     Returns:
         Ход в формате UCI (например, "e2e4") или None при ошибке
     """
+    process = None
     try:
-        # Запускаем Stockfish
-        process = await asyncio.create_subprocess_exec(
-            STOCKFISH_PATH,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE
+        # Запускаем Stockfish с таймаутом
+        process = await asyncio.wait_for(
+            asyncio.create_subprocess_exec(
+                STOCKFISH_PATH,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE
+            ),
+            timeout=5.0
         )
 
         # Отправляем команды по очереди и читаем вывод

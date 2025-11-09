@@ -59,11 +59,12 @@ async def get_db_pool():
         try:
             _db_pool = await asyncpg.create_pool(
                 DATABASE_URL,
-                min_size=5,  # Минимум 5 соединений
-                max_size=20,  # Максимум 20 соединений
+                min_size=3,  # Минимум 3 соединения (оптимально для Replit)
+                max_size=15,  # Максимум 15 соединений
                 max_queries=50000,  # Макс запросов на соединение
                 max_inactive_connection_lifetime=300,  # 5 минут неактивности
-                command_timeout=60  # Таймаут команды 60 сек
+                command_timeout=30,  # Таймаут команды 30 сек (быстрее fail)
+                timeout=10  # Таймаут на получение соединения из пула
             )
             print("[Database] Пул соединений PostgreSQL успешно создан (5-20 connections).")
         except Exception as e:
@@ -159,11 +160,16 @@ async def init_db():
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_match ON game_moves(match_id, move_number)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_analysis_queue_status ON analysis_queue(status) WHERE status = 'pending'")
         
-        # ✅ НОВЫЕ КРИТИЧНЫЕ ИНДЕКСЫ
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_elo ON users(elo DESC)")  # Для рейтинг-таблицы
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_timestamp ON games(ts_start DESC)")  # Для истории игр
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_tg_id ON game_moves(tg_id, match_id)")  # Для статистики игрока
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_wallet_tx_status ON wallet_tx(status) WHERE status = 'pending'")  # Для админки
+        # ✅ КРИТИЧНЫЕ ИНДЕКСЫ для производительности
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_elo ON users(elo DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_timestamp ON games(ts_start DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_tg_id ON game_moves(tg_id, match_id)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_wallet_tx_status ON wallet_tx(status) WHERE status = 'pending'")
+        
+        # ✅ НОВЫЕ ИНДЕКСЫ для оптимизации античита
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_cpl ON game_moves(cpl) WHERE cpl IS NOT NULL")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_suspicion ON users(suspicion_score DESC) WHERE is_banned = 0")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_bot ON games(is_bot_game) WHERE is_bot_game = TRUE")
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS results (
