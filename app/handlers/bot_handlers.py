@@ -212,10 +212,11 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
             creator_name = f"@{creator_user_info.username}" if creator_user_info.username else creator_user_info.full_name
             joiner_name = f"@{user.username}" if user.username else user.full_name
 
+            # ✅ ИСПРАВЛЕНИЕ: Используем правильные токены для ссылок
             kb_joiner = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=f"♟ Играть {my_color_text}", url=game_link(mid, token=token))]])
             stake_text = f"\n💰 Ставка: ${_to_usd(stake_cents)}" if stake_cents > 0 else ""
             await m.answer(f"✅ Вы присоединились к игре против {creator_name}!{stake_text}\nВы играете **{my_color_text}**.", reply_markup=kb_joiner)
-            await bot.send_message(int(creator_id), f"✅ {joiner_name} присоединился к вашей игре (ID: `{mid}`)!\nОн играет **{my_color_text}**.{stake_text}\n\nИгра начинается!")
+            await bot.send_message(int(creator_id), f"✅ {joiner_name} присоединился к вашей игре (ID: `{mid}`)!\nОн играет **{opponent_color_text}**.{stake_text}\n\nИгра начинается!")
         except Exception as e:
             print(f"[TG Error] Не смог уведомить игроков о старте приватной игры {mid}: {e}")
 
@@ -282,14 +283,16 @@ async def cmd_invite(m: types.Message):
     await ensure_user(user_id_str, user.full_name)
 
     # Показываем выбор контроля времени
-    kb = InlineKeyboardMarkup(inline_keyboard=[
+    kb_buttons = [
         [InlineKeyboardButton(text="⚡️ Блиц (3+0)", callback_data="invite_time_blitz_3_0")],
         [InlineKeyboardButton(text="⚡️ Блиц (5+0)", callback_data="invite_time_blitz_5_0")],
         [InlineKeyboardButton(text="⏱ Рапид (10+0)", callback_data="invite_time_rapid_10_0")],
         [InlineKeyboardButton(text="⏱ Рапид (15+10)", callback_data="invite_time_rapid_15_10")],
         [InlineKeyboardButton(text="🧐 Классика (30+0)", callback_data="invite_time_classical_30_0")],
         [InlineKeyboardButton(text="❌ Отмена", callback_data="cmd_start")]
-    ])
+    ]
+
+    kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
 
     await m.answer(
         "🕒 <b>Выберите контроль времени для игры с другом</b>\n\n"
@@ -955,8 +958,9 @@ async def cb_invite_stake(c: types.CallbackQuery):
 
     # Создаём игру в БД
     match_id = uuid.uuid4().hex[:8]
-    black_token = uuid.uuid4().hex
+    # ✅ ИСПРАВЛЕНИЕ: Генерируем токены сразу
     white_token = uuid.uuid4().hex
+    black_token = uuid.uuid4().hex
 
     try:
         # Проверяем, нет ли уже активного приглашения от этого игрока
@@ -984,8 +988,8 @@ async def cb_invite_stake(c: types.CallbackQuery):
         try:
             await conn.execute(
                 """INSERT INTO games
-                   (match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, ts_start)
-                   VALUES ($1, NULL, $2, $3, $4, 'startpos', $5, $6, $7, NOW())""",
+                   (match_id, white_tg_id, black_tg_id, base_sec, inc_sec, stake_cents, white_token, black_token, ts_start)
+                   VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, NOW())""",
                 match_id, user_id, base_sec, inc_sec, stake_cents, white_token, black_token
             )
         except Exception as e:
@@ -995,30 +999,45 @@ async def cb_invite_stake(c: types.CallbackQuery):
         finally:
             await db_release(conn)
 
+        # --- Информация для Redis ---
+        # Создатель играет ЧЕРНЫМИ (будет приглашать друга на белых)
+        creator_color = 'black'
+        invite_data = {
+            "match_id": match_id,
+            "creator_id": user_id,
+            "creator_color": creator_color,
+            "time_control": time_code,
+            "stake_cents": stake_cents,
+            "base_sec": base_sec,
+            "inc_sec": inc_sec,
+            "white_token": white_token,  # ✅ Сохраняем токены в Redis
+            "black_token": black_token
+        }
+
+        # Сохраняем на 1 час
+        await redis_client.setex(f"invite:{white_token}", 3600, json.dumps(invite_data)) # Используем токен создателя для ключа
+
+        # Формируем ссылку для друга
+        bot_username = BOT_USERNAME
+        invite_link = f"https://t.me/{bot_username}?start=join_{white_token}" # Ссылка будет использовать токен создателя
+
         # --- Обновить сообщение с информацией о ставке ---
-        stake_text = f"💰 Ставка: ${stake_cents/100:.2f}" if stake_cents > 0 else "🎯 Без ставки"
+        stake_text = f"💰 Ставка: ${stake_cents/100:.2f}" if stake_cents > 0 else "🆓 Бесплатная игра"
         print(f"[Invite] Игрок {user_id} создал игру {match_id} (играет Черными, время {time_name}, ставка ${stake_cents/100:.2f})")
 
-        invite_link = f"https://t.me/{BOT_USERNAME}?start=join_{white_token}"
-        msg = (
+        await c.message.edit_text(
             f"✅ Игра создана!\n\n"
             f"🎯 Время: {time_name}\n"
             f"{stake_text}\n"
-            f"🎨 Вы играете: Чёрными\n\n"
-            f"Отправьте эту ссылку другу:\n{invite_link}\n\n"
-            f"Или используйте кнопку ниже:"
+            f"🎨 Вы играете: ЧЁРНЫМИ\n\n"
+            f"📤 Отправьте эту ссылку другу:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="📋 Скопировать ссылку", url=invite_link)],
+                [InlineKeyboardButton(text="↩️ Назад", callback_data="cmd_invite")]
+            ])
         )
-
-        kb_invite = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="⚔️ Принять вызов", url=invite_link)]
-        ])
-        await c.message.edit_text(
-            msg,
-            reply_markup=kb_invite
-        )
-
         # Отправляем кнопку для создателя игры
-        my_color_text = "Черными" # Создатель всегда играет Черными в этом сценарии
+        my_color_text = "Чёрными" # Создатель всегда играет Черными в этом сценарии
         kb_creator_play = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=f"♟ Играть {my_color_text} (когда друг примет)", url=game_link(match_id, token=white_token))]
         ])
@@ -1026,6 +1045,7 @@ async def cb_invite_stake(c: types.CallbackQuery):
     except Exception as e:
         print(f"[TG] Ошибка /invite create: {e}")
         await c.message.edit_text(f"❌ Ошибка создания игры: {e}")
+
 
 @router.message(Command("new"))
 async def cmd_new(m: types.Message, state: FSMContext):
@@ -1945,7 +1965,7 @@ async def handle_support_message(m: types.Message, state: FSMContext):
         await db_release(conn)
 
     admin_text = (
-        f"💬 **Новый запрос в поддержку!**\n\n"
+        f"💬 <b>Новый запрос в поддержку!</b>\n\n"
         f"**От:** {user_name} ({user_rating} ELO)\n"
         f"**ID:** <code>{user_id_str}</code>\n"
         f"--- (Сообщение) ---\n"
@@ -2187,9 +2207,6 @@ async def handle_rematch_accept(callback: types.CallbackQuery, state: FSMContext
     except Exception as e:
         print(f"[Rematch Accept] Ошибка: {e}")
         await callback.message.edit_text(f"❌ Ошибка при создании реванша: {e}")
-        # На всякий случай чистим предложение, если оно еще существует
-        await delete_rematch_offer(offer_id)
-
 
 
 @router.callback_query(F.data == "cancel_rematch")
