@@ -1,0 +1,50 @@
+--- Запуск Uvicorn ---
+INFO:     Will watch for changes in these directories: ['/home/runner/workspace']
+INFO:     Uvicorn running on http://0.0.0.0:5000 (Press CTRL+C to quit)
+INFO:     Started reloader process [10224] using StatReload
+INFO:     Started server process [10232]
+INFO:     Waiting for application startup.
+--- Запуск приложения ---
+[Database] Пул соединений PostgreSQL успешно создан.
+[Database] Ошибка init_db: column "match_id" referenced in foreign key constraint does not exist
+[DB Migration] Проверяю миграции...
+[DB Migration] Миграция завершена.
+[Redis] Соединение установлено успешно.
+[GameStore/Redis] Очистка старых данных из Redis...
+[GameStore/Redis] ...Очередь поиска (waiting_pool) очищена.
+[GameStore/Redis] Очистка 'match:*' и 'rating:*' пропущена (для совместимости с Upstash).
+[GameStore/Redis] Очистка завершена.
+[Bot] Webhook установлен: https://eb25accb-ceaf-49a9-b98b-151ceb243f03-00-102ts2q3kobuj.picard.replit.dev/webhook/secret123
+[Analyzer] Пул воркеров (4) запущен.
+INFO:     Application startup complete.
+INFO:     172.31.74.226:35158 - "GET / HTTP/1.1" 200 OK
+[WEBHOOK] message chat=5782120726 text='/start'
+Ошибка в ensure_user: invalid input for query argument $1: '5782120726' ('str' object cannot be interpreted as an integer)
+[TG] /start (normal) from 5782120726
+INFO:     172.31.74.226:43070 - "POST /webhook/secret123 HTTP/1.1" 200 OK
+[CALLBACK] 5782120726: cmd_new
+Ошибка в ensure_user: invalid input for query argument $1: '7979725939' ('str' object cannot be interpreted as an integer)
+[TG] Ошибка /new guard: invalid input for query argument $1: '7979725939' ('str' object cannot be interpreted as an integer)
+[TG] Ошибка /new check existing: column "match_id" does not exist
+INFO:     172.31.74.226:43070 - "POST /webhook/secret123 HTTP/1.1" 200 OK
+[CALLBACK] 5782120726: time_classical_30_0
+[WALLET] Ошибка get_balance: invalid input for query argument $1: '5782120726' ('str' object cannot be interpreted as an integer)
+INFO:     172.31.74.226:43070 - "POST /webhook/secret123 HTTP/1.1" 200 OK
+[CALLBACK] 5782120726: stake_0
+Ошибка в get_rating: invalid input for query argument $1: '5782120726' ('str' object cannot be interpreted as an integer)
+[Matchmaking] Игрок 5782120726 (рейтинг 1200, ставка $0.00, время classical_30_0) встал в очередь (пул: novice_classical_30_0_0).
+INFO:     172.31.74.226:43070 - "POST /webhook/secret123 HTTP/1.1" 200 OK
+[WEBHOOK] message chat=8463157443 text='/new'
+Ошибка в ensure_user: invalid input for query argument $1: '8463157443' ('str' object cannot be interpreted as an integer)
+[TG] Ошибка /new guard: invalid input for query argument $1: '8463157443' ('str' object cannot be interpreted as an integer)
+[TG] Ошибка /new check existing: column "match_id" does not exist
+INFO:     172.31.74.226:45908 - "POST /webhook/secret123 HTTP/1.1" 200 OK
+[CALLBACK] 8463157443: time_classical_30_0
+[WALLET] Ошибка get_balance: invalid input for query argument $1: '8463157443' ('str' object cannot be interpreted as an integer)
+INFO:     172.31.74.226:45908 - "POST /webhook/secret123 HTTP/1.1" 200 OK
+[CALLBACK] 8463157443: stake_0
+Ошибка в get_rating: invalid input for query argument $1: '8463157443' ('str' object cannot be interpreted as an integer)
+[Matchmaking] Игрок 8463157443 (рейтинг 1200, ставка $0.00) нашел соперника в пуле novice_classical_30_0_0.
+[TG] Ошибка создания игры: column "match_id" of relation "games" does not exist
+INFO:     172.31.74.226:45908 - "POST /webhook/secret123 HTTP/1.1" 200 OK
+INFO:     172.31.74.226:43972 - "GET /webhook/secret123 HTTP/1.1" 405 Method Not Allowed

@@ -265,6 +265,11 @@ async def _run_db_migration():
             print("[DB Migration] ... 👁️ Добавляю 'total_blur_sec_b' в games")
             await conn.execute("ALTER TABLE games ADD COLUMN total_blur_sec_b REAL DEFAULT 0.0")
 
+        if not await column_exists('games', 'match_id'):
+            print("[DB Migration] ... 🆔 Добавляю 'match_id' в games")
+            await conn.execute("ALTER TABLE games ADD COLUMN match_id TEXT UNIQUE")
+            await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_match_id ON games(match_id)")
+
         print("[DB Migration] Миграция завершена.")
     except Exception as e:
         print(f"[DB Migration] !!! ОШИБКА МИГРАЦИИ: {e}")
@@ -275,16 +280,17 @@ async def _run_db_migration():
 async def ensure_user(tg_id: str, name: str):
     """❗️ ИЗМЕНЕНИЕ: Асинхронно создает/обновляет пользователя (Postgres)."""
     conn = await db_connect()
-    # ❗️ SQL ИЗМЕНЕНИЕ: Исправлено 'name' -> 'username' для соответствия схеме
+    # ❗️ SQL ИЗМЕНЕНИЕ: tg_id должен быть int, так как в БД он bigint
     try:
+        tg_id_int = int(tg_id)
         await conn.execute(
             "INSERT INTO users(tg_id, username) VALUES($1, $2) ON CONFLICT (tg_id) DO NOTHING",
-            tg_id, name
+            tg_id_int, name
         )
         if name:
             await conn.execute(
                 "UPDATE users SET username=$1 WHERE tg_id=$2",
-                name, tg_id
+                name, tg_id_int
             )
     except Exception as e:
         print(f"Ошибка в ensure_user: {e}")
@@ -302,8 +308,9 @@ async def get_rating(tg_id: str) -> int:
     conn = await db_connect()
     row = None
     try:
-        # ❗️ SQL ИЗМЕНЕНИЕ: Исправлено 'rating' -> 'elo' для соответствия схеме
-        row = await conn.fetchrow("SELECT elo FROM users WHERE tg_id=$1", tg_id)
+        # ❗️ SQL ИЗМЕНЕНИЕ: tg_id должен быть int
+        tg_id_int = int(tg_id)
+        row = await conn.fetchrow("SELECT elo FROM users WHERE tg_id=$1", tg_id_int)
     except Exception as e:
         print(f"Ошибка в get_rating: {e}")
     finally:
@@ -320,17 +327,18 @@ async def set_rating(tg_id: str, rating: int):
     """❗️ ИЗМЕНЕНИЕ: Асинхронно устанавливает рейтинг и чистит кэш."""
     conn = await db_connect()
     try:
+        tg_id_int = int(tg_id)
         # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
         async with conn.transaction():
-            # ❗️ SQL ИЗМЕНЕНИЕ: Исправлено 'name' -> 'username', 'rating' -> 'elo'
+            # ❗️ SQL ИЗМЕНЕНИЕ: Исправлено 'name' -> 'username', 'rating' -> 'elo', tg_id -> int
             await conn.execute(
                 "INSERT INTO users(tg_id, username) VALUES($1, $2) ON CONFLICT (tg_id) DO NOTHING",
-                tg_id, f"User {tg_id}"
+                tg_id_int, f"User {tg_id}"
             )
             # ❗️ SQL ИЗМЕНЕНИЕ: Исправлено 'rating' -> 'elo'
             await conn.execute(
                 "UPDATE users SET elo=$1 WHERE tg_id=$2",
-                rating, tg_id
+                rating, tg_id_int
             )
     except Exception as e:
         print(f"Ошибка в set_rating: {e}")
