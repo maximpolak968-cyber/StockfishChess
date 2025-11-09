@@ -79,15 +79,15 @@ function checkLibrariesLoaded() {
 
   const checkInterval = setInterval(() => {
     attempts++;
-    
+
     const chessLoaded = typeof Chess !== 'undefined';
     const chessboardLoaded = typeof Chessboard !== 'undefined';
     const jqueryLoaded = typeof $ !== 'undefined';
-    
+
     if (chessLoaded && chessboardLoaded && jqueryLoaded) {
       clearInterval(checkInterval);
       console.log('✅ All libraries loaded successfully');
-      
+
       // Дополнительная проверка что DOM готов
       if (document.readyState === 'loading') {
         console.log('⏳ Waiting for DOM...');
@@ -107,25 +107,25 @@ function checkLibrariesLoaded() {
           jQuery: jqueryLoaded
         });
       }
-      
+
       if (attempts >= maxAttempts) {
         clearInterval(checkInterval);
         console.error('❌ Failed to load libraries after 15 seconds');
-        
+
         // Детальная диагностика
         const missing = [];
         if (!chessLoaded) missing.push('Chess.js');
         if (!chessboardLoaded) missing.push('Chessboard.js');
         if (!jqueryLoaded) missing.push('jQuery');
-        
+
         const errorMsg = `Не удалось загрузить: ${missing.join(', ')}\n\n` +
           `Проверьте:\n` +
           `1. Интернет-соединение\n` +
           `2. Доступность CDN (unpkg.com, cdnjs.com)\n` +
           `3. Попробуйте обновить страницу (Ctrl+F5)`;
-        
+
         alert(errorMsg);
-        
+
         // Показываем ошибку на странице
         const statusEl = document.getElementById('status');
         if (statusEl) {
@@ -300,48 +300,36 @@ function handleSnapshot(data) {
     return;
   }
 
-  // Проверяем что элемент доски существует
-  const boardElement = document.getElementById('board');
-  if (!boardElement) {
-    console.error('❌ Board element #board not found in DOM!');
-    alert('Ошибка: элемент доски не найден.');
+  // Проверяем элемент доски до создания
+  const boardEl = document.getElementById('board');
+  if (!boardEl) {
+    console.error('❌ Board element #board not found!');
+    updateStatus('❌ Ошибка: элемент доски не найден');
     return;
   }
 
-  // Уничтожаем старую доску если она существует
-  if (board && typeof board.destroy === 'function') {
-    console.log('🔄 Destroying old board instance...');
-    board.destroy();
-    board = null;
-  }
+  console.log('✅ Board element found:', {
+    width: boardEl.offsetWidth,
+    height: boardEl.offsetHeight,
+    display: window.getComputedStyle(boardEl).display
+  });
 
   try {
     console.log('🎯 Creating board with config:', {
       draggable: config.draggable,
       orientation: config.orientation,
-      position: typeof config.position === 'string' ? config.position.substring(0, 30) : config.position
+      posType: typeof config.position
     });
-    
-    // Проверяем что элемент доски доступен и видим
-    const boardEl = document.getElementById('board');
-    console.log('Board element check:', {
-      exists: !!boardEl,
-      visible: boardEl ? window.getComputedStyle(boardEl).display !== 'none' : false,
-      dimensions: boardEl ? `${boardEl.offsetWidth}x${boardEl.offsetHeight}` : 'N/A'
-    });
-    
-    if (!boardEl) {
-      throw new Error('Board element #board not found');
-    }
-    
-    if (boardEl.offsetWidth === 0 || boardEl.offsetHeight === 0) {
-      console.warn('⚠️ Board element has zero dimensions, waiting...');
-      await new Promise(resolve => setTimeout(resolve, 200));
-    }
-    
+
     board = Chessboard('board', config);
-    console.log('✅ Board created:', typeof board, board);
-    
+
+    // Проверка что доска создалась
+    if (!board || typeof board.position !== 'function') {
+      throw new Error('Invalid board object');
+    }
+
+    console.log('✅ Board created successfully');
+
     // Автоматическая адаптация размера доски при изменении окна
     window.addEventListener('resize', () => {
       if (board && typeof board.resize === 'function') {
@@ -349,45 +337,14 @@ function handleSnapshot(data) {
         console.log('♻️ Board resized to fit window');
       }
     });
-    
-    // Проверяем что доска реально создалась и имеет методы
-    if (!board || typeof board.position !== 'function') {
-      throw new Error('Board object invalid after creation');
-    }
-    
-    // Тестовый вызов метода
-    try {
-      const pos = board.position();
-      console.log('✅ Board position() works:', typeof pos);
-    } catch (e) {
-      throw new Error('Board methods not working: ' + e.message);
-    }
-    
+
   } catch (e) {
-    console.error('❌ Error creating chessboard:', e);
-    console.error('Stack trace:', e.stack);
-    console.error('Config used:', config);
-    
-    const errorMsg = `Ошибка создания доски: ${e.message}\n\n` +
-      `Попробуйте:\n` +
-      `1. Обновить страницу (Ctrl+F5)\n` +
-      `2. Очистить кэш браузера\n` +
-      `3. Использовать другой браузер`;
-    
-    alert(errorMsg);
-    
-    // Показываем ошибку на странице
-    const statusEl = document.getElementById('status');
-    if (statusEl) {
-      statusEl.textContent = `Ошибка: ${e.message}`;
-      statusEl.style.color = 'red';
-    }
-    
-    // Закрываем WebSocket чтобы не спамить сервер
+    console.error('❌ Chessboard creation failed:', e);
+    updateStatus('❌ Ошибка создания доски');
+    alert('Ошибка создания доски. Обновите страницу (Ctrl+F5)');
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.close(1000, 'Board creation failed');
     }
-    
     return;
   }
 

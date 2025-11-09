@@ -35,14 +35,14 @@ class LRUMatchCache:
     def __init__(self, max_size=100):
         self.cache = OrderedDict()
         self.max_size = max_size
-    
+
     def get(self, key):
         if key in self.cache:
             # Move to end (most recently used)
             self.cache.move_to_end(key)
             return self.cache[key]
         return None
-    
+
     def set(self, key, value):
         if key in self.cache:
             self.cache.move_to_end(key)
@@ -52,23 +52,23 @@ class LRUMatchCache:
             oldest = next(iter(self.cache))
             del self.cache[oldest]
             print(f"[LRU] Evicted match {oldest} from cache")
-    
+
     def delete(self, key):
         if key in self.cache:
             del self.cache[key]
-    
+
     def __contains__(self, key):
         return key in self.cache
-    
+
     def __getitem__(self, key):
         return self.get(key)
-    
+
     def __setitem__(self, key, value):
         self.set(key, value)
-    
+
     def __delitem__(self, key):
         self.delete(key)
-    
+
     def items(self):
         return self.cache.items()
 
@@ -162,6 +162,7 @@ async def ws_game(ws: WebSocket, mid: str,
         game_row = await load_match_from_db(mid) # ❗️ 'await' (используем импорт из logic.py)
 
         if not game_row:
+            print(f"[WS ERROR] Матч {mid} не найден в БД")
             await ws.send_text(json.dumps({"type": "error", "message": "match_not_found_in_db"}))
             await ws.close()
             return
@@ -176,6 +177,17 @@ async def ws_game(ws: WebSocket, mid: str,
         if game_row['result']: # Проверяем 'result' из game_row
             match.ended = True # Помечаем как завершенную
             print(f"[WS] {mid} - это завершенная игра.")
+            # Отправляем финальный snapshot перед закрытием
+            try:
+                await ws.send_json({
+                    "type": "ended",
+                    "result": game_row['result'],
+                    "reason": "Game already ended"
+                })
+            except:
+                pass
+            await ws.close(code=1000, reason="Game already ended")
+            return
         else:
             # 5. Добавляем в "горячий" кэш
             ACTIVE_MATCHES_IN_MEMORY[mid] = match
@@ -188,11 +200,11 @@ async def ws_game(ws: WebSocket, mid: str,
     # ✅ КАПЧА: Проверяем что капча пройдена (для новых игроков)
     # ⚠️ ИСКЛЮЧЕНИЕ: Пропускаем капчу для BOT игр И для Replit dev-доменов (временно)
     is_replit_dev = "replit.dev" in (ws.url.hostname if hasattr(ws, 'url') else "")
-    
+
     if token and not stored_uid and not match.is_bot_game and not is_replit_dev:  # Первый вход требует капчу
         captcha_key = f"captcha_passed:{mid}:{token}"
         captcha_passed = await redis_client.get(captcha_key)
-        
+
         # Redis может вернуть bytes или str
         if isinstance(captcha_passed, bytes):
             captcha_passed = captcha_passed.decode()
@@ -205,11 +217,11 @@ async def ws_game(ws: WebSocket, mid: str,
 
         # Удаляем одноразовую метку капчи
         await redis_client.delete(captcha_key)
-    
+
     # ✅ Логирование пропуска капчи
     if is_replit_dev:
         print(f"[SECURITY] Captcha skipped for Replit dev domain")
-    
+
     # ✅ BOT GAMES: Логирование пропуска капчи
     if match.is_bot_game and token and not stored_uid:
         print(f"[SECURITY] Captcha skipped for bot game {mid}")
@@ -356,7 +368,7 @@ async def ws_game(ws: WebSocket, mid: str,
         """Асинхронная функция для получения имен и рейтингов."""
         white_name, white_rating = "Ожидание...", 1200
         black_name, black_rating = "Ожидание...", 1200
-        
+
         try:
             if match_obj.white_tg:
                 conn_w = await db_connect()
@@ -485,14 +497,14 @@ async def ws_game(ws: WebSocket, mid: str,
             if ws.client_state.name != 'CONNECTED':
                 print(f"[WS] Connection closed for {uid}, breaking loop")
                 break
-                
+
             try:
                 raw = await ws.receive_text()
             except Exception as e:
                 # WebSocket закрыт или ошибка получения данных
                 print(f"[WS] Receive error for {uid}: {e}")
                 break
-                
+
             try:
                 data = json.loads(raw)
             except Exception as e:
@@ -505,7 +517,7 @@ async def ws_game(ws: WebSocket, mid: str,
             # ❗️ ИЗМЕНЕНИЕ: Добавлен расчет времени на сервере
             if mtype == "move":
                 if not is_player: continue 
-                
+
                 # ✅ ЗАЩИТА: Rate limiting на ходы (макс 10 ходов за 5 секунд)
                 move_rate_key = f"move_rate:{uid}:{match.id}"
                 move_count = await redis_client.incr(move_rate_key)
@@ -520,7 +532,7 @@ async def ws_game(ws: WebSocket, mid: str,
                 move_to = data.get("to")
                 client_fen = data.get("fen")
                 client_proof = data.get("proof")
-                
+
                 # ✅ НОВОЕ: Валидация формата ходов (защита от инъекций)
                 import re
                 if not move_from or not move_to:
@@ -590,16 +602,16 @@ async def ws_game(ws: WebSocket, mid: str,
                         print(f"[SECURITY] Illegal move attempt from {uid}: {move_uci} in position {match.fen}")
                         await ws.close(code=1008, reason="Illegal move")
                         break
-                    
+
                     # ✅ ДОПОЛНИТЕЛЬНАЯ ПРОВЕРКА: Сравниваем FEN результата с клиентом
                     board_copy = board.copy()
                     board_copy.push(move)
                     expected_fen = board_copy.fen()
-                    
+
                     # Сравниваем только первые 4 поля FEN (позиция, очередь, рокировка, взятие на проходе)
                     expected_fen_short = ' '.join(expected_fen.split()[:4])
                     client_fen_short = ' '.join(client_fen.split()[:4]) if client_fen else ''
-                    
+
                     if client_fen_short and expected_fen_short != client_fen_short:
                         print(f"[SECURITY] FEN mismatch! Expected: {expected_fen_short}, got: {client_fen_short}")
                         await ws.close(code=1008, reason="FEN validation failed")
@@ -740,7 +752,7 @@ async def ws_game(ws: WebSocket, mid: str,
                             move_from = bot_move_uci[:2]
                             move_to = bot_move_uci[2:4]
                             promotion = bot_move_uci[4:] if len(bot_move_uci) > 4 else ""
-                            
+
                             # ✅ Формируем историю ходов из Chess.js движка
                             # PGN содержит ходы в формате "1. e4 e5 2. Nf3 Nc6"
                             # Нужно преобразовать в массив ["e4", "e5", "Nf3", "Nc6", ...]
@@ -750,7 +762,7 @@ async def ws_game(ws: WebSocket, mid: str,
                                 import re
                                 moves_only = re.sub(r'\d+\.', '', match.pgn).strip()
                                 history = [m for m in moves_only.split() if m]
-                            
+
                             payload_move = json.dumps({
                                 "type": "move", 
                                 "from": move_from,
@@ -832,7 +844,7 @@ async def ws_game(ws: WebSocket, mid: str,
                 if not is_player: continue
                 if match.ended: continue
 
-                # Отправляем сопернику, что предложение ничьей отклонено
+                # Отправляем сопернику, что предложение ничьи отклонено
                 payload = json.dumps({"type": "draw_declined"})
                 await broadcast(match, payload, exclude=ws)
 
@@ -1082,12 +1094,12 @@ async def cleanup_ended_matches():
         await asyncio.sleep(300)  # 5 минут (было 30)
         try:
             to_remove = []
-            
+
             # 1. Удаляем завершенные игры без подключений
             for mid, match in ACTIVE_MATCHES_IN_MEMORY.items():
                 if match.ended and not match.sockets:
                     to_remove.append(mid)
-            
+
             # 2. Если кэш слишком большой, удаляем старые игры
             if len(ACTIVE_MATCHES_IN_MEMORY) > MAX_CACHE_SIZE:
                 sorted_matches = sorted(
@@ -1096,12 +1108,12 @@ async def cleanup_ended_matches():
                 )
                 # Удаляем 20% самых старых
                 to_remove.extend([mid for mid, _ in sorted_matches[:MAX_CACHE_SIZE // 5]])
-            
+
             for mid in to_remove:
                 if mid in ACTIVE_MATCHES_IN_MEMORY:
                     await save_game_state(mid, ACTIVE_MATCHES_IN_MEMORY[mid].to_dict())
                     del ACTIVE_MATCHES_IN_MEMORY[mid]
-            
+
             if to_remove:
                 print(f"[Cleanup] Удалено {len(to_remove)} игр из памяти (всего: {len(ACTIVE_MATCHES_IN_MEMORY)})")
         except Exception as e:
