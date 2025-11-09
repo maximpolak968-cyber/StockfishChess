@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from aiogram.types import Update, InlineKeyboardMarkup, InlineKeyboardButton
 
 # Импорт из app.instances
-from app.instances import app, bot, dp, redis as redis_client 
+from app.instances import app, bot, dp, redis as redis_client
 
 # Импорты из других частей приложения
 from app.core.config import WEBHOOK_SECRET, ADMIN_API_TOKEN, RECONNECT_GRACE_PERIOD_SEC, PUBLIC_BASE
@@ -20,10 +20,10 @@ from app.core.database import db_connect, db_release, get_rating
 from app.core.wallet import wallet_lock
 # ❗️ ИЗМЕНЕНИЕ: Функции Redis теперь async
 from app.core.game_store import load_game_state, save_game_state, delete_game_state
-from app.game.state import Match 
+from app.game.state import Match
 from app.game.logic import (
 # ❗️ ИЗМЕНЕНИЕ: Импортируем 'load_match_from_db' отсюда
-load_match_from_db, game_loop, _disconnect_countdown, 
+load_match_from_db, game_loop, _disconnect_countdown,
 _finalize_game, _check_for_stalling, _apply_stalling_penalty, broadcast
 )
 from app.game.bot import make_bot_move_for_match
@@ -109,7 +109,7 @@ def _fen4(s: str) -> str:
 # --- Статические и Health-Check роуты ---
 
 @app.get("/")
-async def root(): 
+async def root():
     return {"ok": True, "msg": "Chess bot is up"}
 
 @app.get("/health")
@@ -148,7 +148,7 @@ async def get_match_info(match_id: str):
         return {"success": False, "error": str(e)}
 
 @app.get("/static/ping")
-async def static_ping(): 
+async def static_ping():
     return PlainTextResponse("static ok")
 
 @app.get("/favicon.ico")
@@ -170,7 +170,7 @@ async def web_app_js():
 # --- Главный WebSocket-хэндлер Игры ---
 
 @app.websocket("/ws/{mid}")
-async def ws_game(ws: WebSocket, mid: str, 
+async def ws_game(ws: WebSocket, mid: str,
                 token: Optional[str] = Query(None),
                 stored_uid: Optional[str] = Query(None)
                 ):
@@ -199,7 +199,7 @@ async def ws_game(ws: WebSocket, mid: str,
 
         # 3. Загружаем "динамические" данные из Redis (FEN, PGN, время)
         # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await' (для Redis)
-        store_data = await load_game_state(mid) 
+        store_data = await load_game_state(mid)
 
         # 4. Собираем объект Match
         match = Match.from_db_data(mid, game_row, store_data)
@@ -314,7 +314,7 @@ async def ws_game(ws: WebSocket, mid: str,
         except Exception as e:
             print(f"[WS Auth] Ошибка БД при проверке токена: {e}")
         finally:
-            await db_release(conn)
+            await db_release(conn) # ❗️ ИСПРАВЛЕНО: Использован правильный метод освобождения соединения
 
     else:
         print(f"[WS Auth] Подключение без токена к {mid} (наблюдатель).")
@@ -331,7 +331,7 @@ async def ws_game(ws: WebSocket, mid: str,
 
     opponent_color = None
 
-    if my_color == "w": 
+    if my_color == "w":
         opponent_color = "b"
         match.white_connected = True
         if match.white_disconnect_task:
@@ -339,7 +339,7 @@ async def ws_game(ws: WebSocket, mid: str,
             match.white_disconnect_task = None
         print(f"[WS Connect] {match.id}: Игрок (white) вернулся.")
 
-    elif my_color == "b": 
+    elif my_color == "b":
         opponent_color = "w"
         match.black_connected = True
         if match.black_disconnect_task:
@@ -365,7 +365,7 @@ async def ws_game(ws: WebSocket, mid: str,
                 conn_w = await db_connect()
                 try:
                     row_w = await conn_w.fetchrow("SELECT username, elo FROM users WHERE tg_id=$1", match_obj.white_tg)
-                    if row_w: 
+                    if row_w:
                         white_name = row_w['username'] or f"Игрок {match_obj.white_tg[:4]}"
                         white_rating = row_w['elo']
                 finally:
@@ -379,7 +379,7 @@ async def ws_game(ws: WebSocket, mid: str,
                     conn_b = await db_connect()
                     try:
                         row_b = await conn_b.fetchrow("SELECT username, elo FROM users WHERE tg_id=$1", match_obj.black_tg)
-                        if row_b: 
+                        if row_b:
                             black_name = row_b['username'] or f"Игрок {match_obj.black_tg[:4]}"
                             black_rating = row_b['elo']
                     finally:
@@ -393,16 +393,16 @@ async def ws_game(ws: WebSocket, mid: str,
     await ws.send_text(json.dumps({
     "type": "snapshot",
     "match": {
-        "id": match.id, 
-        "fen": match.fen, 
-        "turn": match.turn, 
-        "ended": match.ended, 
-        "white_time": match.white_time_left_ms, 
-        "black_time": match.black_time_left_ms, 
+        "id": match.id,
+        "fen": match.fen,
+        "turn": match.turn,
+        "ended": match.ended,
+        "white_time": match.white_time_left_ms,
+        "black_time": match.black_time_left_ms,
         "base_sec": match.base_sec,
         "is_bot_game": getattr(match, 'is_bot_game', False) # Передаем флаг bot игры
     },
-    "my_color": my_color, 
+    "my_color": my_color,
     "token": socket_secret_token,
     "uid_for_storage": uid, # ❗️❗️❗️ ИСПРАВЛЕНИЕ: Отправляем UID для реконнекта
     "white_player": white_player_snap,
@@ -455,13 +455,13 @@ async def ws_game(ws: WebSocket, mid: str,
         if not match.is_running and not match.ended:
             if not match.game_loop_task or match.game_loop_task.done():
                 should_start_game = True
-        
+
         if should_start_game:
             match.is_running = True
             match.last_move_timestamp = time.time()
             match.game_loop_task = asyncio.create_task(game_loop(match, bot_instance=bot, matches_dict=ACTIVE_MATCHES_IN_MEMORY))
             print(f"[WS Start] ✅ game_loop запущен для {match.id}")
-            
+
             # ✅ ОТПРАВЛЯЕМ game_start ВСЕМ
             white_player, black_player = await get_player_details(match)
             payload_start = json.dumps({
@@ -515,7 +515,7 @@ async def ws_game(ws: WebSocket, mid: str,
 
             # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await' (для Redis)
             if mtype == "move":
-                if not is_player: continue 
+                if not is_player: continue
 
                 # ✅ ЗАЩИТА: Rate limiting на ходы (макс 10 ходов за 5 секунд)
                 move_rate_key = f"move_rate:{uid}:{match.id}"
@@ -570,9 +570,9 @@ async def ws_game(ws: WebSocket, mid: str,
                 if match.ended:
                     await ws.send_text(json.dumps({"type": "ended", "reason": "already"}))
                     continue
-                if not match.is_running: 
+                if not match.is_running:
                     print(f"[Move] {match.id}: Ход получен, но игра не запущена.")
-                    continue 
+                    continue
 
                 # ✅ ЗАЩИТА: Используем ТОЛЬКО серверное время
                 if match.turn == 'w':
@@ -623,18 +623,18 @@ async def ws_game(ws: WebSocket, mid: str,
                     board.push(move)
                     new_server_fen = board.fen()
                     new_server_turn = 'w' if board.turn == chess.WHITE else 'b'
-                    board_for_game_over_check = board 
+                    board_for_game_over_check = board
                     if is_white_move: match.pgn += f"{move_number}. {san_move} "
                     else: match.pgn += f"{san_move} "
                     try:
-                        # ✅ ИСПОЛЬЗУЕМ ТОЛЬКО СЕРВЕРНОЕ ВРЕМЯ (игнорируем клиент)
+                        # ✅ ИСПОЛЬЗУЕМ ТОЛЬКО СЕРВЕРНОЕ ВРЕМЯ (игноруем клиент)
                         match.move_times.append({
                         "match_id": match.id, "tg_id": match.sockets.get(ws),
                         "color": 'w' if is_white_move else 'b',
                         "move_number": move_number, "move_san": san_move,
                         "duration_ms": int(server_elapsed_since_last_move)
                         })
-                    except Exception as e: 
+                    except Exception as e:
                         print(f"[MoveTime] Ошибка: {e}")
                 except Exception as e:
                     print(f"[Move PGN Build Error / Illegal?] {e}.")
@@ -664,21 +664,21 @@ async def ws_game(ws: WebSocket, mid: str,
                     history = [m for m in moves_only.split() if m]
 
                 payload_move = json.dumps({
-                    "type": "move", 
+                    "type": "move",
                     "from": move_from,
                     "to": move_to,
                     "promotion": data.get('promotion', 'q'),
-                    "fen": match.fen, 
+                    "fen": match.fen,
                     "turn": match.turn,
                     "history": history
                 })
                 await broadcast(match, payload_move, exclude=ws)
                 payload_time = json.dumps({"type": "time_update", "turn": match.turn, "white_time": match.white_time_left_ms, "black_time": match.black_time_left_ms})
-                await broadcast(match, payload_time) 
+                await broadcast(match, payload_time)
 
                 try:
-                    if board_for_game_over_check and board_for_game_over_check.is_game_over(claim_draw=True) and not match.ended: 
-                        board = board_for_game_over_check 
+                    if board_for_game_over_check and board_for_game_over_check.is_game_over(claim_draw=True) and not match.ended:
+                        board = board_for_game_over_check
                         result = ""; reason_suffix = ""
                         if board.is_checkmate():
                             result = "white" if board.turn == chess.BLACK else "black"
@@ -764,11 +764,11 @@ async def ws_game(ws: WebSocket, mid: str,
                                 history = [m for m in moves_only.split() if m]
 
                             payload_move = json.dumps({
-                                "type": "move", 
+                                "type": "move",
                                 "from": move_from,
                                 "to": move_to,
                                 "promotion": promotion or "q",
-                                "fen": match.fen, 
+                                "fen": match.fen,
                                 "turn": match.turn,
                                 "history": history
                             })
@@ -807,7 +807,7 @@ async def ws_game(ws: WebSocket, mid: str,
                 if match.ended:
                     await ws.send_text(json.dumps({"type": "ended", "reason": "already"}))
                     continue
-                resigner_uid = uid 
+                resigner_uid = uid
                 try:
                     if not resigner_uid or not (match.white_tg and match.black_tg):
                         pass
@@ -849,10 +849,10 @@ async def ws_game(ws: WebSocket, mid: str,
                 await broadcast(match, payload, exclude=ws)
 
             elif mtype == "rematch_start_fsm":
-                if not is_player: 
+                if not is_player:
                     await ws.send_text(json.dumps({"type": "error", "message": "Only players can request rematch"}))
                     continue
-                    
+
                 if not match.ended:
                     await ws.send_text(json.dumps({"type": "error", "message": "Game not ended yet"}))
                     continue
@@ -875,16 +875,16 @@ async def ws_game(ws: WebSocket, mid: str,
                 # Отправляем игроку сообщение в Telegram с кнопкой FSM
                 try:
                     from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-                    
+
                     kb = InlineKeyboardMarkup(inline_keyboard=[[
                         InlineKeyboardButton(
-                            text="♟️ Настроить реванш", 
+                            text="♟️ Настроить реванш",
                             callback_data=f"rematch_from_bot:{match.id}:{opponent_id}"
                         )
                     ]])
-                    
+
                     await bot.send_message(
-                        int(uid), 
+                        int(uid),
                         "🔄 Вы запросили реванш!\n\nПожалуйста, настройте ставку в Telegram:",
                         reply_markup=kb
                     )
@@ -894,7 +894,7 @@ async def ws_game(ws: WebSocket, mid: str,
                         "type": "rematch_fsm_started",
                         "message": "Check Telegram to configure rematch"
                     }))
-                    
+
                     print(f"[Rematch] FSM-диалог отправлен пользователю {uid} для реванша против {opponent_id}")
 
                 except Exception as e:
@@ -902,7 +902,7 @@ async def ws_game(ws: WebSocket, mid: str,
                     import traceback
                     traceback.print_exc()
                     await ws.send_text(json.dumps({
-                        "type": "error", 
+                        "type": "error",
                         "message": "Failed to start rematch flow. Please try from Telegram bot."
                     }))
 
@@ -927,10 +927,10 @@ async def ws_game(ws: WebSocket, mid: str,
                             conn_mouse = await db_connect()
                             await conn_mouse.execute("""
                                 INSERT INTO mouse_stats (
-                                    match_id, tg_id, total_movements, avg_speed, 
+                                    match_id, tg_id, total_movements, avg_speed,
                                     linearity_score, teleport_count, micro_jitter_score, avg_pause_duration
                                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-                            """, 
+                            """,
                                 match.id, uid,
                                 mouse_data.get('total_movements', 0),
                                 mouse_data.get('avg_speed', 0.0),
@@ -985,7 +985,7 @@ async def ws_game(ws: WebSocket, mid: str,
             else:
                 print("[WS] unknown type:", mtype)
 
-    except WebSocketDisconnect: 
+    except WebSocketDisconnect:
         print(f"connection closed for {uid}")
     finally:
         if ws in match.sockets: del match.sockets[ws]
@@ -1033,8 +1033,8 @@ async def ws_game(ws: WebSocket, mid: str,
 
         if match.is_running and not match.ended:
             print(f"[WS] A player disconnected from {match.id}. Pausing main game timer.")
-            match.is_running = False 
-            if match.game_loop_task: 
+            match.is_running = False
+            if match.game_loop_task:
                 match.game_loop_task.cancel()
                 match.game_loop_task = None
 

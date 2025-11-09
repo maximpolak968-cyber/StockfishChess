@@ -375,15 +375,26 @@ function connect() {
   let wsUrl = `${proto}//${location.host}/ws/${matchId}`;
 
   const queryParams = [];
+  
+  // Проверяем, есть ли сохраненный UID (приоритет для реконнекта)
+  const savedUid = localStorage.getItem('chess_uid');
 
-  // 1. Отправляем одноразовый токен (только если есть)
-  if (authToken) {
-      queryParams.push(`token=${authToken}`);
-      // ⚠️ ВАЖНО: Если есть новый токен, очищаем старый stored_uid
-      // чтобы не было конфликта между новой игрой и старым переподключением
-      localStorage.removeItem('chess_uid');
+  // 1. Если есть сохраненный UID - используем его (реконнект)
+  if (savedUid && !authToken) {
+      queryParams.push(`stored_uid=${savedUid}`);
+      console.log('[Connect] Reconnecting with saved UID:', savedUid);
   }
-  // 2. Отправляем сохраненный UID только для переподключения (если НЕТ токена)
+  // 2. Если есть новый токен - используем токен (первый вход)
+  else if (authToken) {
+      queryParams.push(`token=${authToken}`);
+      console.log('[Connect] First connection with token');
+      
+      // ✅ Очищаем токен из URL после первого использования
+      const url = new URL(window.location);
+      url.searchParams.delete('token');
+      window.history.replaceState({}, '', url);
+  }
+  // 3. Иначе пробуем stored_uid из URL (совместимость)
   else if (storedUserId) {
       queryParams.push(`stored_uid=${storedUserId}`);
   }
@@ -454,10 +465,12 @@ function connect() {
       document.getElementById('drawBtn').disabled = !amPlayer || isEnded;
 
       // ❗️ ИСПРАВЛЕНИЕ: Сохранение UID для переподключения
-      if (amPlayer && msg.uid_for_storage && storedUserId !== msg.uid_for_storage) {
+      if (amPlayer && msg.uid_for_storage) {
           localStorage.setItem('chess_uid', msg.uid_for_storage);
+          console.log('[Auth] Saved UID for reconnection:', msg.uid_for_storage);
       } else if (isEnded) {
           localStorage.removeItem('chess_uid'); 
+          console.log('[Auth] Cleared UID (game ended)');
       }
 
       if (myColor === 'b') { board.orientation('black'); }
