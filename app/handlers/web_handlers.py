@@ -172,6 +172,10 @@ async def ws_game(ws: WebSocket, mid: str,
     if token and not stored_uid and not match.is_bot_game:  # Первый вход требует капчу (кроме bot games)
         captcha_key = f"captcha_passed:{mid}:{token}"
         captcha_passed = await redis_client.get(captcha_key)
+        
+        # Redis может вернуть bytes или str
+        if isinstance(captcha_passed, bytes):
+            captcha_passed = captcha_passed.decode()
 
         if not captcha_passed:
             print(f"[SECURITY] Captcha not passed for token {token[:8]}...")
@@ -186,8 +190,8 @@ async def ws_game(ws: WebSocket, mid: str,
     if match.is_bot_game and token and not stored_uid:
         print(f"[SECURITY] Captcha skipped for bot game {mid}")
 
-    # ✅ Проверяем лимит попыток подключения
-    if token or stored_uid:
+    # ✅ Проверяем лимит попыток подключения (пропускаем для bot игр)
+    if (token or stored_uid) and not match.is_bot_game:
         connect_key = f"captcha_attempts:{mid}:{stored_uid or token}"
         attempts = await redis_client.incr(connect_key)
         if attempts == 1:
@@ -243,8 +247,10 @@ async def ws_game(ws: WebSocket, mid: str,
         stored_ip = await redis_client.get(token_ip_key)
 
         if stored_ip:
-            if stored_ip.decode() != client_ip:
-                print(f"[SECURITY] Token IP mismatch! Token was issued to {stored_ip.decode()}, but used from {client_ip}")
+            # Redis может вернуть bytes или str в зависимости от конфигурации
+            stored_ip_str = stored_ip.decode() if isinstance(stored_ip, bytes) else stored_ip
+            if stored_ip_str != client_ip:
+                print(f"[SECURITY] Token IP mismatch! Token was issued to {stored_ip_str}, but used from {client_ip}")
                 await ws.send_text(json.dumps({"type": "error", "message": "Token security violation"}))
                 await ws.close()
                 return
