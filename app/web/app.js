@@ -55,8 +55,32 @@ async function initApp() {
   }
 }
 
-// Запускаем инициализацию
-initApp();
+// Проверяем загрузку библиотек перед инициализацией
+function checkLibrariesLoaded() {
+  const maxAttempts = 50; // 5 секунд (50 * 100мс)
+  let attempts = 0;
+
+  const checkInterval = setInterval(() => {
+    attempts++;
+    
+    if (typeof Chess !== 'undefined' && typeof Chessboard !== 'undefined' && typeof $ !== 'undefined') {
+      clearInterval(checkInterval);
+      console.log('✅ All libraries loaded successfully');
+      initApp();
+    } else if (attempts >= maxAttempts) {
+      clearInterval(checkInterval);
+      console.error('❌ Failed to load chess libraries');
+      alert('Ошибка загрузки библиотек. Пожалуйста, обновите страницу.');
+    }
+  }, 100);
+}
+
+// Запускаем проверку и инициализацию
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', checkLibrariesLoaded);
+} else {
+  checkLibrariesLoaded();
+}
 
 // ===========================
 // WEBSOCKET
@@ -190,7 +214,12 @@ function handleSnapshot(data) {
     return;
   }
 
-  game = new Chess(fen === 'startpos' ? undefined : fen);
+  try {
+    game = new Chess(fen === 'startpos' ? undefined : fen);
+  } catch (e) {
+    console.error('Error initializing Chess game:', e);
+    game = new Chess(); // Fallback to default position
+  }
 
   const config = {
     draggable: amPlayer,
@@ -199,7 +228,10 @@ function handleSnapshot(data) {
     pieceTheme: '/web/static/img/{piece}.png',
     onDragStart: onDragStart,
     onDrop: onDrop,
-    onSnapEnd: onSnapEnd
+    onSnapEnd: onSnapEnd,
+    moveSpeed: 'fast',
+    snapbackSpeed: 500,
+    snapSpeed: 100
   };
 
   // ✅ ИСПРАВЛЕНИЕ: Проверяем что Chessboard.js загружен
@@ -209,7 +241,22 @@ function handleSnapshot(data) {
     return;
   }
 
-  board = Chessboard('board', config);
+  // Проверяем что элемент доски существует
+  const boardElement = document.getElementById('board');
+  if (!boardElement) {
+    console.error('Board element not found!');
+    alert('Ошибка: элемент доски не найден.');
+    return;
+  }
+
+  try {
+    board = Chessboard('board', config);
+    console.log('✅ Board initialized successfully');
+  } catch (e) {
+    console.error('Error creating chessboard:', e);
+    alert('Ошибка создания доски. Обновите страницу.');
+    return;
+  }
 
   // Установка имён игроков
   if (data.white_player) {

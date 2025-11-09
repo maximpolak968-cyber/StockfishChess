@@ -66,6 +66,9 @@ class LRUMatchCache:
     def __setitem__(self, key, value):
         self.set(key, value)
     
+    def __delitem__(self, key):
+        self.delete(key)
+    
     def items(self):
         return self.cache.items()
 

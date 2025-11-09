@@ -282,33 +282,58 @@ body {
 }
 
 #board { 
-  width: 90vw; /* Мобильные: 90% ширины экрана */
-  max-width: 450px; /* Ограничение для мобильных */
+  width: min(95vw, 420px); /* Мобильные: адаптивно */
+  max-width: 420px;
   margin: 0 auto;
   filter: brightness(1.02);
+  aspect-ratio: 1 / 1; /* Всегда квадратная */
 }
 
 /* Планшеты: средний размер */
-@media (min-width: 600px) {
+@media (min-width: 600px) and (max-width: 1023px) {
   #board {
-    width: 70vw;
+    width: min(80vw, 500px);
     max-width: 500px;
   }
 }
 
-/* Десктоп: фиксированный оптимальный размер */
-@media (min-width: 1024px) {
+/* Десктоп: оптимальный размер */
+@media (min-width: 1024px) and (max-width: 1439px) {
   #board {
-    width: 550px;
+    width: min(60vw, 550px);
     max-width: 550px;
   }
 }
 
-/* Большие мониторы: чуть больше */
-@media (min-width: 1440px) {
+/* Большие мониторы */
+@media (min-width: 1440px) and (max-width: 1919px) {
   #board {
-    width: 600px;
+    width: min(50vw, 600px);
     max-width: 600px;
+  }
+}
+
+/* Очень большие мониторы */
+@media (min-width: 1920px) {
+  #board {
+    width: min(45vw, 650px);
+    max-width: 650px;
+  }
+}
+
+/* Портретная ориентация на мобильных */
+@media (max-width: 600px) and (orientation: portrait) {
+  #board {
+    width: min(92vw, 380px);
+    max-width: 380px;
+  }
+}
+
+/* Ландшафтная ориентация на мобильных */
+@media (max-width: 900px) and (orientation: landscape) {
+  #board {
+    width: min(60vh, 400px);
+    max-width: 400px;
   }
 }
 
@@ -543,44 +568,44 @@ button:disabled {
 /* Адаптивность */
 @media (max-width:600px){ 
   .app {
-    gap: 6px;
-    padding: 6px;
+    gap: 8px;
+    padding: 8px;
+    grid-template-rows: auto auto auto 1fr auto auto;
   }
   
   .player-name {
     font-size:13px;
+    max-width: 150px;
   } 
   
   .clock {
     font-size:20px;
-    padding: 5px 12px;
+    padding: 6px 12px;
     min-width: 90px;
   }
   
-  #board {
-    width: min(90vw, 420px);
-    max-width: 420px;
-  }
-  
   .panel {
-    padding: 8px 12px;
-    min-height: 46px;
+    padding: 10px 12px;
+    min-height: 48px;
   }
   
   .controls {
     gap: 8px;
-    padding: 8px;
-    min-height: 50px;
+    padding: 10px;
+    min-height: 52px;
+    flex-wrap: nowrap;
   }
   
   button {
-    padding: 9px 16px;
+    padding: 10px 16px;
     font-size: 12px;
+    white-space: nowrap;
   }
   
   .modal-content {
     padding: 20px;
     width: 90%;
+    max-width: 400px;
   }
   
   .modal-content h3 {
@@ -588,30 +613,40 @@ button:disabled {
   }
   
   .status-card {
-    padding: 6px 10px;
+    padding: 8px 12px;
     font-size: 13px;
-    min-height: 36px;
+    min-height: 40px;
+  }
+  
+  .board-wrap {
+    padding: 8px;
   }
 }
 
 @media (max-width:400px){ 
   .clock {
     font-size: 18px;
-    min-width: 80px;
-    padding: 4px 10px;
+    min-width: 85px;
+    padding: 5px 10px;
   }
   
   .player-name {
     font-size: 12px;
+    max-width: 120px;
   }
   
-  #board {
-    width: min(92vw, 360px);
+  .panel {
+    padding: 8px 10px;
   }
   
   button {
-    padding: 8px 14px;
+    padding: 8px 12px;
     font-size: 11px;
+  }
+  
+  .controls {
+    gap: 6px;
+    padding: 8px;
   }
 }
 
