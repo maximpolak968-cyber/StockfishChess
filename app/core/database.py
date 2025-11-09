@@ -174,7 +174,7 @@ async def init_db():
         # ✅ НОВАЯ ТАБЛИЦА: Профили игроков (цифровой отпечаток)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS player_profiles (
-                tg_id BIGINT PRIMARY KEY,
+                tg_id TEXT PRIMARY KEY,
                 total_games INTEGER NOT NULL DEFAULT 0,
                 avg_cpl REAL DEFAULT 50.0,
                 avg_move_time_ms INTEGER DEFAULT 3000,
@@ -197,7 +197,7 @@ async def init_db():
         print(f"[Database] Ошибка init_db: {e}")
     finally:
         # ❗️ ИЗМЕНЕНИЕ: .close() теперь возвращает соединение в пул
-        await conn.close() 
+        await conn.close()
 
 async def _run_db_migration():
     """❗️ ИЗМЕНЕНИЕ: Асинхронно применяет миграции (синтаксис Postgres)."""
@@ -265,6 +265,10 @@ async def _run_db_migration():
             print("[DB Migration] ... 👁️ Добавляю 'total_blur_sec_b' в games")
             await conn.execute("ALTER TABLE games ADD COLUMN total_blur_sec_b REAL DEFAULT 0.0")
 
+        if not await column_exists('games', 'is_bot_game'):
+            print("[DB Migration] ... 🤖 Добавляю 'is_bot_game' в games")
+            await conn.execute("ALTER TABLE games ADD COLUMN is_bot_game BOOLEAN DEFAULT FALSE")
+
         if not await column_exists('games', 'match_id'):
             print("[DB Migration] ... 🆔 Добавляю 'match_id' в games")
             await conn.execute("ALTER TABLE games ADD COLUMN match_id TEXT UNIQUE")
@@ -300,7 +304,7 @@ async def ensure_user(tg_id: str, name: str):
 async def get_rating(tg_id: str) -> int:
     """❗️ ИЗМЕНЕНИЕ: Асинхронно получает рейтинг (с кэшем)."""
     # 1. Пытаемся получить из кэша
-    cached_rating = await get_cached_rating(tg_id) 
+    cached_rating = await get_cached_rating(tg_id)
     if cached_rating is not None:
         return cached_rating
 
@@ -319,7 +323,7 @@ async def get_rating(tg_id: str) -> int:
     rating = row['elo'] if row else 1200 # ❗️ ИЗМЕНЕНИЕ: Используем 'elo' вместо 'rating'
 
     # 3. Сохраняем в кэш на будущее
-    await set_cached_rating(tg_id, rating) 
+    await set_cached_rating(tg_id, rating)
 
     return rating
 
@@ -346,7 +350,7 @@ async def set_rating(tg_id: str, rating: int):
         await conn.close()
 
     # Очищаем старое значение из кэша
-    await delete_cached_rating(tg_id) 
+    await delete_cached_rating(tg_id)
 
 def elo_update(r1: int, r2: int, result: float, k: int = 32):
     """(Эта функция не трогает БД, остается синхронной)"""
