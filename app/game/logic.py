@@ -207,9 +207,23 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
     """
     ❗️ ИЗМЕНЕНИЕ: Асинхронная "очищающая" функция (Postgres + Redis).
     """
+    # ✅ КРИТИЧЕСКОЕ ИСПРАВЛЕНИЕ: Атомарная проверка и установка флага
     if match.ended: 
-        return 
-    match.ended = True
+        return
+    
+    # ✅ НОВОЕ: Используем Redis для распределенной блокировки
+    from app.instances import redis as redis_client
+    lock_key = f"finalize_lock:{match.id}"
+    
+    # Пытаемся получить блокировку на 10 секунд
+    lock_acquired = await redis_client.set(lock_key, "1", nx=True, ex=10)
+    
+    if not lock_acquired:
+        print(f"[Finalize] Игра {match.id} уже финализируется в другом процессе")
+        return
+    
+    try:
+        match.ended = True
     match.is_running = False
     if match.game_loop_task:
         match.game_loop_task.cancel()
@@ -487,3 +501,9 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                     print(f"[Notify Error Black]: {e}")
         except Exception as e:
             print(f"[Notify Error General]: {e}")
+    finally:
+        # ✅ НОВОЕ: Освобождаем блокировку
+        try:
+            await redis_client.delete(lock_key)
+        except:
+            pass

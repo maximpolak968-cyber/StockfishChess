@@ -151,12 +151,18 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    # ✅ ИСПРАВЛЕНИЕ: Корректное завершение всех соединений
     print("--- Остановка приложения ---")
-    await bot.delete_webhook()
-    print("[Database] Закрываю пул Postgres...")
+
+    # Закрываем все соединения
+    from app.instances import cleanup_connections
+    await cleanup_connections()
+
+    # Закрываем пул БД
+    from app.core.database import close_db_pool
     await close_db_pool()
-    print("[Redis] Закрываю пул Redis...")
-    await redis.close()
+
+    print("--- Все соединения закрыты ---")
 
 # Привязываем lifespan
 app.router.lifespan_context = lifespan

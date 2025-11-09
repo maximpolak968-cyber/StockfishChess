@@ -29,6 +29,37 @@ ssl_context = ssl.create_default_context()
 ssl_context.check_hostname = False
 ssl_context.verify_mode = ssl.CERT_NONE
 
+# ❗️ ИСПРАВЛЕНИЕ: Создаем Redis клиент с правильной конфигурацией
+redis = aioredis.from_url(
+    REDIS_URL,
+    encoding="utf-8",
+    decode_responses=True,
+    ssl=ssl_context if REDIS_URL.startswith("rediss://") else None,
+    socket_connect_timeout=5,
+    socket_keepalive=True,
+    health_check_interval=30
+)
+
+print("[Redis] Клиент инициализирован.")
+
+# ✅ НОВОЕ: Функция для корректного закрытия соединений
+async def cleanup_connections():
+    """Закрывает все открытые соединения при остановке приложения."""
+    try:
+        # Закрываем Redis
+        if redis:
+            await redis.close()
+            print("[Redis] Соединение закрыто.")
+        
+        # Закрываем Bot session
+        if bot and bot.session:
+            await bot.session.close()
+            print("[Bot] Session закрыта.")
+    except Exception as e:
+        print(f"[Cleanup] Ошибка при закрытии соединений: {e}")efault_context()
+ssl_context.check_hostname = False
+ssl_context.verify_mode = ssl.CERT_NONE
+
 # Определяем, нужен ли SSL (если URL начинается с rediss://)
 redis_url = REDIS_URL.replace('redis://', 'rediss://') if not REDIS_URL.startswith('rediss://') else REDIS_URL
 

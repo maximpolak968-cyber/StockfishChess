@@ -766,20 +766,28 @@ function updateMoveHistory(history) {
   const historyEl = document.getElementById('move-history');
   if (!historyEl) return;
 
-  historyEl.innerHTML = '';
+  // ✅ ИСПРАВЛЕНИЕ: Очищаем только если история изменилась
+  const currentHTML = historyEl.innerHTML;
+  let newHTML = '';
+
+  if (!Array.isArray(history)) {
+    console.error('[Move History] Invalid history format:', history);
+    return;
+  }
 
   for (let i = 0; i < history.length; i += 2) {
     const moveNum = Math.floor(i / 2) + 1;
     const whiteMove = history[i] || '';
     const blackMove = history[i + 1] || '';
 
-    const row = document.createElement('div');
-    row.className = 'move-row';
-    row.innerHTML = `<span>${moveNum}.</span> <span>${whiteMove}</span> <span>${blackMove}</span>`;
-    historyEl.appendChild(row);
+    newHTML += `<div class="move-row"><span>${moveNum}.</span> <span>${whiteMove}</span> <span>${blackMove}</span></div>`;
   }
 
-  historyEl.scrollTop = historyEl.scrollHeight;
+  // Обновляем только если контент изменился
+  if (currentHTML !== newHTML) {
+    historyEl.innerHTML = newHTML;
+    historyEl.scrollTop = historyEl.scrollHeight;
+  }
 }
 
 // ===========================

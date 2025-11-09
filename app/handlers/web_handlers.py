@@ -526,6 +526,16 @@ async def ws_game(ws: WebSocket, mid: str,
                 move_to = data.get("to")
                 client_fen = data.get("fen")
                 client_proof = data.get("proof")
+                
+                # ✅ НОВОЕ: Валидация формата ходов (защита от инъекций)
+                import re
+                if not move_from or not move_to:
+                    await ws.close(code=1008, reason="Invalid move format")
+                    break
+                if not re.match(r'^[a-h][1-8]$', move_from) or not re.match(r'^[a-h][1-8]$', move_to):
+                    print(f"[SECURITY] Invalid move format from {uid}: {move_from}->{move_to}")
+                    await ws.close(code=1008, reason="Invalid square notation")
+                    break
 
                 # Серверное измерение времени (НЕ доверяем клиенту!)
                 server_move_start = time.time()
@@ -1071,18 +1081,35 @@ async def debug_webhook_reset(request: Request):
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)})
 
-# Cleanup завершенных игр из памяти (каждые 30 минут)
+# ✅ ИСПРАВЛЕНО: Cleanup каждые 5 минут + лимит размера кэша
 async def cleanup_ended_matches():
+    MAX_CACHE_SIZE = 100  # Максимум 100 игр в памяти
     while True:
-        await asyncio.sleep(1800)  # 30 минут
+        await asyncio.sleep(300)  # 5 минут (было 30)
         try:
             to_remove = []
+            
+            # 1. Удаляем завершенные игры без подключений
             for mid, match in ACTIVE_MATCHES_IN_MEMORY.items():
                 if match.ended and not match.sockets:
                     to_remove.append(mid)
+            
+            # 2. Если кэш слишком большой, удаляем старые игры
+            if len(ACTIVE_MATCHES_IN_MEMORY) > MAX_CACHE_SIZE:
+                sorted_matches = sorted(
+                    ACTIVE_MATCHES_IN_MEMORY.items(),
+                    key=lambda x: x[1].last_move_timestamp
+                )
+                # Удаляем 20% самых старых
+                to_remove.extend([mid for mid, _ in sorted_matches[:MAX_CACHE_SIZE // 5]])
+            
             for mid in to_remove:
-                del ACTIVE_MATCHES_IN_MEMORY[mid]
-                print(f"[Cleanup] Удалена завершенная игра {mid} из памяти")
+                if mid in ACTIVE_MATCHES_IN_MEMORY:
+                    await save_game_state(mid, ACTIVE_MATCHES_IN_MEMORY[mid].to_dict())
+                    del ACTIVE_MATCHES_IN_MEMORY[mid]
+            
+            if to_remove:
+                print(f"[Cleanup] Удалено {len(to_remove)} игр из памяти (всего: {len(ACTIVE_MATCHES_IN_MEMORY)})")
         except Exception as e:
             print(f"[Cleanup] Ошибка: {e}")
 

@@ -46,20 +46,35 @@ async def get_bot_move(fen: str) -> Optional[str]:
         # Читаем вывод построчно с таймаутом
         move_uci = None
         try:
-            while True:
-                line = await asyncio.wait_for(process.stdout.readline(), timeout=10.0)
+            # ✅ ИСПРАВЛЕНИЕ: Более надежная обработка вывода
+            max_attempts = 50  # Максимум 50 строк (защита от зависания)
+            attempt = 0
+            
+            while attempt < max_attempts:
+                attempt += 1
+                try:
+                    line = await asyncio.wait_for(process.stdout.readline(), timeout=15.0)
+                except asyncio.TimeoutError:
+                    print(f"[Bot] Таймаут при чтении строки {attempt}")
+                    break
+                
                 if not line:
                     break
 
                 line_str = line.decode().strip()
+                
+                # Логируем важные строки для отладки
+                if line_str.startswith(("info", "bestmove")):
+                    print(f"[Bot Debug] {line_str[:100]}")
+                
                 if line_str.startswith("bestmove"):
                     parts = line_str.split()
                     if len(parts) >= 2:
                         move_uci = parts[1]
                         print(f"[Bot] Stockfish предлагает ход: {move_uci} для позиции {fen[:20]}...")
                         break
-        except asyncio.TimeoutError:
-            print(f"[Bot] Таймаут ожидания ответа от Stockfish")
+        except Exception as e:
+            print(f"[Bot] Ошибка при чтении вывода Stockfish: {e}")
 
         # Завершаем процесс
         try:
