@@ -508,8 +508,8 @@ function updateStatus(customText) {
 }
 
 function updateTimers() {
-  const whiteEl = document.getElementById('white-time');
-  const blackEl = document.getElementById('black-time');
+  const whiteEl = document.getElementById('clock_w');
+  const blackEl = document.getElementById('clock_b');
 
   if (whiteEl) whiteEl.textContent = formatTime(whiteTime);
   if (blackEl) blackEl.textContent = formatTime(blackTime);

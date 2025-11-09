@@ -60,9 +60,13 @@ async def get_match_info(mid: str):
         game_row = await load_match_from_db(mid)
         
         if not game_row:
+            print(f"[API] match_info: Match {mid} not found")
             return JSONResponse({"error": "Match not found"}, status_code=404)
         
         is_bot_game = game_row.get('is_bot_game', False)
+        black_tg_id = game_row.get('black_tg_id')
+        
+        print(f"[API] match_info {mid}: is_bot_game={is_bot_game}, black_tg_id={black_tg_id}")
         
         return JSONResponse({
             "success": True,
