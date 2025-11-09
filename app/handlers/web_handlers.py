@@ -8,6 +8,7 @@ import datetime
 from typing import Optional, Dict
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, Query
 from fastapi.responses import JSONResponse, FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from aiogram.types import Update, InlineKeyboardMarkup, InlineKeyboardButton
 
 # Импорт из app.instances
@@ -41,6 +42,10 @@ def _fen4(s: str) -> str:
         base = s
     parts = base.split()
     return " ".join(parts[:4]) if len(parts) >= 4 else base
+
+# --- Монтирование статических директорий ---
+app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/web/static", StaticFiles(directory="app/web/static"), name="web_static")
 
 # --- Статические и Health-Check роуты ---
 
@@ -101,6 +106,18 @@ async def static_ping():
 @app.get("/favicon.ico")
 async def favicon():
     return FileResponse("static/favicon.ico")
+
+@app.get("/web/index.html")
+async def web_index():
+    return FileResponse("app/web/index.html")
+
+@app.get("/web/style.css")
+async def web_style():
+    return FileResponse("app/web/style.css")
+
+@app.get("/web/app.js")
+async def web_app_js():
+    return FileResponse("app/web/app.js")
 
 # --- Главный WebSocket-хэндлер Игры ---
 
