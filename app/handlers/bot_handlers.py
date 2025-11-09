@@ -1703,11 +1703,6 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
     await m.answer("Вы не находитесь в очереди и у вас нет активных приглашений.")
 
 # --- Rematch Handlers ---
-
-
-
-@router.message(Command("cancel"))
-async def cmd_cancel(m: types.Message, state: FSMContext):
     # --- ❗️ ЛОГИКА /cancel (С Redis и ASYNC) ❗️ ---
     current_state = await state.get_state()
     if current_state is not None:
