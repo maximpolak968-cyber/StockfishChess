@@ -556,13 +556,27 @@ function connect() {
       stopMouseTracking();
       sendMouseTelemetry();
       clearDisconnectTimer();
-      localStorage.removeItem('chess_uid'); 
+      // ✅ НЕ удаляем UID при окончании игры - он нужен для переподключения 
       const reasonMap = {
         resign:'сдался', draw:'ничья', manual:'завершена', already:'уже завершена',
         timeout:'время вышло', abandoned:'покинул игру', game_over:'игра окончена'
       };
       const pretty = reasonMap[msg.reason] || 'завершена';
-      document.getElementById('status').textContent = `Игра окончена: ${pretty}`;
+      
+      // Формируем текст результата с выигрышем/проигрышем
+      let resultText = `Игра окончена: ${pretty}`;
+      if (msg.payout !== undefined && msg.payout !== 0) {
+        if (msg.payout > 0) {
+          resultText += `\n💰 Выигрыш: +$${(msg.payout / 100).toFixed(2)}`;
+        } else {
+          resultText += `\n💸 Проигрыш: $${(Math.abs(msg.payout) / 100).toFixed(2)}`;
+        }
+      }
+      if (msg.new_balance !== undefined) {
+        resultText += `\n💼 Баланс: $${(msg.new_balance / 100).toFixed(2)}`;
+      }
+      
+      document.getElementById('status').textContent = resultText;
       document.querySelectorAll('.controls button').forEach(b => b.disabled = true);
       if (clockWhiteEl && clockBlackEl) {
         clockWhiteEl.classList.remove('active');

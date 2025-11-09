@@ -860,10 +860,10 @@ async def ws_game(ws: WebSocket, mid: str,
                     new_mid = uuid.uuid4().hex[:8]
                     white_token = uuid.uuid4().hex
                     black_token = uuid.uuid4().hex
-                    
+
                     white_tg_id = normalize_tg_id(uid)
                     black_tg_id = "BOT"
-                    
+
                     conn = await db_connect()
                     try:
                         await conn.execute(
@@ -874,7 +874,7 @@ async def ws_game(ws: WebSocket, mid: str,
                             """,
                             new_mid, white_tg_id, black_tg_id, match.base_sec, match.inc_ms // 1000, 'startpos', 0, white_token, black_token, True
                         )
-                        
+
                         new_match_url = f"{PUBLIC_BASE}/web/index.html?mid={new_mid}&token={white_token}"
                         await ws.send_text(json.dumps({
                             "type": "rematch_accepted",
@@ -888,7 +888,7 @@ async def ws_game(ws: WebSocket, mid: str,
                 # Для обычных игр - отправляем предложение через WebSocket ВСЕМ подключенным
                 payload = json.dumps({"type": "rematch_offer", "from_player": uid})
                 await broadcast(match, payload, exclude=ws)
-                
+
                 await ws.send_text(json.dumps({"type": "rematch_pending"}))
                 print(f"[Rematch] Игрок {uid} предложил реванш в игре {match.id}")
                 continue
@@ -934,11 +934,11 @@ async def ws_game(ws: WebSocket, mid: str,
                         "startpos", base_sec, inc_sec, stake_cents,
                         white_token, black_token, is_bot_game
                     )
-                    
+
                     # Отправляем ссылки обоим игрокам через WebSocket
                     white_url = f"{PUBLIC_BASE}/web/index.html?mid={new_match_id}&token={white_token}"
                     black_url = f"{PUBLIC_BASE}/web/index.html?mid={new_match_id}&token={black_token}"
-                    
+
                     # Отправляем ВСЕМ подключенным сокетам
                     for socket, socket_uid in list(match.sockets.items()):
                         try:
@@ -950,11 +950,11 @@ async def ws_game(ws: WebSocket, mid: str,
                             elif socket_uid == new_black_tg:
                                 await socket.send_text(json.dumps({
                                     "type": "rematch_accepted",
-                                    "new_match_url": black_url
+                                    "new_match_url": black_link
                                 }))
                         except Exception as e:
                             print(f"[Rematch] Ошибка отправки ссылки игроку {socket_uid}: {e}")
-                    
+
                     print(f"[Rematch] Создана игра {new_match_id}: {new_white_tg}(W) vs {new_black_tg}(B)")
                 finally:
                     await db_release(conn)
@@ -963,7 +963,7 @@ async def ws_game(ws: WebSocket, mid: str,
             elif mtype == "rematch_decline":
                 if not is_player:
                     continue
-                
+
                 payload = json.dumps({"type": "rematch_declined"})
                 await broadcast(match, payload, exclude=ws)
                 print(f"[Rematch] Игрок {uid} отклонил реванш в игре {match.id}")

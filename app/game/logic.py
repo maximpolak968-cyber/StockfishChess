@@ -190,8 +190,61 @@ async def game_loop(match: Match, bot_instance, matches_dict: Dict):
                     print(f"!!! Ошибка вызова _check_for_stalling: {e}")
 
                 await _finalize_game(match, winner, reason_suffix=" (по времени)", bot_instance=bot_instance, matches_dict=matches_dict)
-                payload = json.dumps({"type": "ended", "reason": "timeout"})
-                await broadcast(match, payload)
+                # Рассчитываем выплаты для отправки в веб
+                conn_payout = await db_connect()
+                try:
+                    row_stake = await conn_payout.fetchrow("SELECT stake_cents FROM games WHERE match_id=$1", match.id)
+                    stake = int(row_stake['stake_cents'] or 0) if row_stake else 0
+                    
+                    payout_white = 0
+                    payout_black = 0
+                    balance_white = 0
+                    balance_black = 0
+                    
+                    if stake > 0:
+                        total_pot = stake * 2
+                        fee = int((total_pot * COMMISSION_BPS) / 10000.0)
+                        if fee == 0 and COMMISSION_BPS > 0:
+                            fee = 1
+                        winner_payout = total_pot - fee - stake
+                        
+                        if winner == 'white':
+                            payout_white = winner_payout
+                            payout_black = -stake
+                        else:
+                            payout_white = -stake
+                            payout_black = winner_payout
+                    
+                    # Получаем новые балансы
+                    row_w = await conn_payout.fetchrow("SELECT balance_cents FROM users WHERE tg_id=$1", match.white_tg)
+                    row_b = await conn_payout.fetchrow("SELECT balance_cents FROM users WHERE tg_id=$1", match.black_tg)
+                    balance_white = int(row_w['balance_cents']) if row_w else 0
+                    balance_black = int(row_b['balance_cents']) if row_b else 0
+                finally:
+                    await conn_payout.close()
+                
+                # Отправляем персонализированные сообщения каждому игроку
+                for ws, ws_uid in list(match.sockets.items()):
+                    try:
+                        if ws_uid == match.white_tg:
+                            payload = json.dumps({
+                                "type": "ended", 
+                                "reason": "timeout",
+                                "payout": payout_white,
+                                "new_balance": balance_white
+                            })
+                        elif ws_uid == match.black_tg:
+                            payload = json.dumps({
+                                "type": "ended", 
+                                "reason": "timeout",
+                                "payout": payout_black,
+                                "new_balance": balance_black
+                            })
+                        else:
+                            payload = json.dumps({"type": "ended", "reason": "timeout"})
+                        await ws.send_text(payload)
+                    except:
+                        pass
                 break 
 
             payload = json.dumps({"type": "time_update", "turn": match.turn, "white_time": match.white_time_left_ms, "black_time": match.black_time_left_ms})
@@ -395,26 +448,64 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
         finally:
             await conn_res.close()
 
-        # 6. Уведомляем игроков в Telegram
+        # 6. Отправляем результаты через WebSocket с информацией о выплатах
+        conn_balance = await db_connect()
+        try:
+            row_stake = await conn_balance.fetchrow("SELECT stake_cents FROM games WHERE match_id=$1", match.id)
+            stake = int(row_stake['stake_cents'] or 0) if row_stake else 0
+
+            payout_w = 0
+            payout_b = 0
+            
+            if stake > 0:
+                total_pot = stake * 2
+                fee = int((total_pot * COMMISSION_BPS) / 10000.0)
+                if fee == 0 and COMMISSION_BPS > 0:
+                    fee = 1
+                winner_payout = total_pot - fee - stake
+
+                if result == "white":
+                    payout_w = winner_payout
+                    payout_b = -stake
+                elif result == "black":
+                    payout_w = -stake
+                    payout_b = winner_payout
+            
+            # Получаем новые балансы
+            row_w = await conn_balance.fetchrow("SELECT balance_cents FROM users WHERE tg_id=$1", match.white_tg)
+            row_b = await conn_balance.fetchrow("SELECT balance_cents FROM users WHERE tg_id=$1", match.black_tg)
+            balance_w = int(row_w['balance_cents']) if row_w else 0
+            balance_b = int(row_b['balance_cents']) if row_b else 0
+        finally:
+            await conn_balance.close()
+        
+        # Отправляем персонализированные сообщения через WebSocket
+        for ws, ws_uid in list(match.sockets.items()):
+            try:
+                if ws_uid == match.white_tg:
+                    payload = json.dumps({
+                        "type": "ended",
+                        "reason": reason_suffix.strip(),
+                        "payout": payout_w,
+                        "new_balance": balance_w
+                    })
+                elif ws_uid == match.black_tg:
+                    payload = json.dumps({
+                        "type": "ended",
+                        "reason": reason_suffix.strip(),
+                        "payout": payout_b,
+                        "new_balance": balance_b
+                    })
+                else:
+                    payload = json.dumps({"type": "ended", "reason": reason_suffix.strip()})
+                await ws.send_text(payload)
+            except:
+                pass
+
+        # 7. Уведомляем игроков в Telegram
         if bot_instance:
             try:
-                full_result_text = result_text + reason_suffix 
-
-                # Получаем информацию о ставке и комиссии
-                conn_balance = await db_connect()
-                try:
-                    row_stake = await conn_balance.fetchrow("SELECT stake_cents FROM games WHERE match_id=$1", match.id)
-                    stake = int(row_stake['stake_cents'] or 0) if row_stake else 0
-                    fee = (stake * COMMISSION_BPS) // 10000
-
-                    # Получаем балансы игроков
-                    row_w = await conn_balance.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1", match.white_tg)
-                    row_b = await conn_balance.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1", match.black_tg)
-
-                    balance_w = int(row_w['balance_cents']) if row_w else 0
-                    balance_b = int(row_b['balance_cents']) if row_b else 0
-                finally:
-                    await conn_balance.close()
+                full_result_text = result_text + reason_suffix
 
                 # Вычисляем выигрыш/проигрыш для каждого игрока
                 if stake > 0:
