@@ -42,6 +42,27 @@ This project is a competitive online chess platform delivered as a Telegram bot 
      - Fixed button ID mismatch: Event listeners now use correct camelCase IDs (`resignBtn`, `drawBtn`) matching HTML elements
    - **Result**: Game reconnect fully functional. Players can rejoin games, see board state, and use all controls. No more NameError crashes.
 
+5. **BOT Game Crash Fix & Reconnect Implementation (November 9, 2025 - Session 3):**
+   - **Problem**: BOT games crash with "cannot access local variable 'game_pgn'"; Page reload causes infinite connecting loop; Cloudflare Turnstile errors 400020/600030
+   - **Root cause**: 
+     - `game_pgn` only defined in non-bot branch but used later in UPDATE query
+     - Tokens nullified after first connection, preventing reconnects
+     - Turnstile domain mismatch and poor error handling
+   - **Solution implemented**:
+     - **BOT game fix**: Moved `game_pgn = getattr(match, "pgn", "") or ""` before is_bot_game check (logic.py line 254)
+     - **Reconnect mechanism**: 
+       - Backend already sends `uid_for_storage` in snapshot (web_handlers.py line 391)
+       - Frontend saves reconnect_uid to localStorage on first snapshot (app.js lines 304-307)
+       - Frontend uses stored_uid parameter for reconnects instead of expired token (app.js lines 217-228)
+       - Backend authenticates via stored_uid matching white_tg/black_tg (web_handlers.py lines 255-265)
+     - **Turnstile improvements**:
+       - Added timeout-callback, error-callback with user-friendly messages (app.js lines 77, 104-124)
+       - Configured retry: 'auto' with 8-second interval and appearance: 'always' (app.js lines 80-82)
+       - Auto-reset widget after 5 seconds on error (app.js lines 119-123)
+       - Specific guidance for 400020 (domain config) and 600xxx (network/blocker) errors
+   - **Result**: BOT games complete successfully. Players can refresh page and continue playing. Clear Turnstile error messages with auto-retry.
+   - **Note for deployment**: Add Replit domain (*.picard.replit.dev or custom domain) to Cloudflare Turnstile dashboard to fix error 400020.
+
 It enables players to find ELO-rated matches, play timed games, track performance, and manage in-game currency via a wallet system. Key features include stake-based matchmaking, an advanced anti-cheat system with Stockfish analysis, and comprehensive player statistics. The platform aims to provide a robust and fair online chess experience with integrated economic incentives and anti-fraud measures.
 
 ## User Preferences
