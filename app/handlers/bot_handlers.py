@@ -56,14 +56,14 @@ async def _get_player_cpl_stats(conn: asyncpg.Connection, tg_id: str) -> (Option
                 a.white_cpl as player_cpl
             FROM games g
             JOIN analysis_queue a ON g.match_id = a.match_id
-            WHERE g.white_id = $1 AND a.status = 'done' AND a.white_cpl IS NOT NULL
+            WHERE g.white_tg_id = $1 AND a.status = 'done' AND a.white_cpl IS NOT NULL
             UNION ALL
             SELECT
                 g.match_id,
                 a.black_cpl as player_cpl
             FROM games g
             JOIN analysis_queue a ON g.match_id = a.match_id
-            WHERE g.black_id = $2 AND a.status = 'done' AND a.black_cpl IS NOT NULL
+            WHERE g.black_tg_id = $2 AND a.status = 'done' AND a.black_cpl IS NOT NULL
         ) AS PlayerCPLs
         """, # ❗️ SQL ИЗМЕНЕНИЕ: Добавлен псевдоним AS
         tg_id, tg_id
@@ -127,7 +127,7 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
             async with conn.transaction():
                 # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2', .fetchone() -> .fetchrow()
                 game_row = await conn.fetchrow(
-                    "SELECT match_id, white_id, black_id, white_token FROM games WHERE (white_token = $1 OR black_token = $2) AND result IS NULL",
+                    "SELECT match_id, white_tg_id, black_tg_id, white_token FROM games WHERE (white_token = $1 OR black_token = $2) AND result IS NULL",
                     token, token
                 )
 
@@ -139,10 +139,10 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
                     mid = game_row['match_id']
                     is_white_token = (game_row['white_token'] == token)
 
-                    if is_white_token and game_row['white_id']:
+                    if is_white_token and game_row['white_tg_id']:
                         await m.answer("Ошибка. Этот слот (Белые) в игре уже занят.")
                         return # ❗️ Прерываем транзакцию
-                    if not is_white_token and game_row['black_id']:
+                    if not is_white_token and game_row['black_tg_id']:
                         await m.answer("Ошибка. Этот слот (Черные) в игре уже занят.")
                         return # ❗️ Прерываем транзакцию
 
@@ -151,15 +151,15 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
                     if is_white_token:
                         my_color_text = "Белыми"
                         opponent_color_text = "Черными"
-                        creator_id = game_row['black_id']
+                        creator_id = game_row['black_tg_id']
                         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
-                        await conn.execute("UPDATE games SET white_id = $1, white_token = NULL WHERE match_id = $2", user_id_str, mid)
+                        await conn.execute("UPDATE games SET white_tg_id = $1, white_token = NULL WHERE match_id = $2", user_id_str, mid)
                     else:
                         my_color_text = "Черными"
                         opponent_color_text = "Белыми"
-                        creator_id = game_row['white_id']
+                        creator_id = game_row['white_tg_id']
                         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
-                        await conn.execute("UPDATE games SET black_id = $1, black_token = NULL WHERE match_id = $2", user_id_str, mid)
+                        await conn.execute("UPDATE games SET black_tg_id = $1, black_token = NULL WHERE match_id = $2", user_id_str, mid)
 
         except Exception as e:
             print(f"[TG] Ошибка /start join: {e}")
@@ -950,7 +950,7 @@ async def cb_invite_time_selected(c: types.CallbackQuery):
     conn = await db_connect()
     try:
         row = await conn.fetchrow(
-            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL",
+            "SELECT match_id FROM games WHERE ((white_tg_id = $1 AND black_tg_id IS NULL) OR (black_tg_id = $2 AND white_tg_id IS NULL)) AND result IS NULL",
             user_id_str, user_id_str
         )
         if row:
@@ -997,7 +997,7 @@ async def cb_invite_time_selected(c: types.CallbackQuery):
         # ✅ ИЗМЕНЕНО: Вставляем правильные base_sec и inc_sec
         await conn.execute(
             """
-            INSERT INTO games(match_id, white_id, black_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token)
+            INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             """,
             mid, white_id_str, black_id_str, base_sec, inc_sec, 'startpos', DEFAULT_STAKE_CENTS, white_token, black_token
@@ -1074,7 +1074,7 @@ async def cmd_new(m: types.Message, state: FSMContext):
     conn = await db_connect()
     try:
         row = await conn.fetchrow(
-            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL",
+            "SELECT match_id FROM games WHERE ((white_tg_id = $1 AND black_tg_id IS NULL) OR (black_tg_id = $2 AND white_tg_id IS NULL)) AND result IS NULL",
             user_id_str, user_id_str
         )
         if row:
@@ -1206,7 +1206,7 @@ async def cb_cancel_matchmaking(c: types.CallbackQuery, state: FSMContext):
     conn = await db_connect()
     try:
         row = await conn.fetchrow(
-            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL",
+            "SELECT match_id FROM games WHERE ((white_tg_id = $1 AND black_tg_id IS NULL) OR (black_tg_id = $2 AND white_tg_id IS NULL)) AND result IS NULL",
             user_id_str, user_id_str
         )
         if row:
@@ -1528,7 +1528,7 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
         # ✅ ИЗМЕНЕНО: Вставляем правильные base_sec и inc_sec
         await conn.execute(
             """
-            INSERT INTO games(match_id, white_id, black_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token)
+            INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             ON CONFLICT (match_id) DO NOTHING
             """,
@@ -1626,7 +1626,7 @@ async def cmd_bot(m: types.Message):
     try:
         await conn.execute(
             """
-            INSERT INTO games(match_id, white_id, black_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
+            INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             ON CONFLICT (match_id) DO NOTHING
             """,
@@ -1701,7 +1701,7 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
     try:
         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
         row = await conn.fetchrow(
-            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL",
+            "SELECT match_id FROM games WHERE ((white_tg_id = $1 AND black_tg_id IS NULL) OR (black_tg_id = $2 AND white_tg_id IS NULL)) AND result IS NULL",
             user_id_str, user_id_str
         )
         if row:
@@ -1795,7 +1795,7 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
     try:
         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
         row = await conn.fetchrow(
-            "SELECT match_id FROM games WHERE ((white_id = $1 AND black_id IS NULL) OR (black_id = $2 AND white_id IS NULL)) AND result IS NULL",
+            "SELECT match_id FROM games WHERE ((white_tg_id = $1 AND black_tg_id IS NULL) OR (black_tg_id = $2 AND white_tg_id IS NULL)) AND result IS NULL",
             user_id_str, user_id_str
         )
         if row:
@@ -1878,7 +1878,7 @@ async def cmd_check_player_receive_id(m: types.Message, state: FSMContext):
             """
             SELECT g.match_id FROM games g
             JOIN analysis_queue a ON g.match_id = a.match_id
-            WHERE (g.white_id = $1 OR g.black_id = $2) AND a.status = 'done'
+            WHERE (g.white_tg_id = $1 OR g.black_tg_id = $2) AND a.status = 'done'
             ORDER BY g.ts_end DESC
             LIMIT 1
             """,
@@ -2121,11 +2121,11 @@ async def cmd_audit_cpl(m: types.Message, command: CommandObject):
         suspicious_users = await conn.fetch(
             """
             WITH PlayerCPLs AS (
-                SELECT g.white_id as tg_id, a.white_cpl as player_cpl FROM games g
+                SELECT g.white_tg_id as tg_id, a.white_cpl as player_cpl FROM games g
                 JOIN analysis_queue a ON g.match_id = a.match_id
                 WHERE a.status = 'done' AND a.white_cpl IS NOT NULL
                 UNION ALL
-                SELECT g.black_id as tg_id, a.black_cpl as player_cpl FROM games g
+                SELECT g.black_tg_id as tg_id, a.black_cpl as player_cpl FROM games g
                 JOIN analysis_queue a ON g.match_id = a.match_id
                 WHERE a.status = 'done' AND a.black_cpl IS NOT NULL
             ),
@@ -2366,7 +2366,7 @@ async def handle_rematch_accept(callback: types.CallbackQuery, state: FSMContext
         try:
             await conn.execute(
                 """INSERT INTO games
-                   (match_id, white_id, black_id, fen, base_sec, inc_sec,
+                   (match_id, white_tg_id, black_tg_id, fen, base_sec, inc_sec,
                     stake_cents, ts_start, white_token, black_token)
                    VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8, $9)""",
                 new_match_id, new_white_tg, new_black_tg,

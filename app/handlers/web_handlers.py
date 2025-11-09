@@ -236,19 +236,19 @@ async def ws_game(ws: WebSocket, mid: str,
             async with conn.transaction():
                 # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N', .fetchone() -> .fetchrow()
                 game_row_auth = await conn.fetchrow(
-                    "SELECT white_id, black_id, white_token FROM games WHERE (white_token = $1 OR black_token = $2) AND match_id = $3",
+                    "SELECT white_tg_id, black_tg_id, white_token FROM games WHERE (white_token = $1 OR black_token = $2) AND match_id = $3",
                     token, token, mid
                 )
 
                 if game_row_auth:
                     is_white_token = (game_row_auth['white_token'] == token)
                     if is_white_token:
-                        uid = game_row_auth['white_id']
+                        uid = game_row_auth['white_tg_id']
                         my_color = 'w'
                         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
                         await conn.execute("UPDATE games SET white_token = NULL WHERE match_id = $1", mid)
                     else:
-                        uid = game_row_auth['black_id']
+                        uid = game_row_auth['black_tg_id']
                         my_color = 'b'
                         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
                         await conn.execute("UPDATE games SET black_token = NULL WHERE match_id = $1", mid)

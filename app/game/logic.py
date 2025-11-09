@@ -349,10 +349,10 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
         async with conn_res.transaction():
             # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N', 'INSERT OR REPLACE' -> 'ON CONFLICT ... DO UPDATE'
             await conn_res.execute(
-                """INSERT INTO results(match_id, white_id, black_id, result) 
+                """INSERT INTO results(match_id, white_tg_id, black_tg_id, result) 
                    VALUES ($1, $2, $3, $4)
                    ON CONFLICT (match_id) DO UPDATE SET
-                       white_id = $2, black_id = $3, result = $4
+                       white_tg_id = $2, black_tg_id = $3, result = $4
                 """, 
                 match.id, match.white_tg, match.black_tg, result
             )

@@ -66,8 +66,8 @@ class Match:
         и Replit DB (store_data - FEN, время и т.д.)
         """
         match = cls(mid, game_row['base_sec'], game_row['inc_sec'])
-        match.white_tg = game_row['white_id']
-        match.black_tg = game_row['black_id']
+        match.white_tg = game_row['white_tg_id']
+        match.black_tg = game_row['black_tg_id']
         match.is_bot_game = bool(game_row.get('is_bot_game', False))  # ✅ НОВОЕ: Загружаем флаг игры с ботом
 
         if store_data:
