@@ -148,26 +148,29 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
 
                     opponent_color_text = ""
 
+                    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
+                    joiner_tg_id = normalize_tg_id(user_id_str)
+                    
                     if is_white_token:
                         my_color_text = "Белыми"
                         opponent_color_text = "Черными"
                         creator_id = game_row['black_tg_id']
                         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
-                        await conn.execute("UPDATE games SET white_tg_id = $1, white_token = NULL WHERE match_id = $2", user_id_str, mid)
+                        await conn.execute("UPDATE games SET white_tg_id = $1, white_token = NULL WHERE match_id = $2", joiner_tg_id, mid)
                     else:
                         my_color_text = "Черными"
                         opponent_color_text = "Белыми"
                         creator_id = game_row['white_tg_id']
                         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
-                        await conn.execute("UPDATE games SET black_tg_id = $1, black_token = NULL WHERE match_id = $2", user_id_str, mid)
+                        await conn.execute("UPDATE games SET black_tg_id = $1, black_token = NULL WHERE match_id = $2", joiner_tg_id, mid)
 
         except Exception as e:
             print(f"[TG] Ошибка /start join: {e}")
             await m.answer(f"Ошибка базы данных при присоединении к игре: {e}")
-            await conn.close() # ❗️ Убедимся, что закрыли при ошибке
+            await db_release(conn)
             return
         finally:
-            await conn.close() # ❗️ Всегда возвращаем соединение
+            await db_release(conn)
 
         # --- Обработка после транзакции ---
         if not game_row:
@@ -330,7 +333,7 @@ async def cb_admin_banned_list(c: types.CallbackQuery):
                 lines.append(f"• ID <code>{r['tg_id']}</code> ({r['name']})")
             await c.message.answer("\n".join(lines))
     finally:
-        await conn.close()
+        await db_release(conn)
 
 @router.callback_query(F.data == "admin_search_banned")
 async def cb_admin_search_banned(c: types.CallbackQuery, state: FSMContext):
@@ -358,7 +361,7 @@ async def cb_admin_audit_cpl(c: types.CallbackQuery):
                 lines.append(f"{idx}. <code>{r['tg_id']}</code> {r['name']} — ELO={r['rating']} — Suspicion={r['suspicion_score']}")
             await c.message.answer("\n".join(lines))
     finally:
-        await conn.close()
+        await db_release(conn)
 
 @router.callback_query(F.data == "admin_pending")
 async def cb_admin_pending(c: types.CallbackQuery):
@@ -384,7 +387,7 @@ async def cb_admin_pending(c: types.CallbackQuery):
                     lines.append(f"  ID tx={w['id']} user={w['tg_id']} сумма={_to_usd(w['amount_cents'])}")
             await c.message.answer("\n".join(lines))
     finally:
-        await conn.close()
+        await db_release(conn)
 
 @router.callback_query(F.data == "admin_credit")
 async def cb_admin_credit(c: types.CallbackQuery):
@@ -556,7 +559,7 @@ async def cmd_tx(m: types.Message):
     except Exception as e:
         print(f"[TG] Ошибка cmd_tx: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     if not rows:
         await m.answer("🧾 У вас пока нет операций.")
@@ -584,7 +587,7 @@ async def cmd_pending(m: types.Message):
     except Exception as e:
         print(f"[TG] Ошибка cmd_pending: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     if not rows:
         await m.answer("⏳ В очереди нет заявок.")
@@ -638,7 +641,7 @@ async def cb_adm_dep_ok(c: types.CallbackQuery):
         print(f"[TG] Ошибка cb_adm_dep_ok: {e}")
         await c.answer(f"Ошибка: {e}", show_alert=True)
     finally:
-        await conn.close()
+        await db_release(conn)
 
 @router.callback_query(F.data.startswith("adm_dep_no_"))
 async def cb_adm_dep_no(c: types.CallbackQuery):
@@ -680,7 +683,7 @@ async def cb_adm_dep_no(c: types.CallbackQuery):
          print(f"[TG] Ошибка cb_adm_dep_no: {e}")
          await c.answer(f"Ошибка: {e}", show_alert=True)
     finally:
-        await conn.close()
+        await db_release(conn)
 
 @router.callback_query(F.data.startswith("adm_wd_ok_"))
 async def cb_adm_wd_ok(c: types.CallbackQuery):
@@ -717,7 +720,7 @@ async def cb_adm_wd_ok(c: types.CallbackQuery):
         print(f"[TG] Ошибка cb_adm_wd_ok: {e}")
         await c.answer(f"Ошибка: {e}", show_alert=True)
     finally:
-        await conn.close()
+        await db_release(conn)
 
 
 @router.callback_query(F.data.startswith("adm_wd_no_"))
@@ -756,7 +759,7 @@ async def cb_adm_wd_no(c: types.CallbackQuery):
         print(f"[TG] Ошибка cb_adm_wd_no: {e}")
         await c.answer(f"Ошибка: {e}", show_alert=True)
     finally:
-        await conn.close()
+        await db_release(conn)
 
 
 @router.message(Command("credit"))
@@ -830,7 +833,7 @@ async def handle_setstake_amount(m: types.Message, state: FSMContext):
         print(f"[TG] Ошибка cmd_setstake: {e}")
         await m.answer(f"❌ Ошибка: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     if rowcount == 0:
         await m.answer("❌ Матч не найден.")
@@ -862,7 +865,7 @@ async def cmd_top(m: types.Message):
     except Exception as e:
          print(f"[TG] Ошибка cmd_top: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     if not rows:
         await m.answer("Пока нет записей.")
@@ -885,15 +888,18 @@ async def cmd_invite(m: types.Message):
     user_id_str = str(user.id)
     await ensure_user(user_id_str, user.full_name) # ❗️ await (OK)
 
+    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
+    user_tg_id = normalize_tg_id(user_id_str)
+
     # --- (Начало) Блок проверки банов (без изменений) ---
     conn = await db_connect()
     user_data = None
     try:
-        user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until FROM users WHERE tg_id = $1", user_id_str)
+        user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until FROM users WHERE tg_id = $1", user_tg_id)
     except Exception as e:
          print(f"[TG] Ошибка /invite guard: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     if user_data:
         if user_data['is_banned'] == 1:
@@ -962,7 +968,7 @@ async def cb_invite_time_selected(c: types.CallbackQuery):
     except Exception as e:
          print(f"[TG] Ошибка /invite check existing: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
     # --- (Конец) Очистка старого приглашения ---
 
     my_token = uuid.uuid4().hex
@@ -994,6 +1000,10 @@ async def cb_invite_time_selected(c: types.CallbackQuery):
         my_color_text = "Черными"
     # --- (Конец) Назначение цветов ---
 
+    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
+    white_tg_id = normalize_tg_id(white_id_str) if white_id_str else None
+    black_tg_id = normalize_tg_id(black_id_str) if black_id_str else None
+
     conn = await db_connect()
     try:
         # ✅ ИЗМЕНЕНО: Вставляем правильные base_sec и inc_sec
@@ -1002,14 +1012,14 @@ async def cb_invite_time_selected(c: types.CallbackQuery):
             INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             """,
-            mid, white_id_str, black_id_str, base_sec, inc_sec, 'startpos', DEFAULT_STAKE_CENTS, white_token, black_token
+            mid, white_tg_id, black_tg_id, base_sec, inc_sec, 'startpos', DEFAULT_STAKE_CENTS, white_token, black_token
         )
     except Exception as e:
          print(f"[TG] Ошибка /invite create game: {e}")
          await c.message.answer(f"Ошибка создания игры: {e}")
          return
     finally:
-        await conn.close()
+        await db_release(conn)
 
     print(f"[Invite] Игрок {user_id_str} создал игру {mid} (играет {my_color_text}, время {time_info})")
 
@@ -1048,16 +1058,19 @@ async def cmd_new(m: types.Message, state: FSMContext):
     user_id_str = str(user.id)
     await ensure_user(user_id_str, user.full_name)
 
+    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
+    user_tg_id = normalize_tg_id(user_id_str)
+
     # --- (Начало) Блок проверки банов ---
     conn = await db_connect()
     user_data = None
     try:
         # ❗️ ИЗМЕНЕНО: Заодно получаем баланс
-        user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until, balance_cents FROM users WHERE tg_id = $1", user_id_str)
+        user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until, balance_cents FROM users WHERE tg_id = $1", user_tg_id)
     except Exception as e:
          print(f"[TG] Ошибка /new guard: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     if user_data:
         if user_data['is_banned'] == 1:
@@ -1088,7 +1101,7 @@ async def cmd_new(m: types.Message, state: FSMContext):
     except Exception as e:
          print(f"[TG] Ошибка /new check existing: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     waiting_pools = await load_waiting_pool()
     for pool, player_data in waiting_pools.items():
@@ -1192,7 +1205,7 @@ async def cb_cancel_matchmaking(c: types.CallbackQuery, state: FSMContext):
     except Exception as e:
          print(f"[TG] Ошибка /new guard: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     if user_data:
         if user_data['is_banned'] == 1:
@@ -1223,7 +1236,7 @@ async def cb_cancel_matchmaking(c: types.CallbackQuery, state: FSMContext):
     except Exception as e:
          print(f"[TG] Ошибка /new check existing: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     # Проверка уже в очереди
     waiting_pools = await load_waiting_pool()
@@ -1529,6 +1542,10 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
     from app.core.config import TIME_CONTROLS, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS
     base_sec, inc_sec = TIME_CONTROLS.get(opponent_time_control_key, (DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS))
 
+    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
+    white_tg_id = normalize_tg_id(white_user_id)
+    black_tg_id = normalize_tg_id(black_user_id)
+
     conn = await db_connect()
     try:
         # ✅ ИЗМЕНЕНО: Вставляем правильные base_sec и inc_sec
@@ -1538,14 +1555,14 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             ON CONFLICT (match_id) DO NOTHING
             """,
-            mid, white_user_id, black_user_id, base_sec, inc_sec, 'startpos', stake_cents, white_token, black_token
+            mid, white_tg_id, black_tg_id, base_sec, inc_sec, 'startpos', stake_cents, white_token, black_token
         )
     except Exception as e:
          print(f"[TG] Ошибка создания игры: {e}")
          await message.answer(f"Ошибка создания игры: {e}")
          return
     finally:
-        await conn.close()
+        await db_release(conn)
 
     print(f"[MatchMaking] Игра {mid} создана: {white_user_id} (W) vs {black_user_id} (B), ставка: ${stake_cents/100:.2f}, время: {base_sec}+{inc_sec}")
 
@@ -1599,14 +1616,17 @@ async def cmd_bot(m: types.Message):
     await ensure_user(user_id_str, user.full_name)
 
     # Проверка на бан
+    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
+    user_tg_id = normalize_tg_id(user_id_str)
+    
     conn = await db_connect()
     user_data = None
     try:
-        user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until FROM users WHERE tg_id = $1", user_id_str)
+        user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until FROM users WHERE tg_id = $1", user_tg_id)
     except Exception as e:
         print(f"[TG] Ошибка /bot guard: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     if user_data:
         if user_data['is_banned'] == 1:
@@ -1628,6 +1648,10 @@ async def cmd_bot(m: types.Message):
     white_user_id = user_id_str
     black_user_id = "BOT"  # Специальный ID для бота
 
+    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL (BOT → None)
+    white_tg_id = normalize_tg_id(white_user_id)
+    black_tg_id = normalize_tg_id(black_user_id, allow_bot=True)  # "BOT" → None
+
     conn = await db_connect()
     try:
         await conn.execute(
@@ -1636,7 +1660,7 @@ async def cmd_bot(m: types.Message):
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             ON CONFLICT (match_id) DO NOTHING
             """,
-            mid, white_user_id, black_user_id, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS, 'startpos', 0, white_token, black_token, True
+            mid, white_tg_id, black_tg_id, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS, 'startpos', 0, white_token, black_token, True
         )
         print(f"[Bot Game] Игра {mid} создана: {white_user_id} (Игрок) vs BOT")
     except Exception as e:
@@ -1644,7 +1668,7 @@ async def cmd_bot(m: types.Message):
         await m.answer(f"⚠️ Ошибка создания игры с ботом. Возможно нужно добавить колонку is_bot_game в БД.")
         return
     finally:
-        await conn.close()
+        await db_release(conn)
 
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🤖 Играть с Ботом", url=game_link(mid, token=white_token))]
@@ -1717,7 +1741,7 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
     except Exception as e:
          print(f"[TG] Ошибка /cancel delete invite: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     if invite_mid_to_cancel:
         # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await'
@@ -1811,7 +1835,7 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
     except Exception as e:
          print(f"[TG] Ошибка /cancel delete invite: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     if invite_mid_to_cancel:
         # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await'
@@ -1840,7 +1864,7 @@ async def cmd_check_player_receive_id(m: types.Message, state: FSMContext):
         user_row = await conn.fetchrow("SELECT * FROM users WHERE tg_id=$1", target_id)
         if not user_row:
             await m.answer(f"Игрок с ID <code>{target_id}</code> не найден в базе.")
-            await conn.close()
+            await db_release(conn)
             return
 
         # ❗️ ИЗМЕНЕНИЕ: Передаем 'conn'
@@ -1914,7 +1938,7 @@ async def cmd_check_player_receive_id(m: types.Message, state: FSMContext):
     except Exception as e:
         await m.answer(f"Ошибка получения досье: {e}")
     finally:
-        if conn: await conn.close()
+        if conn: await db_release(conn)
 
 @router.message(Command("ban"))
 async def cmd_ban_start(m: types.Message, state: FSMContext):
@@ -1941,7 +1965,7 @@ async def cmd_ban_receive_id(m: types.Message, state: FSMContext):
     except Exception as e:
         await m.answer(f"Ошибка: {e}")
     finally:
-        if conn: await conn.close()
+        if conn: await db_release(conn)
 
 @router.message(Command("unban"))
 async def cmd_unban_start(m: types.Message, state: FSMContext):
@@ -1971,7 +1995,7 @@ async def cmd_unban_receive_id(m: types.Message, state: FSMContext):
     except Exception as e:
         await m.answer(f"Ошибка: {e}")
     finally:
-        if conn: await conn.close()
+        if conn: await db_release(conn)
 
 @router.message(Command("re_analyze"))
 async def cmd_re_analyze_start(m: types.Message, state: FSMContext):
@@ -1998,7 +2022,7 @@ async def cmd_re_analyze_receive_id(m: types.Message, state: FSMContext):
     except Exception as e:
         await m.answer(f"Ошибка: {e}")
     finally:
-        if conn: await conn.close()
+        if conn: await db_release(conn)
 
 @router.message(Command("search_banned"))
 async def cmd_search_banned_start(m: types.Message, state: FSMContext):
@@ -2028,7 +2052,7 @@ async def cmd_search_banned_receive_query(m: types.Message, state: FSMContext):
     except Exception as e:
         await m.answer(f"Ошибка: {e}")
     finally:
-        if conn: await conn.close()
+        if conn: await db_release(conn)
 
 @router.message(Command("setrating"))
 async def cmd_set_rating_start(m: types.Message, state: FSMContext):
@@ -2111,7 +2135,7 @@ async def cmd_banned_list(m: types.Message, command: CommandObject):
     except Exception as e:
         await m.answer(f"Ошибка: {e}")
     finally:
-        if conn: await conn.close()
+        if conn: await db_release(conn)
 
 @router.message(Command("audit_cpl"))
 async def cmd_audit_cpl(m: types.Message, command: CommandObject):
@@ -2163,7 +2187,7 @@ async def cmd_audit_cpl(m: types.Message, command: CommandObject):
     except Exception as e:
         await m.answer(f"Ошибка: {e}")
     finally:
-        if conn: await conn.close()
+        if conn: await db_release(conn)
 
 # --- Хэндлеры Поддержки и Статики ---
 
@@ -2196,7 +2220,7 @@ async def handle_support_message(m: types.Message, state: FSMContext):
     except Exception:
         pass
     finally:
-        if conn: await conn.close()
+        if conn: await db_release(conn)
 
     admin_text = (
         f"💬 **Новый запрос в поддержку!**\n\n"
@@ -2355,7 +2379,7 @@ async def handle_rematch_accept(callback: types.CallbackQuery, state: FSMContext
             base_sec = int(old_game['base_sec'] or 300)
             inc_sec = int(old_game['inc_sec'] or 0)
         finally:
-            await conn.close()
+            await db_release(conn)
 
         # 5. Создаём новую игру
         new_match_id = uuid.uuid4().hex[:8]
@@ -2381,7 +2405,7 @@ async def handle_rematch_accept(callback: types.CallbackQuery, state: FSMContext
                 white_token, black_token
             )
         finally:
-            await conn.close()
+            await db_release(conn)
 
         # Создаём Match объект и добавляем в память
         new_match = Match(mid=new_match_id, base_sec=base_sec, inc_sec=inc_sec)
@@ -2584,7 +2608,7 @@ async def process_rematch_stake(user_id: int, stake_cents: int, state: FSMContex
             row = await conn.fetchrow("SELECT username FROM users WHERE tg_id=$1", user_id_str)
             player_name = row['name'] if row and row['name'] else f"Игрок {user_id_str[:4]}"
         finally:
-            await conn.close()
+            await db_release(conn)
 
         # Отправляем предложение оппоненту
         stake_text = "🆓 Бесплатная игра" if stake_cents == 0 else f"💰 Ставка: ${stake_cents/100:.2f}"
@@ -2736,7 +2760,7 @@ async def process_rematch_counter(user_id: int, stake_cents: int, state: FSMCont
             row = await conn.fetchrow("SELECT username FROM users WHERE tg_id=$1", user_id_str)
             player_name = row['name'] if row and row['name'] else f"Игрок {user_id_str[:4]}"
         finally:
-            await conn.close()
+            await db_release(conn)
 
         stake_text = "🆓 Бесплатная игра" if stake_cents == 0 else f"💰 Ставка: ${stake_cents/100:.2f}"
 
@@ -2805,7 +2829,7 @@ async def handle_rematch_decline(callback: types.CallbackQuery):
                 row = await conn.fetchrow("SELECT username FROM users WHERE tg_id=$1", user_id_str)
                 player_name = row['name'] if row and row['name'] else f"Игрок {user_id_str[:4]}"
             finally:
-                await conn.close()
+                await db_release(conn)
 
             await bot.send_message(
                 chat_id=int(other_id),
@@ -2825,4 +2849,3 @@ async def handle_rematch_decline(callback: types.CallbackQuery):
     except Exception as e:
         print(f"[Rematch Decline] Ошибка: {e}")
         await callback.message.edit_text(f"❌ Ошибка: {e}")
-</replit_final_file>
