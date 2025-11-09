@@ -2,7 +2,18 @@
 
 ## Overview
 
-This project is a competitive online chess platform delivered as a Telegram bot with a web-based game interface. It enables players to find ELO-rated matches, play timed games, track performance, and manage in-game currency via a wallet system. Key features include stake-based matchmaking, an advanced anti-cheat system with Stockfish analysis, and comprehensive player statistics. The platform aims to provide a robust and fair online chess experience with integrated economic incentives and anti-fraud measures.
+This project is a competitive online chess platform delivered as a Telegram bot with a web-based game interface.
+
+## Recent Changes (November 9, 2025)
+
+**Database Type Standardization:**
+- All `tg_id` columns migrated to TEXT type for consistency
+- Affected tables: users, games, results, game_moves, wallet_tx, mouse_stats, security_log
+- `normalize_tg_id()` helper function returns `str` instead of `int`
+- Removed all manual `int(tg_id)` conversions from database.py, wallet.py
+- Updated init_db() schemas to create TEXT columns for new deployments
+
+It enables players to find ELO-rated matches, play timed games, track performance, and manage in-game currency via a wallet system. Key features include stake-based matchmaking, an advanced anti-cheat system with Stockfish analysis, and comprehensive player statistics. The platform aims to provide a robust and fair online chess experience with integrated economic incentives and anti-fraud measures.
 
 ## User Preferences
 
