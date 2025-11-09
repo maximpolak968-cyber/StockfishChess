@@ -1108,6 +1108,9 @@ async def cb_invite_stake(c: types.CallbackQuery):
             [InlineKeyboardButton(text=f"♟ Играть {my_color_text} (когда друг примет)", url=game_link(match_id, token=white_token))]
         ])
         await c.message.answer("Это ваша кнопка для входа в игру:", reply_markup=kb_creator_play)
+    except Exception as e:
+        print(f"[TG] Ошибка /invite create: {e}")
+        await c.message.edit_text(f"❌ Ошибка создания игры: {e}")
 
 @router.message(Command("new"))
 async def cmd_new(m: types.Message, state: FSMContext):
