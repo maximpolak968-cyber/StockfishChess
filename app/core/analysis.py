@@ -267,12 +267,12 @@ async def _update_suspicion_score(match_id: str, bot_instance):
                 )
                 continue
 
-            user_row = await conn.fetchrow("SELECT suspicion_score, is_banned, name, rating FROM users WHERE tg_id=$1", tg_id)
+            user_row = await conn.fetchrow("SELECT suspicion_score, is_banned, username, elo FROM users WHERE tg_id=$1", tg_id)
             if not user_row: continue
 
             current_score = user_row['suspicion_score']
             player_blur_sec = float(data['blur_sec'] or 0.0)
-            player_rating = int(user_row['rating'] or 1200)
+            player_rating = int(user_row['elo'] or 1200)
 
             # ✅ НОВОЕ: Определяем уровень игрока по рейтингу
             if player_rating >= HIGH_RATING_THRESHOLD:

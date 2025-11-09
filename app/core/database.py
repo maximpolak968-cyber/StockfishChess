@@ -275,15 +275,15 @@ async def _run_db_migration():
 async def ensure_user(tg_id: str, name: str):
     """❗️ ИЗМЕНЕНИЕ: Асинхронно создает/обновляет пользователя (Postgres)."""
     conn = await db_connect()
-    # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2', 'INSERT OR IGNORE' -> 'ON CONFLICT'
+    # ❗️ SQL ИЗМЕНЕНИЕ: Исправлено 'name' -> 'username' для соответствия схеме
     try:
         await conn.execute(
-            "INSERT INTO users(tg_id, name) VALUES($1, $2) ON CONFLICT (tg_id) DO NOTHING",
+            "INSERT INTO users(tg_id, username) VALUES($1, $2) ON CONFLICT (tg_id) DO NOTHING",
             tg_id, name
         )
         if name:
             await conn.execute(
-                "UPDATE users SET name=$1 WHERE tg_id=$2",
+                "UPDATE users SET username=$1 WHERE tg_id=$2",
                 name, tg_id
             )
     except Exception as e:
@@ -302,14 +302,14 @@ async def get_rating(tg_id: str) -> int:
     conn = await db_connect()
     row = None
     try:
-        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1', .fetchone() -> .fetchrow()
-        row = await conn.fetchrow("SELECT rating FROM users WHERE tg_id=$1", tg_id)
+        # ❗️ SQL ИЗМЕНЕНИЕ: Исправлено 'rating' -> 'elo' для соответствия схеме
+        row = await conn.fetchrow("SELECT elo FROM users WHERE tg_id=$1", tg_id)
     except Exception as e:
         print(f"Ошибка в get_rating: {e}")
     finally:
         await conn.close()
 
-    rating = row['rating'] if row else 1200 # ❗️ ИЗМЕНЕНИЕ: row[0] -> row['rating']
+    rating = row['elo'] if row else 1200 # ❗️ ИЗМЕНЕНИЕ: Используем 'elo' вместо 'rating'
 
     # 3. Сохраняем в кэш на будущее
     await set_cached_rating(tg_id, rating) 
@@ -322,14 +322,14 @@ async def set_rating(tg_id: str, rating: int):
     try:
         # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
         async with conn.transaction():
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2', 'INSERT OR IGNORE' -> 'ON CONFLICT'
+            # ❗️ SQL ИЗМЕНЕНИЕ: Исправлено 'name' -> 'username', 'rating' -> 'elo'
             await conn.execute(
-                "INSERT INTO users(tg_id, name) VALUES($1, $2) ON CONFLICT (tg_id) DO NOTHING",
+                "INSERT INTO users(tg_id, username) VALUES($1, $2) ON CONFLICT (tg_id) DO NOTHING",
                 tg_id, f"User {tg_id}"
             )
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
+            # ❗️ SQL ИЗМЕНЕНИЕ: Исправлено 'rating' -> 'elo'
             await conn.execute(
-                "UPDATE users SET rating=$1 WHERE tg_id=$2",
+                "UPDATE users SET elo=$1 WHERE tg_id=$2",
                 rating, tg_id
             )
     except Exception as e:

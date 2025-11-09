@@ -19,8 +19,9 @@ from app.core.config import (
 from app.core.database import init_db, _run_db_migration, close_db_pool
 from app.core.game_store import clear_all_game_data
 
-# 2.1. Импортируем web_handlers для регистрации всех эндпоинтов (webhook, WebSocket и т.д.)
+# 2.1. Импортируем handlers для регистрации всех эндпоинтов и обработчиков команд
 from app.handlers import web_handlers
+from app.handlers import bot_handlers  # Обработчики команд Telegram бота
 
 # 3. Настройка команд Telegram
 async def setup_bot_commands():
