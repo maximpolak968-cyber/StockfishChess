@@ -1635,7 +1635,7 @@ async def cmd_bot(m: types.Message):
 
 @router.message(Command("cancel"))
 async def cmd_cancel(m: types.Message, state: FSMContext):
-    # --- ❗️ ЛОГИКА /cancel (С Redis и ASYNC) ❗️ ---
+    """Отмена текущего действия или поиска игры"""
     current_state = await state.get_state()
     if current_state is not None:
         await state.clear()
@@ -1649,7 +1649,6 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
 
     user_id_str = str(user.id)
 
-    # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await'
     waiting_pools = await load_waiting_pool()
     found_in_pool = None
     player_data_to_clear = None
@@ -1665,7 +1664,6 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
         queue_chat_id = player_data_to_clear["chat_id"]
 
         waiting_pools[found_in_pool] = None
-        # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await'
         await save_waiting_pool(waiting_pools)
 
         print(f"[Matchmaking] Игрок {user_id_str} отменил поиск (пул: {found_in_pool}).")
@@ -1679,22 +1677,19 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
     invite_mid_to_cancel = None
     conn = await db_connect()
     try:
-        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
         row = await conn.fetchrow(
             "SELECT match_id FROM games WHERE ((white_tg_id = $1 AND black_tg_id IS NULL) OR (black_tg_id = $2 AND white_tg_id IS NULL)) AND result IS NULL",
             user_id_str, user_id_str
         )
         if row:
             invite_mid_to_cancel = row[0]
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
             await conn.execute("DELETE FROM games WHERE match_id = $1", invite_mid_to_cancel)
     except Exception as e:
-         print(f"[TG] Ошибка /cancel delete invite: {e}")
+        print(f"[TG] Ошибка /cancel delete invite: {e}")
     finally:
         await db_release(conn)
 
     if invite_mid_to_cancel:
-        # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await'
         await delete_game_state(invite_mid_to_cancel)
         print(f"[Invite] Игрок {user_id_str} отменил свое приглашение {invite_mid_to_cancel}.")
         await m.answer(f"✅ Ваше приглашение в игру (ID: `{invite_mid_to_cancel}`) отменено.")
