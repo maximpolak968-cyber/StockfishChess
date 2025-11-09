@@ -44,8 +44,8 @@ def game_link(mid: str, token: Optional[str] = None) -> str:
     return base
 
 # ❗️ ИЗМЕНЕНИЕ: Функция теперь принимает 'conn' (Connection) вместо 'cur' (Cursor)
-# ✅ ИСПРАВЛЕНИЕ: Принимает normalized tg_id (int или None)
-async def _get_player_cpl_stats(conn: asyncpg.Connection, tg_id: Optional[int]) -> (Optional[float], int):
+# ✅ ИСПРАВЛЕНИЕ: Принимает normalized tg_id (str или None)
+async def _get_player_cpl_stats(conn: asyncpg.Connection, tg_id: Optional[str]) -> (Optional[float], int):
     """(Для /check_player) Получает CPL-статистику по игроку."""
     # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
     stats_row = await conn.fetchrow(
