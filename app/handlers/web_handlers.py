@@ -50,6 +50,29 @@ app.mount("/web/static", StaticFiles(directory="app/web/static"), name="web_stat
 # --- Статические и Health-Check роуты ---
 
 
+@app.get("/api/match_info/{mid}")
+async def get_match_info(mid: str):
+    """Возвращает информацию о матче (нужно для frontend перед WebSocket подключением)"""
+    try:
+        from app.core.config import TURNSTILE_SITE_KEY
+        
+        # Загружаем матч из БД
+        game_row = await load_match_from_db(mid)
+        
+        if not game_row:
+            return JSONResponse({"error": "Match not found"}, status_code=404)
+        
+        is_bot_game = game_row.get('is_bot_game', False)
+        
+        return JSONResponse({
+            "success": True,
+            "is_bot_game": is_bot_game,
+            "sitekey": TURNSTILE_SITE_KEY
+        })
+    except Exception as e:
+        print(f"[API] match_info error: {e}")
+        return JSONResponse({"error": str(e)}, status_code=500)
+
 @app.post("/api/verify_turnstile")
 async def verify_turnstile(request: Request):
     """Проверяет Cloudflare Turnstile токен и сохраняет результат в Redis"""

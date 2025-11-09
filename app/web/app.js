@@ -48,16 +48,62 @@ console.log('Match ID:', matchId, 'UID:', uid);
 // CLOUDFLARE TURNSTILE
 // ===========================
 let captchaToken = null;
+let turnstileSiteKey = null;
+let turnstileWidgetId = null;
 
-window.onTurnstileSuccess = function(token) {
-  console.log('Turnstile success:', token);
-  captchaToken = token;
-  verifyCaptcha(token);
+// Вызывается когда Turnstile script загружен
+window.onTurnstileLoad = function() {
+  console.log('Turnstile library loaded');
+  if (turnstileSiteKey) {
+    initTurnstileWidget();
+  }
 };
+
+function initTurnstileWidget() {
+  if (!window.turnstile || !turnstileSiteKey) {
+    console.error('Turnstile not ready');
+    return;
+  }
+
+  try {
+    turnstileWidgetId = window.turnstile.render('#turnstile-widget', {
+      sitekey: turnstileSiteKey,
+      callback: onTurnstileSuccess,
+      'error-callback': onTurnstileError,
+      theme: 'light',
+      size: 'normal'
+    });
+    
+    document.getElementById('captchaSubmitBtn').disabled = false;
+    document.getElementById('captchaSubmitBtn').textContent = '✅ Проверка пройдена';
+    console.log('Turnstile widget initialized:', turnstileWidgetId);
+  } catch (err) {
+    console.error('Turnstile render error:', err);
+    document.getElementById('captchaError').textContent = 'Ошибка загрузки проверки. Попробуйте обновить страницу.';
+    document.getElementById('captchaError').style.display = 'block';
+  }
+}
+
+function onTurnstileSuccess(token) {
+  console.log('Turnstile success, verifying...');
+  captchaToken = token;
+  document.getElementById('captchaSubmitBtn').disabled = false;
+  document.getElementById('captchaSubmitBtn').textContent = '✅ Подключиться';
+  document.getElementById('captchaSubmitBtn').onclick = () => verifyCaptcha(token);
+}
+
+function onTurnstileError(error) {
+  console.error('Turnstile error:', error);
+  document.getElementById('captchaError').textContent = 'Ошибка проверки. Попробуйте ещё раз.';
+  document.getElementById('captchaError').style.display = 'block';
+}
 
 async function verifyCaptcha(turnstileToken) {
   try {
     console.log('Verifying captcha...');
+    document.getElementById('captchaSubmitBtn').disabled = true;
+    document.getElementById('captchaSubmitBtn').textContent = '⏳ Проверка...';
+    
     const response = await fetch('/api/verify_turnstile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -72,17 +118,61 @@ async function verifyCaptcha(turnstileToken) {
     console.log('Captcha verification result:', result);
 
     if (result.success) {
-      document.getElementById('captcha-panel').style.display = 'none';
-      document.getElementById('game-container').style.display = 'flex';
+      document.getElementById('captchaModal').style.display = 'none';
       initWebSocket();
     } else {
-      alert('Ошибка проверки captcha: ' + (result.error || 'Unknown error'));
+      document.getElementById('captchaError').textContent = 'Ошибка проверки: ' + (result.error || 'Unknown error');
+      document.getElementById('captchaError').style.display = 'block';
+      document.getElementById('captchaSubmitBtn').disabled = false;
+      document.getElementById('captchaSubmitBtn').textContent = '🔄 Попробовать снова';
     }
   } catch (err) {
     console.error('Captcha verification error:', err);
-    alert('Ошибка проверки captcha');
+    document.getElementById('captchaError').textContent = 'Ошибка сети. Проверьте подключение.';
+    document.getElementById('captchaError').style.display = 'block';
+    document.getElementById('captchaSubmitBtn').disabled = false;
+    document.getElementById('captchaSubmitBtn').textContent = '🔄 Попробовать снова';
   }
 }
+
+// Инициализация: проверяем нужна ли капча
+async function initApp() {
+  try {
+    console.log('Checking match info...');
+    const response = await fetch(`/api/match_info/${matchId}`);
+    const data = await response.json();
+    
+    if (!data.success) {
+      alert('Ошибка загрузки игры: ' + (data.error || 'Unknown'));
+      return;
+    }
+    
+    console.log('Match info:', data);
+    
+    if (data.is_bot_game) {
+      // BOT игра - сразу подключаемся
+      console.log('Bot game detected, skipping captcha');
+      initWebSocket();
+    } else {
+      // Обычная игра - показываем капчу
+      console.log('Human game, showing captcha');
+      turnstileSiteKey = data.sitekey;
+      document.getElementById('captchaModal').style.display = 'flex';
+      
+      // Если Turnstile уже загружен, инициализируем сразу
+      if (window.turnstile) {
+        initTurnstileWidget();
+      }
+      // Иначе дожидаемся onTurnstileLoad callback
+    }
+  } catch (err) {
+    console.error('Init error:', err);
+    alert('Ошибка загрузки игры. Попробуйте обновить страницу.');
+  }
+}
+
+// Запускаем инициализацию
+initApp();
 
 // ===========================
 // WEBSOCKET
