@@ -1,0 +1,188 @@
+⚠️ ПРЕДУПРЕЖДЕНИЕ: TURNSTILE ключи не установлены! Защита от ботов отключена.
+[Redis] Клиент инициализирован.
+--- Запуск Uvicorn ---
+INFO:     Started server process [80271]
+INFO:     Waiting for application startup.
+--- Запуск приложения ---
+[Database] Пул соединений PostgreSQL успешно создан (5-20 connections).
+[Database] Инициализация таблиц (init_db) завершена.
+[DB Migration] Проверяю миграции...
+[DB Migration] Миграция завершена.
+[Redis] Соединение установлено успешно.
+[GameStore/Redis] Очистка старых данных из Redis...
+[GameStore/Redis] ...Очередь поиска (waiting_pool) очищена.
+[GameStore/Redis] Очистка 'match:*' и 'rating:*' пропущена (для совместимости с Upstash).
+[GameStore/Redis] Очистка завершена.
+[Telegram] Вебхук установлен: https://eb25accb-ceaf-49a9-b98b-151ceb243f03-00-102ts2q3kobuj.picard.replit.dev/webhook/M22021984m
+[Analyzer] Пул воркеров (4) запущен.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:5000 (Press CTRL+C to quit)
+[WEBHOOK] message chat=5782120726 text='/new'
+INFO:     172.31.74.226:59054 - "POST /webhook/M22021984m HTTP/1.1" 200 OK
+INFO:     172.31.74.226:59054 - "GET / HTTP/1.1" 200 OK
+[CALLBACK] 5782120726: time_classical_30_0
+INFO:     172.31.74.226:59054 - "POST /webhook/M22021984m HTTP/1.1" 200 OK
+[CALLBACK] 5782120726: stake_0
+[Matchmaking] Игрок 5782120726 (рейтинг 1048, ставка $0.00, время classical_30_0) встал в очередь (пул: novice_classical_30_0_0).
+INFO:     172.31.74.226:59054 - "POST /webhook/M22021984m HTTP/1.1" 200 OK
+[WEBHOOK] message chat=8463157443 text='/new'
+INFO:     172.31.74.226:47768 - "POST /webhook/M22021984m HTTP/1.1" 200 OK
+[CALLBACK] 8463157443: time_classical_30_0
+INFO:     172.31.74.226:47768 - "POST /webhook/M22021984m HTTP/1.1" 200 OK
+[CALLBACK] 8463157443: stake_0
+[Matchmaking] Игрок 8463157443 (рейтинг 1100, ставка $0.00) нашел соперника в пуле novice_classical_30_0_0.
+[MatchMaking] Игра be680eee создана: 5782120726 (W) vs 8463157443 (B), ставка: $0.00, время: 1800+0
+INFO:     172.31.74.226:47768 - "POST /webhook/M22021984m HTTP/1.1" 200 OK
+INFO:     172.31.74.226:47544 - "GET /web/index.html?mid=be680eee&token=150b1422647640f89e32d041d75635ca HTTP/1.1" 200 OK
+INFO:     172.31.74.226:47544 - "GET /web/style.css HTTP/1.1" 200 OK
+INFO:     172.31.74.226:47544 - "GET /web/app.js?v=20251106_local HTTP/1.1" 200 OK
+INFO:     172.31.74.226:47546 - "WebSocket /ws/be680eee?token=150b1422647640f89e32d041d75635ca&fp=eyJ1c2VyQWdlbnQiOiJNb3ppbGxhLzUuMCAoV2luZG93cyBOVCAxMC4wOyBXaW42" [accepted]
+[WS Load] Матч be680eee не в кэше. Загрузка из БД...
+INFO:     connection open
+[WS Load] Матч be680eee загружен и добавлен в 'горячий' кэш.
+[SECURITY] Captcha disabled - allowing connection
+[WS Auth] Игрок 5782120726 (цвет: w) успешно вошел по токену в матч be680eee.
+connection open for mid=be680eee, uid=5782120726. Total sockets: 1
+[WS Connect] be680eee: Игрок (white) вернулся.
+[WS Connect] User 5782120726 connected to be680eee as color: w
+[WS Connect] Match status: W_conn=True, B_conn=False
+[WS Wait] be680eee: Белые ждут. Запускаю 60-сек таймер для Черных.
+[Disconnect] be680eee: Таймер 60 сек. запущен для Black.
+INFO:     172.31.74.226:47544 - "GET /web/index.html?mid=be680eee&token=f11d6eb6552249e29777f37c6b95f307 HTTP/1.1" 200 OK
+INFO:     172.31.74.226:47544 - "GET /web/style.css HTTP/1.1" 200 OK
+INFO:     172.31.74.226:47544 - "GET /web/app.js?v=20251106_local HTTP/1.1" 200 OK
+INFO:     172.31.74.226:44968 - "WebSocket /ws/be680eee?token=f11d6eb6552249e29777f37c6b95f307&fp=eyJ1c2VyQWdlbnQiOiJNb3ppbGxhLzUuMCAoTGludXg7IEFuZHJvaWQgMTY7IEsp" [accepted]
+[WS Load] Матч be680eee найден в 'горячем' кэше (уже активен).
+[SECURITY] Captcha disabled - allowing connection
+INFO:     connection open
+[WS Auth] Игрок 8463157443 (цвет: b) успешно вошел по токену в матч be680eee.
+connection open for mid=be680eee, uid=8463157443. Total sockets: 2
+[WS Connect] be680eee: Игрок (black) вернулся.
+[WS Connect] User 8463157443 connected to be680eee as color: b
+[WS Connect] Match status: W_conn=True, B_conn=True
+[Disconnect] be680eee: Игрок (black) успел вернуться. Таймер отменен.
+[WS Start] Оба игрока подключены к be680eee
+[WS Start] ✅ game_loop запущен для be680eee
+[Timer] Game loop started for be680eee
+[WS Start] ✅ game_start отправлен всем для be680eee
+👁 [Telemetry] Игрок 8463157443 (b) покинул вкладку (blur).
+[WS] Receive error for 8463157443: (1001, '')
+[WS] Player 8463157443 (black) disconnected. Remaining: W=True, B=False
+[WS] A player disconnected from be680eee. Pausing main game timer.
+[Disconnect] be680eee: Запускаю 60-сек. таймер для black...
+[Disconnect] be680eee: Таймер 60 сек. запущен для Black.
+[Timer] Game loop for be680eee cancelled.
+[Timer] Game loop stopped for be680eee
+[Disconnect] be680eee: Таймер 60 сек. запущен для Black.
+INFO:     connection closed
+INFO:     172.31.74.226:53920 - "WebSocket /ws/be680eee?token=f11d6eb6552249e29777f37c6b95f307&fp=eyJ1c2VyQWdlbnQiOiJNb3ppbGxhLzUuMCAoTGludXg7IEFuZHJvaWQgMTY7IEsp" [accepted]
+[WS Load] Матч be680eee найден в 'горячем' кэше (уже активен).
+[SECURITY] Captcha disabled - allowing connection
+INFO:     connection open
+[WS Auth] Игрок 8463157443 (цвет: b) успешно вошел по токену в матч be680eee.
+connection open for mid=be680eee, uid=8463157443. Total sockets: 2
+[WS Connect] be680eee: Игрок (black) вернулся.
+[WS Connect] User 8463157443 connected to be680eee as color: b
+[WS Connect] Match status: W_conn=True, B_conn=True
+[Disconnect] be680eee: Игрок (black) успел вернуться. Таймер отменен.
+[WS Start] Оба игрока подключены к be680eee
+[WS Start] ✅ game_loop запущен для be680eee
+[Timer] Game loop started for be680eee
+[WS Start] ✅ game_start отправлен всем для be680eee
+[Timer] Game loop for be680eee cancelled.
+[Timer] Game loop stopped for be680eee
+[Finalize] Матч be680eee удален из словаря 'matches'.
+[Finalize] Блокировка finalize_lock:be680eee освобождена
+[Mouse Telemetry] Saved for 5782120726: 36 movements, linearity=0.723
+[Mouse Telemetry] Saved for 5782120726: 36 movements, linearity=0.723
+[WS] Player 5782120726 (white) disconnected. Remaining: W=False, B=True
+[Disconnect] be680eee: Запускаю 60-сек. таймер для white...
+ERROR:    Exception in ASGI application
+Traceback (most recent call last):
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py", line 244, in run_asgi
+    result = await self.app(self.scope, self.asgi_receive, self.asgi_send)  # type: ignore[func-returns-value]
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/uvicorn/middleware/proxy_headers.py", line 60, in __call__
+    return await self.app(scope, receive, send)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/fastapi/applications.py", line 1134, in __call__
+    await super().__call__(scope, receive, send)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/starlette/applications.py", line 113, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/starlette/middleware/errors.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/starlette/middleware/base.py", line 103, in __call__
+    await self.app(scope, receive, send)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/starlette/routing.py", line 716, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/starlette/routing.py", line 736, in app
+    await route.handle(scope, receive, send)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/starlette/routing.py", line 364, in handle
+    await self.app(scope, receive, send)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/fastapi/routing.py", line 151, in app
+    await wrap_app_handling_exceptions(app, session)(scope, receive, send)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/fastapi/routing.py", line 148, in app
+    await func(session)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/fastapi/routing.py", line 463, in app
+    await dependant.call(**solved_result.values)
+  File "/home/runner/workspace/app/handlers/web_handlers.py", line 900, in ws_game
+    row_name = await conn_name.fetchrow("SELECT name FROM users WHERE tg_id=$1", uid)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/asyncpg/connection.py", line 748, in fetchrow
+    data = await self._execute(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/asyncpg/connection.py", line 1864, in _execute
+    result, _ = await self.__execute(
+                ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/asyncpg/connection.py", line 1961, in __execute
+    result, stmt = await self._do_execute(
+                   ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/asyncpg/connection.py", line 2012, in _do_execute
+    stmt = await self._get_statement(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/asyncpg/connection.py", line 432, in _get_statement
+    statement = await self._protocol.prepare(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "asyncpg/protocol/protocol.pyx", line 165, in prepare
+asyncpg.exceptions.UndefinedColumnError: column "name" does not exist
+[Disconnect] be680eee: Игра уже завершена, таймер не запускается.
+INFO:     connection closed
+[WS] Receive error for 8463157443: (1001, '')
+[WS] Player 8463157443 (black) disconnected. Remaining: W=False, B=False
+[Disconnect] be680eee: Запускаю 60-сек. таймер для black...
+[Disconnect] be680eee: Игра уже завершена, таймер не запускается.
+INFO:     connection closed
+INFO:     172.31.74.226:55826 - "GET /web/index.html?mid=be680eee HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55826 - "GET /web/style.css HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55826 - "GET /web/app.js?v=20251106_local HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55826 - "GET /web/static/img/wP.png HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55826 - "GET /web/static/img/bR.png HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55826 - "GET /web/static/img/bP.png HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55832 - "GET /web/static/img/wN.png HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55832 - "GET /web/static/img/wB.png HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55826 - "GET /web/static/img/wR.png HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55826 - "GET /web/static/img/wK.png HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55826 - "GET /web/static/img/wQ.png HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55826 - "GET /web/static/img/bN.png HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55826 - "GET /web/static/img/bB.png HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55846 - "WebSocket /ws/be680eee?stored_uid=5782120726&fp=eyJ1c2VyQWdlbnQiOiJNb3ppbGxhLzUuMCAoV2luZG93cyBOVCAxMC4wOyBXaW42" [accepted]
+[WS Load] Матч be680eee не в кэше. Загрузка из БД...
+INFO:     connection open
+INFO:     172.31.74.226:55832 - "GET /web/static/img/bQ.png HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55860 - "GET /web/static/img/bK.png HTTP/1.1" 200 OK
+[WS] be680eee - это завершенная игра. Разрешаем переподключение для реванша.
+[SECURITY] Captcha disabled - allowing connection
+INFO:     172.31.74.226:55832 - "GET /favicon.ico HTTP/1.1" 200 OK
+INFO:     connection closed
