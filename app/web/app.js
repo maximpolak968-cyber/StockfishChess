@@ -418,10 +418,15 @@ function connect() {
     const msg = JSON.parse(e.data);
 
     if (msg.type === 'game_start' || msg.type === 'game_resume') {
+      console.log('[WS] Получен game_start/resume, игра начинается!');
       isGameLive = true;
       startMouseTracking();
       clearDisconnectTimer();
-      if (msg.white_player && msg.black_player) updatePlayerNames(msg.white_player, msg.black_player);
+      
+      if (msg.white_player && msg.black_player) {
+        updatePlayerNames(msg.white_player, msg.black_player);
+      }
+      
       if (msg.white_time != null && msg.black_time != null) {
         if (!clockWhiteEl) {
           clockWhiteEl = document.getElementById('clock_w');
@@ -430,6 +435,13 @@ function connect() {
         clockWhiteEl.textContent = formatTime(msg.white_time);
         clockBlackEl.textContent = formatTime(msg.black_time);
       }
+      
+      // ✅ ВКЛЮЧАЕМ КНОПКИ для активных игроков
+      if (amPlayer && !isEnded) {
+        document.getElementById('resignBtn').disabled = false;
+        document.getElementById('drawBtn').disabled = false;
+      }
+      
       updateStatus();
       setTimeout(fitBoard, 0);
       return;
