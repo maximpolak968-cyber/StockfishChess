@@ -1039,7 +1039,24 @@ async def cmd_invite(m: types.Message):
                 return
     # --- (Конец) Блок проверки банов ---
 
-    # --- (Начало) Блок очистки старых приглашений/очередей (без изменений) ---
+    # --- (Начало) Блок очистки старых приглашений/очередей ---
+    # Сначала очищаем старые приглашения автоматически
+    conn_cleanup = await db_connect()
+    try:
+        existing = await conn_cleanup.fetchrow(
+            "SELECT match_id FROM games WHERE black_tg_id = $1 AND result IS NULL",
+            user_id_str
+        )
+        if existing:
+            old_mid = existing['match_id']
+            await conn_cleanup.execute("DELETE FROM games WHERE match_id = $1", old_mid)
+            print(f"[Invite] Автоматически удалено старое приглашение {old_mid} для {user_id_str}")
+    except Exception as e:
+        print(f"[TG] Ошибка /invite cleanup: {e}")
+    finally:
+        await db_release(conn_cleanup)
+
+    # Проверяем очередь
     waiting_pools = await load_waiting_pool()
     for pool, player_data in waiting_pools.items():
         if player_data and player_data["user_id"] == user.id:
