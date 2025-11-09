@@ -77,10 +77,11 @@ async def setup_bot_commands():
 
 # 4. Lifespan: стартап и шутдаун
 @asynccontextmanager
-async def lifespan(app_instance: FastAPI):
+async def lifespan(app: FastAPI):
+    """Запуск и остановка приложения."""
     print("--- Запуск приложения ---")
 
-    # Postgres
+    # Инициализация БД
     await init_db()
     await _run_db_migration()
 
@@ -102,8 +103,38 @@ async def lifespan(app_instance: FastAPI):
 
     await bot.delete_webhook(drop_pending_updates=False)
     webhook_url = f"{PUBLIC_BASE.rstrip('/')}/webhook/{WEBHOOK_SECRET}"
-    await bot.set_webhook(webhook_url)
-    print(f"[Bot] Webhook установлен: {webhook_url}")
+
+    # Проверяем текущий вебхук
+    max_retries = 3
+    retry_delay = 1
+
+    for attempt in range(max_retries):
+        try:
+            current_webhook = await bot.get_webhook_info()
+
+            # Если вебхук уже установлен правильно - пропускаем
+            if current_webhook.url == webhook_url:
+                print(f"[Telegram] Вебхук уже установлен: {webhook_url}")
+                break
+
+            # Устанавливаем новый вебхук
+            await bot.set_webhook(webhook_url)
+            print(f"[Telegram] Вебхук установлен: {webhook_url}")
+            break
+
+        except Exception as e:
+            if "retry after" in str(e).lower() or "flood control" in str(e).lower():
+                if attempt < max_retries - 1:
+                    wait_time = retry_delay * (2 ** attempt)  # Экспоненциальная задержка
+                    print(f"[Telegram] Rate limit. Ожидание {wait_time} сек...")
+                    await asyncio.sleep(wait_time)
+                else:
+                    print(f"[Telegram] ⚠️ Не удалось установить вебхук после {max_retries} попыток. Продолжаем работу.")
+                    print(f"[Telegram] Текущий вебхук: {current_webhook.url if 'current_webhook' in locals() else 'unknown'}")
+            else:
+                print(f"[Telegram] Ошибка установки вебхука: {e}")
+                raise
+
     await setup_bot_commands()
 
     # Stockfish-анализ
