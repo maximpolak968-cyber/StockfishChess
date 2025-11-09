@@ -14,6 +14,7 @@ let lastServerTime = { white: 1800, black: 1800 };
 let uid = null;
 let matchId = null;
 let authToken = null;
+let captchaPassed = false;
 
 // --- ⚠️ БЛОК (ДЕТЕКЦИЯ СМЕНЫ ВКЛАДКИ) ⚠️ ---
 document.addEventListener('visibilitychange', () => {
@@ -44,11 +45,30 @@ if (!uid) {
 
 console.log('Match ID:', matchId, 'UID:', uid);
 
-// Инициализация: сразу подключаемся
+// Инициализация: проверяем капчу
 async function initApp() {
   try {
-    console.log('Initializing WebSocket connection...');
-    initWebSocket();
+    console.log('Checking match info...');
+    const response = await fetch(`/api/match_info/${matchId}`);
+    const data = await response.json();
+
+    if (!data.success) {
+      alert('Ошибка загрузки игры: ' + (data.error || 'Unknown'));
+      return;
+    }
+
+    console.log('Match info:', data);
+
+    const isReplitDev = location.hostname.includes('replit.dev');
+
+    if (data.is_bot_game || isReplitDev) {
+      console.log(isReplitDev ? '[SECURITY] Captcha skipped for Replit dev domain' : '[SECURITY] Bot game detected, skipping captcha');
+      captchaPassed = true;
+      initWebSocket();
+    } else {
+      console.log('Human game detected - captcha required but not implemented');
+      alert('Извините, игры против людей временно недоступны. Попробуйте игру с ботом через команду /bot');
+    }
   } catch (err) {
     console.error('Init error:', err);
     alert('Ошибка загрузки игры. Попробуйте обновить страницу.');
