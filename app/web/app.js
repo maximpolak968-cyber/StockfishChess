@@ -461,17 +461,18 @@ function connect() {
         opponentId = (myColor === 'w') ? msg.black_player.id : msg.white_player.id;
       }
 
-      // ❗️ ИСПРАВЛЕНИЕ: Активируем кнопки (для бота скрываем ничью)
+      // ❗️ ИСПРАВЛЕНИЕ: Активируем кнопки (для бота скрываем ничью и реванш)
       const resignBtn = document.getElementById('resignBtn');
       const drawBtn = document.getElementById('drawBtn');
       const rematchBtn = document.getElementById('rematchBtn');
 
       resignBtn.disabled = !amPlayer || isEnded;
 
-      // Для игры с ботом скрываем кнопку ничьи и реванша
+      // Для игры с ботом ВСЕГДА скрываем кнопку ничьи и реванша
       if (isBotGame) {
         drawBtn.style.display = 'none';
         rematchBtn.style.display = 'none';
+        rematchBtn.disabled = true;
       } else {
         drawBtn.style.display = 'inline-block';
         drawBtn.disabled = !amPlayer || isEnded;
@@ -621,11 +622,14 @@ function connect() {
       if (rematchBtn) {
         if (msg.is_bot_game === true) {
           rematchBtn.style.display = 'none';
+          rematchBtn.disabled = true;
         } else {
           rematchBtn.style.display = 'inline-block';
           rematchBtn.disabled = false;
         }
       }
+      
+      console.log('[Game Ended] Bot game:', msg.is_bot_game, 'Rematch button visible:', rematchBtn ? rematchBtn.style.display : 'N/A');
       return;
     }
 
