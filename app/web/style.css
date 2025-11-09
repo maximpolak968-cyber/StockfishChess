@@ -64,16 +64,16 @@ body {
     padding: 20px;
     gap: 12px;
   }
-  
+
   .panel {
     padding: 14px 18px;
   }
-  
+
   .clock {
     font-size: 26px;
     min-width: 110px;
   }
-  
+
   .player-name {
     font-size: 16px;
   }
@@ -84,11 +84,11 @@ body {
   .app {
     padding: 30px;
   }
-  
+
   .panel {
     padding: 16px 22px;
   }
-  
+
   .clock {
     font-size: 28px;
     min-width: 120px;
@@ -269,24 +269,40 @@ body {
   align-items: center;
 }
 
-.board-wrap { 
-  display:flex; 
-  justify-content:center; 
-  align-items:center; 
-  touch-action:none; 
-  overscroll-behavior:contain; 
-  -webkit-user-select:none; 
-  user-select:none;
-  padding: 4px;
-  min-height: 0;
+/* Обертка доски */
+.board-wrap {
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  position: relative;
+  min-height: 300px; /* Минимальная высота для предотвращения коллапса */
 }
 
-#board { 
-  width: min(95vw, 420px); /* Мобильные: адаптивно */
-  max-width: 420px;
+/* Критические стили для доски */
+#board {
+  width: 95vw;
+  max-width: 100%;
   margin: 0 auto;
-  filter: brightness(1.02);
-  aspect-ratio: 1 / 1; /* Всегда квадратная */
+  touch-action: none; /* Важно для drag & drop на мобильных */
+}
+
+/* Убедимся что клетки доски видимы */
+.board-b72b1 {
+  border: 2px solid #404040;
+}
+
+.white-1e1d7, .black-3c85d {
+  box-sizing: border-box;
+}
+
+/* Фигуры должны быть кликабельны */
+.piece-417db {
+  cursor: grab;
+  user-select: none;
+}
+
+.piece-417db:active {
+  cursor: grabbing;
 }
 
 /* Планшеты: средний размер */
@@ -572,52 +588,52 @@ button:disabled {
     padding: 8px;
     grid-template-rows: auto auto auto 1fr auto auto;
   }
-  
+
   .player-name {
     font-size:13px;
     max-width: 150px;
   } 
-  
+
   .clock {
     font-size:20px;
     padding: 6px 12px;
     min-width: 90px;
   }
-  
+
   .panel {
     padding: 10px 12px;
     min-height: 48px;
   }
-  
+
   .controls {
     gap: 8px;
     padding: 10px;
     min-height: 52px;
     flex-wrap: nowrap;
   }
-  
+
   button {
     padding: 10px 16px;
     font-size: 12px;
     white-space: nowrap;
   }
-  
+
   .modal-content {
     padding: 20px;
     width: 90%;
     max-width: 400px;
   }
-  
+
   .modal-content h3 {
     font-size: 20px;
   }
-  
+
   .status-card {
     padding: 8px 12px;
     font-size: 13px;
     min-height: 40px;
   }
-  
+
   .board-wrap {
     padding: 8px;
   }
@@ -629,21 +645,21 @@ button:disabled {
     min-width: 85px;
     padding: 5px 10px;
   }
-  
+
   .player-name {
     font-size: 12px;
     max-width: 120px;
   }
-  
+
   .panel {
     padding: 8px 10px;
   }
-  
+
   button {
     padding: 8px 12px;
     font-size: 11px;
   }
-  
+
   .controls {
     gap: 6px;
     padding: 8px;
@@ -655,12 +671,12 @@ button:disabled {
     width: min(85vw, 520px);
     max-width: 520px;
   }
-  
+
   .clock {
     font-size: 24px;
     padding: 8px 16px;
   }
-  
+
   .player-name {
     font-size: 15px;
   }

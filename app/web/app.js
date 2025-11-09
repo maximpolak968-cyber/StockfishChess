@@ -57,7 +57,13 @@ async function initApp() {
 
 // Проверяем загрузку библиотек перед инициализацией
 function checkLibrariesLoaded() {
-  const maxAttempts = 50; // 5 секунд (50 * 100мс)
+  console.log('🔍 Checking libraries...', {
+    Chess: typeof Chess,
+    Chessboard: typeof Chessboard,
+    jQuery: typeof $
+  });
+
+  const maxAttempts = 100; // 10 секунд (100 * 100мс)
   let attempts = 0;
 
   const checkInterval = setInterval(() => {
@@ -67,10 +73,20 @@ function checkLibrariesLoaded() {
       clearInterval(checkInterval);
       console.log('✅ All libraries loaded successfully');
       initApp();
-    } else if (attempts >= maxAttempts) {
-      clearInterval(checkInterval);
-      console.error('❌ Failed to load chess libraries');
-      alert('Ошибка загрузки библиотек. Пожалуйста, обновите страницу.');
+    } else {
+      if (attempts % 10 === 0) {
+        console.log(`⏳ Still waiting for libraries... (${attempts}/100)`, {
+          Chess: typeof Chess,
+          Chessboard: typeof Chessboard,
+          jQuery: typeof $
+        });
+      }
+      
+      if (attempts >= maxAttempts) {
+        clearInterval(checkInterval);
+        console.error('❌ Failed to load chess libraries after 10 seconds');
+        alert('Ошибка загрузки библиотек шахмат.\n\nПроверьте:\n1. Интернет-соединение\n2. Попробуйте обновить страницу (F5)\n3. Очистите кэш браузера');
+      }
     }
   }, 100);
 }
@@ -244,17 +260,36 @@ function handleSnapshot(data) {
   // Проверяем что элемент доски существует
   const boardElement = document.getElementById('board');
   if (!boardElement) {
-    console.error('Board element not found!');
+    console.error('❌ Board element #board not found in DOM!');
     alert('Ошибка: элемент доски не найден.');
     return;
   }
 
+  // Уничтожаем старую доску если она существует
+  if (board && typeof board.destroy === 'function') {
+    console.log('🔄 Destroying old board instance...');
+    board.destroy();
+    board = null;
+  }
+
   try {
+    console.log('🎯 Creating board with config:', {
+      draggable: config.draggable,
+      orientation: config.orientation,
+      position: config.position?.substring(0, 20) + '...'
+    });
+    
     board = Chessboard('board', config);
     console.log('✅ Board initialized successfully');
+    
+    // Проверяем что доска реально создалась
+    if (!board) {
+      throw new Error('Board object is null after creation');
+    }
   } catch (e) {
-    console.error('Error creating chessboard:', e);
-    alert('Ошибка создания доски. Обновите страницу.');
+    console.error('❌ Error creating chessboard:', e);
+    console.error('Stack trace:', e.stack);
+    alert('Ошибка создания доски: ' + e.message + '\n\nОбновите страницу (F5)');
     return;
   }
 
@@ -300,13 +335,19 @@ function handleOpponentDisconnected(data) {
 }
 
 function handleGameResume(data) {
-  console.log('Game resumed. Refreshing board...');
+  console.log('🔄 Game resumed. Refreshing board...', {
+    fen: data.fen?.substring(0, 30) + '...',
+    myColor: myColor,
+    amPlayer: amPlayer
+  });
 
   const fen = data.fen || 'start';
 
   // ✅ ИСПРАВЛЕНИЕ: Пересоздаем доску с правильной конфигурацией
   if (board && typeof board.destroy === 'function') {
+    console.log('Destroying old board...');
     board.destroy();
+    board = null;
   }
 
   // Создаем новую доску с СОХРАНЕННЫМИ настройками
@@ -317,11 +358,26 @@ function handleGameResume(data) {
     pieceTheme: '/web/static/img/{piece}.png',
     onDragStart: onDragStart,
     onDrop: onDrop,
-    onSnapEnd: onSnapEnd
+    onSnapEnd: onSnapEnd,
+    moveSpeed: 'fast',
+    snapbackSpeed: 500,
+    snapSpeed: 100
   };
 
-  board = Chessboard('board', config);
-  console.log('Board recreated on game_resume. draggable:', amPlayer, 'orientation:', myColor, 'fen:', fen);
+  console.log('Creating new board with config:', {
+    draggable: config.draggable,
+    orientation: config.orientation,
+    position: typeof config.position === 'string' ? config.position.substring(0, 20) : 'start'
+  });
+
+  try {
+    board = Chessboard('board', config);
+    console.log('✅ Board recreated successfully on game_resume');
+  } catch (e) {
+    console.error('❌ Failed to recreate board:', e);
+    alert('Ошибка восстановления доски. Обновите страницу.');
+    return;
+  }
 
   // ✅ Обновляем game.js движок
   if (fen !== 'start' && fen !== 'startpos') {
