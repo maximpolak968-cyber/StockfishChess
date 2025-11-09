@@ -924,6 +924,23 @@ async def ws_game(ws: WebSocket, mid: str,
                 finally:
                     await db_release(conn_name)
 
+                # ✅ НОВОЕ: Отправляем предложение реванша через WebSocket оппоненту (если он в игре)
+                opponent_link = white_link if opponent_id == new_white_tg else black_link
+                payload_rematch_offer = json.dumps({
+                    "type": "rematch_offer",
+                    "creator_name": creator_name,
+                    "stake_text": stake_text,
+                    "new_match_url": opponent_link
+                })
+                
+                # Проверяем, есть ли оппонент среди подключенных сокетов
+                opponent_in_game = False
+                for other_ws, other_uid in match.sockets.items():
+                    if other_uid == opponent_id:
+                        await other_ws.send_text(payload_rematch_offer)
+                        opponent_in_game = True
+                        print(f"[Rematch] Отправлено предложение реванша в игру для {opponent_id}")
+
                 # Уведомление создателю (текущий пользователь)
                 try:
                     my_color = "БЕЛЫМИ" if uid == new_white_tg else "ЧЁРНЫМИ"
@@ -939,10 +956,9 @@ async def ws_game(ws: WebSocket, mid: str,
                 except Exception as e:
                     print(f"[Rematch] Ошибка отправки уведомления создателю: {e}")
 
-                # Отправляем предложение оппоненту В БОТ (не WebSocket!)
+                # Отправляем предложение оппоненту В БОТ (дублируем для надежности)
                 try:
                     opponent_color = "БЕЛЫМИ" if opponent_id == new_white_tg else "ЧЁРНЫМИ"
-                    opponent_link = white_link if opponent_id == new_white_tg else black_link
 
                     await bot.send_message(
                         chat_id=int(opponent_id),
@@ -954,12 +970,13 @@ async def ws_game(ws: WebSocket, mid: str,
                 except Exception as e:
                     print(f"[Rematch] Ошибка отправки предложения оппоненту: {e}")
 
-                # Отправляем подтверждение через WebSocket
+                # Отправляем подтверждение через WebSocket создателю
                 await ws.send_text(json.dumps({
-                    "type": "rematch_pending"
+                    "type": "rematch_pending",
+                    "message": "Предложение реванша отправлено сопернику"
                 }))
 
-                print(f"[Rematch] Новая игра создана: {new_match_id} (W:{new_white_tg}, B:{new_black_tg}), Ставка: {stake_cents}")
+                print(f"[Rematch] Новая игра создана: {new_match_id} (W:{new_white_tg}, B:{new_black_tg}), Ставка: {stake_cents}, Оппонент в игре: {opponent_in_game}")
                 continue
 
             elif mtype == "telemetry":

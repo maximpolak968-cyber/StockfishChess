@@ -632,7 +632,17 @@ function connect() {
       // Показываем модальное окно с предложением реванша
       const rematchOfferModal = document.getElementById('rematchOfferModal');
       if (rematchOfferModal) {
+        // Обновляем текст модального окна с информацией о предложении
+        const modalText = rematchOfferModal.querySelector('p');
+        if (modalText && msg.creator_name) {
+          modalText.textContent = `${msg.creator_name} предлагает реванш! ${msg.stake_text || ''}`;
+        }
         rematchOfferModal.style.display = 'flex';
+        
+        // Сохраняем ссылку на новую игру для кнопки "Принять"
+        if (msg.new_match_url) {
+          window.rematchUrl = msg.new_match_url;
+        }
       }
       document.getElementById('status').textContent = '🔄 Соперник предлагает сыграть еще раз';
       return;
@@ -774,8 +784,18 @@ document.getElementById('rematchAcceptBtn').addEventListener('click', () => {
   const modal = document.getElementById('rematchOfferModal');
   modal.style.display = 'none';
 
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({type: 'rematch_accept'}));
+  // Если есть сохраненная ссылка на новую игру - переходим сразу
+  if (window.rematchUrl) {
+    if (ws) {
+      ws.close();
+      ws = null;
+    }
+    window.location.href = window.rematchUrl;
+  } else {
+    // Fallback на старую логику (если по каким-то причинам URL не передан)
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({type: 'rematch_accept'}));
+    }
   }
 });
 
