@@ -182,7 +182,12 @@ function sendMouseTelemetry() {
 // --- 🖱️ КОНЕЦ БЛОКА 🖱️ ---
 
 if (!matchId) {
+  console.error('[Init] No match ID provided');
   document.getElementById('status').textContent = 'Ошибка: не указан ID партии';
+} else {
+  console.log('[Init] Match ID:', matchId);
+  console.log('[Init] Auth token:', authToken ? 'present' : 'missing');
+  console.log('[Init] Stored UID:', storedUserId ? 'present' : 'missing');
 }
 const isPlayerSession = !!(authToken || storedUserId);
 
