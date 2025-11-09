@@ -32,6 +32,16 @@ This project is a competitive online chess platform delivered as a Telegram bot 
      - WebSocket only initializes after successful captcha or for BOT games
    - **Result**: Human games show captcha → verify → connect. BOT games auto-connect. No more loops.
 
+4. **Frontend Message Handlers & Database Fixes (November 9, 2025 - Session 2):**
+   - **Problem**: "Unknown message type: snapshot" and "Unknown message type: opponent_disconnected" errors
+   - **Root cause**: Frontend missing handlers for server messages; backend had residual tg_id_int references
+   - **Solution implemented**:
+     - Added `handleSnapshot(data)` in app.js (lines 260-313): Initializes Chess.js game, Chessboard, player names, timers, and enables resign/draw buttons for reconnecting players
+     - Added `handleOpponentDisconnected(data)` in app.js (lines 314-317): Shows timeout banner when opponent disconnects
+     - Fixed `set_rating()` in database.py: Removed all `tg_id_int` references, now uses `tg_id` (TEXT) throughout
+     - Fixed button ID mismatch: Event listeners now use correct camelCase IDs (`resignBtn`, `drawBtn`) matching HTML elements
+   - **Result**: Game reconnect fully functional. Players can rejoin games, see board state, and use all controls. No more NameError crashes.
+
 It enables players to find ELO-rated matches, play timed games, track performance, and manage in-game currency via a wallet system. Key features include stake-based matchmaking, an advanced anti-cheat system with Stockfish analysis, and comprehensive player statistics. The platform aims to provide a robust and fair online chess experience with integrated economic incentives and anti-fraud measures.
 
 ## User Preferences
