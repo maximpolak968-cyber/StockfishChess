@@ -63,6 +63,19 @@ This project is a competitive online chess platform delivered as a Telegram bot 
    - **Result**: BOT games complete successfully. Players can refresh page and continue playing. Clear Turnstile error messages with auto-retry.
    - **Note for deployment**: Add Replit domain (*.picard.replit.dev or custom domain) to Cloudflare Turnstile dashboard to fix error 400020.
 
+6. **Timer & UI Fixes (November 9, 2025 - Session 4):**
+   - **Problem**: BOT games show infinite captcha loading; Timers not updating; Desktop view requires scrolling
+   - **Root cause**: 
+     - Legacy BOT games missing is_bot_game flag in database
+     - Timer update function using wrong element IDs (white-time/black-time instead of clock_w/clock_b)
+     - Fixed-width layout on all screen sizes
+   - **Solution implemented**:
+     - **Database migration**: Added backfill migration to set is_bot_game=true for all games where black_tg_id='BOT' (database.py lines 366-375)
+     - **Timer fix**: Changed updateTimers() to use correct IDs clock_w and clock_b matching HTML elements (app.js lines 514-515)
+     - **Responsive design**: Added media queries for tablet (768px: 800px width) and desktop (1200px: 900px width) while keeping mobile at 100% (style.css lines 48-61)
+     - **Debug logging**: Added logging to /api/match_info endpoint to verify is_bot_game detection (web_handlers.py lines 69-72)
+   - **Result**: BOT games bypass captcha automatically. Timers update every 100ms. Desktop users see optimal width without scrolling.
+
 It enables players to find ELO-rated matches, play timed games, track performance, and manage in-game currency via a wallet system. Key features include stake-based matchmaking, an advanced anti-cheat system with Stockfish analysis, and comprehensive player statistics. The platform aims to provide a robust and fair online chess experience with integrated economic incentives and anti-fraud measures.
 
 ## User Preferences
