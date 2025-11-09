@@ -75,14 +75,14 @@ async def on_shutdown():
             print("[Bot] Сессия закрыта.")
     except Exception as e:
         print(f"[Bot] Ошибка при закрытии сессии: {e}")
-    
+
     # Закрываем database pool
     try:
         from app.core.database import close_db_pool
         await close_db_pool()
     except Exception as e:
         print(f"[Database] Ошибка при закрытии пула: {e}")
-    
+
     print("--- Все соединения закрыты ---")
 
 
@@ -111,5 +111,6 @@ class FSMStates(StatesGroup):
     # [REMATCH WITH STAKES]
     rematch_offer_enter_stake = State()
     rematch_counter_enter_stake = State()
-    waiting_for_rematch_stake = State()
-    waiting_for_time_control = State()
+
+    # --- Invite Custom Stake FSM State ---
+    waiting_for_invite_custom_stake = State()

@@ -707,6 +707,99 @@ async def cb_adm_dep_no(c: types.CallbackQuery):
                 int(uid),
                 f"⛔️ Запрос на пополнение {_to_usd(cents)} отклонен.\n\n"
                 f"Возможные причины:\n"
+
+
+# ✅ НОВЫЙ ОБРАБОТЧИК: Своя ставка для приглашения
+@router.callback_query(F.data.startswith("invite_custom_stake_"))
+async def cb_invite_custom_stake(c: types.CallbackQuery, state: FSMContext):
+    """Запрашивает ввод пользовательской ставки для приглашения"""
+    await c.answer()
+    time_code = c.data.replace("invite_custom_stake_", "")
+    
+    user_id_str = str(c.from_user.id)
+    balance, _ = await get_balance(user_id_str)
+    
+    await state.update_data(invite_time_code=time_code)
+    await state.set_state(FSMStates.waiting_for_invite_custom_stake)
+    
+    await c.message.edit_text(
+        f"✏️ <b>Введите свою ставку</b>\n\n"
+        f"💼 Ваш баланс: <b>${balance/100:.2f}</b>\n\n"
+        f"Введите сумму в долларах (например: 2.50 или 15)\n"
+        f"Минимум: $0.50\n"
+        f"Максимум: ${balance/100:.2f}\n\n"
+        f"Отправьте /cancel для отмены"
+    )
+
+@router.message(FSMStates.waiting_for_invite_custom_stake)
+async def process_invite_custom_stake(m: types.Message, state: FSMContext):
+    """Обрабатывает введенную пользовательскую ставку для приглашения"""
+    fsm_data = await state.get_data()
+    time_code = fsm_data.get("invite_time_code")
+    
+    if not time_code:
+        await m.answer("Ошибка: данные приглашения не найдены. Начните заново /invite")
+        await state.clear()
+        return
+    
+    user = m.from_user
+    if not user:
+        await m.answer("Ошибка идентификации")
+        await state.clear()
+        return
+    
+    user_id_str = str(user.id)
+    balance, _ = await get_balance(user_id_str)
+    
+    # Парсим ввод пользователя
+    try:
+        stake_input = m.text.strip().replace('$', '').replace(',', '.')
+        stake_usd = float(stake_input)
+        stake_cents = int(stake_usd * 100)
+    except:
+        await m.answer(
+            "❌ Неверный формат суммы.\n\n"
+            "Пожалуйста, введите число (например: 2.50 или 15)\n"
+            "Попробуйте снова через /invite"
+        )
+        await state.clear()
+        return
+    
+    # Валидация
+    if stake_cents < 50:  # Минимум $0.50
+        await m.answer(
+            "❌ Минимальная ставка: $0.50\n\n"
+            "Попробуйте снова через /invite"
+        )
+        await state.clear()
+        return
+    
+    if stake_cents > balance:
+        await m.answer(
+            f"❌ Недостаточно средств\n\n"
+            f"Ставка: ${stake_cents/100:.2f}\n"
+            f"Ваш баланс: ${balance/100:.2f}\n\n"
+            f"Используйте /deposit для пополнения."
+        )
+        await state.clear()
+        return
+    
+    await state.clear()
+    
+    # Вызываем основной обработчик создания приглашения
+    await m.answer(f"✅ Ставка установлена: ${stake_cents/100:.2f}")
+    
+    # Создаем CallbackQuery-подобный объект для повторного использования логики
+    class FakeCallbackQuery:
+        def __init__(self, message, from_user, data):
+            self.message = message
+            self.from_user = from_user
+            self.data = data
+        async def answer(self): pass
+    
+    fake_callback = FakeCallbackQuery(m, user, f"invite_stake_{time_code}_{stake_cents}")
+    await cb_invite_stake(fake_callback)
+
                 f"• Неверная сумма\n"
                 f"• Некорректное подтверждение\n"
                 f"• Дублирующий платеж\n\n"
@@ -985,15 +1078,16 @@ async def cb_invite_time(c: types.CallbackQuery):
     time_code = c.data.replace("invite_time_", "")
     user_id = str(c.from_user.id)
 
-    # Показываем выбор ставки
+    # Показываем выбор ставки (5 фиксированных вариантов + своя ставка)
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🎯 Без ставки", callback_data=f"invite_stake_{time_code}_0")],
-        [InlineKeyboardButton(text="💵 $0.10", callback_data=f"invite_stake_{time_code}_10")],
-        [InlineKeyboardButton(text="💰 $0.50", callback_data=f"invite_stake_{time_code}_50")],
-        [InlineKeyboardButton(text="💎 $1.00", callback_data=f"invite_stake_{time_code}_100")],
+        [InlineKeyboardButton(text="🆓 Бесплатно", callback_data=f"invite_stake_{time_code}_0")],
+        [InlineKeyboardButton(text="💵 $1", callback_data=f"invite_stake_{time_code}_100")],
+        [InlineKeyboardButton(text="💰 $5", callback_data=f"invite_stake_{time_code}_500")],
+        [InlineKeyboardButton(text="💎 $10", callback_data=f"invite_stake_{time_code}_1000")],
+        [InlineKeyboardButton(text="✏️ Своя ставка", callback_data=f"invite_custom_stake_{time_code}")],
         [InlineKeyboardButton(text="🔙 Назад", callback_data="cmd_invite")]
     ])
-    await c.message.edit_text("Выберите ставку для игры:", reply_markup=kb)
+    await c.message.edit_text("💰 Выберите ставку для игры:", reply_markup=kb)
 
 @router.callback_query(F.data.startswith("invite_stake_"))
 async def cb_invite_stake(c: types.CallbackQuery):
