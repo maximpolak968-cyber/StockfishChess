@@ -599,9 +599,10 @@ async def ws_game(ws: WebSocket, mid: str,
                     board_copy.push(move)
                     expected_fen = board_copy.fen()
 
-                    # Сравниваем только первые 4 поля FEN (позиция, очередь, рокировка, взятие на проходе)
-                    expected_fen_short = ' '.join(expected_fen.split()[:4])
-                    client_fen_short = ' '.join(client_fen.split()[:4]) if client_fen else ''
+                    # Сравниваем только первые 3 поля FEN (позиция, очередь, рокировка)
+                    # Пропускаем поле en passant, так как разные движки могут его вычислять по-разному
+                    expected_fen_short = ' '.join(expected_fen.split()[:3])
+                    client_fen_short = ' '.join(client_fen.split()[:3]) if client_fen else ''
 
                     if client_fen_short and expected_fen_short != client_fen_short:
                         print(f"[SECURITY] FEN mismatch! Expected: {expected_fen_short}, got: {client_fen_short}")
