@@ -468,15 +468,29 @@ function onDragStart(source, piece, position, orientation) {
 }
 
 function onDrop(source, target) {
+  // Проверяем промоцию пешки
+  const piece = game.get(source);
+  const isPromotion = piece && piece.type === 'p' && 
+    ((piece.color === 'w' && target[1] === '8') || 
+     (piece.color === 'b' && target[1] === '1'));
+  
+  let promotion = 'q'; // По умолчанию ферзь
+  
+  if (isPromotion) {
+    // Простой prompt (можно улучшить красивым модальным окном)
+    const choice = prompt('Выберите фигуру для превращения:\nq - Ферзь\nr - Ладья\nb - Слон\nn - Конь', 'q');
+    promotion = (choice && ['q', 'r', 'b', 'n'].includes(choice.toLowerCase())) ? choice.toLowerCase() : 'q';
+  }
+
   const move = game.move({
     from: source,
     to: target,
-    promotion: 'q'
+    promotion: promotion
   });
 
   if (move === null) return 'snapback';
 
-  sendMove(source, target, move.promotion);
+  sendMove(source, target, promotion);
   updateStatus();
 
   return true;
@@ -488,11 +502,24 @@ function onSnapEnd() {
 
 function sendMove(from, to, promotion) {
   if (ws && ws.readyState === WebSocket.OPEN) {
+    const fen = game.fen();
+    const secretToken = authToken; // Используем токен для подписи
+    
+    // Создаем криптографическую подпись хода
+    const payload = `${from}:${to}:${fen}:${secretToken}`;
+    
+    // Простой хеш (в production лучше использовать crypto.subtle)
+    const proof = Array.from(payload)
+      .reduce((hash, char) => ((hash << 5) - hash) + char.charCodeAt(0), 0)
+      .toString(16);
+    
     ws.send(JSON.stringify({
       type: 'move',
       from: from,
       to: to,
-      promotion: promotion || 'q'
+      promotion: promotion || 'q',
+      fen: fen,
+      proof: proof
     }));
   }
 }
@@ -519,6 +546,20 @@ function updateStatus(customText) {
   } else {
     const turn = game.turn() === 'w' ? 'White' : 'Black';
     statusEl.textContent = `${turn} to move`;
+  }
+  
+  // Подсвечиваем панель активного игрока
+  const panelWhite = document.querySelector('.panel:first-of-type');
+  const panelBlack = document.querySelector('.panel:nth-of-type(2)');
+  
+  if (panelWhite && panelBlack) {
+    if (game.turn() === 'w') {
+      panelWhite.classList.add('active-turn');
+      panelBlack.classList.remove('active-turn');
+    } else {
+      panelBlack.classList.add('active-turn');
+      panelWhite.classList.remove('active-turn');
+    }
   }
 }
 

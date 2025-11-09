@@ -550,10 +550,6 @@ async def ws_game(ws: WebSocket, mid: str,
                     if match.fen == "startpos": board.set_fen(chess.STARTING_FEN)
                     else: board.set_fen(match.fen)
 
-                    # ❌ УДАЛЕНО: Неправильная проверка FEN
-                    # Клиент отправляет FEN ПОСЛЕ хода, а сервер сравнивал с FEN ДО хода
-                    # Защита обеспечивается проверкой легальности хода ниже
-
                     move_uci = f"{move_from}{move_to}{data.get('promotion', '')}"
                     move = chess.Move.from_uci(move_uci)
 
@@ -561,6 +557,20 @@ async def ws_game(ws: WebSocket, mid: str,
                     if move not in board.legal_moves:
                         print(f"[SECURITY] Illegal move attempt from {uid}: {move_uci} in position {match.fen}")
                         await ws.close(code=1008, reason="Illegal move")
+                        break
+                    
+                    # ✅ ДОПОЛНИТЕЛЬНАЯ ПРОВЕРКА: Сравниваем FEN результата с клиентом
+                    board_copy = board.copy()
+                    board_copy.push(move)
+                    expected_fen = board_copy.fen()
+                    
+                    # Сравниваем только первые 4 поля FEN (позиция, очередь, рокировка, взятие на проходе)
+                    expected_fen_short = ' '.join(expected_fen.split()[:4])
+                    client_fen_short = ' '.join(client_fen.split()[:4]) if client_fen else ''
+                    
+                    if client_fen_short and expected_fen_short != client_fen_short:
+                        print(f"[SECURITY] FEN mismatch! Expected: {expected_fen_short}, got: {client_fen_short}")
+                        await ws.close(code=1008, reason="FEN validation failed")
                         break
 
                     is_white_move = (board.turn == chess.WHITE)

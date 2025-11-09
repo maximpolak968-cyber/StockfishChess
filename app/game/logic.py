@@ -249,7 +249,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
     # ✅ НОВОЕ: Пропускаем игры с ботом из анализа
     is_bot_game = getattr(match, "is_bot_game", False)
     game_pgn = getattr(match, "pgn", "") or ""
-    
+
     if is_bot_game:
         print(f"[AntiCheat L2] Матч {match.id} - игра с ботом. Анализ пропущен.")
     else:
@@ -300,9 +300,11 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
             return
 
         if stake > 0 and match.white_tg and match.black_tg:
-            # ✅ НОВОЕ: Комиссия берется от ВСЕЙ суммы в игре (обе ставки)
+            # ✅ ИСПРАВЛЕНО: Комиссия рассчитывается правильно для малых ставок
             total_pot = stake * 2  # Всего в банке
-            fee = (total_pot * COMMISSION_BPS) // 10000  # 10% от всего банка
+            fee = int((total_pot * COMMISSION_BPS) / 10000.0)  # 10% от всего банка (используем float для точности)
+            if fee == 0 and COMMISSION_BPS > 0:
+                fee = 1  # Минимальная комиссия 1 цент
             winner_payout = total_pot - fee - stake  # Чистый выигрыш = весь банк - комиссия - своя ставка
 
             if result == "white":
@@ -403,7 +405,9 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
             # Вычисляем выигрыш/проигрыш для каждого игрока
             if stake > 0:
                 total_pot = stake * 2  # Всего в банке
-                fee = (total_pot * COMMISSION_BPS) // 10000  # 10% от всей суммы
+                fee = int((total_pot * COMMISSION_BPS) / 10000.0)  # 10% от всей суммы
+                if fee == 0 and COMMISSION_BPS > 0:
+                    fee = 1  # Минимальная комиссия 1 цент
                 winner_payout = total_pot - fee - stake  # Чистый выигрыш
 
                 if result == "white":

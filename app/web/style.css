@@ -72,13 +72,41 @@ body {
 /* Большие экраны: максимальный размер для комфортной игры */
 @media (min-width: 1200px) {
   .app {
-    max-width: 800px;
+    max-width: 900px;
   }
   
   #board {
-    width: min(60vw, 650px);
-    max-width: 650px;
+    width: min(55vw, 700px);
+    max-width: 700px;
   }
+  
+  .panel {
+    padding: 16px 22px;
+  }
+  
+  .clock {
+    font-size: 28px;
+    min-width: 120px;
+  }
+}
+
+/* Индикатор хода - подсветка активного игрока */
+.panel.active-turn {
+  border: 2px solid rgba(16, 185, 129, 0.6);
+  box-shadow: 
+    var(--shadow-sm),
+    0 0 20px rgba(16, 185, 129, 0.3);
+}
+
+.panel.active-turn::after {
+  content: '▶';
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 18px;
+  color: var(--ok);
+  animation: blink 1.5s infinite;
 }
 
 .panel { 
