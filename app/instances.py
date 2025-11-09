@@ -101,8 +101,10 @@ class FSMStates(StatesGroup):
     waiting_for_deposit_amount = State()
     waiting_for_withdraw_amount = State()
     # [MATCHMAKING]
+    waiting_for_time_control = State()
     waiting_for_stake_selection = State()
     waiting_for_custom_stake = State()
+    waiting_for_invite_custom_stake = State()
     # [ADMIN CREDIT & SETSTAKE]
     waiting_for_credit_id = State()
     waiting_for_credit_amount = State()

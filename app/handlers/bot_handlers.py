@@ -701,13 +701,22 @@ async def cb_adm_dep_no(c: types.CallbackQuery):
         await conn.execute("UPDATE wallet_tx SET status='rejected' WHERE id=$1 AND status='pending'", txid)
         await c.message.edit_text(c.message.text + "\n\n❌ Отклонено")
 
-        # ✅ НОВОЕ: Отправляем уведомление игроку
+        # Отправляем уведомление игроку
         try:
             await bot.send_message(
                 int(uid),
                 f"⛔️ Запрос на пополнение {_to_usd(cents)} отклонен.\n\n"
-                f"Возможные причины:\n"
+                f"Обратитесь к администратору для уточнения."
+            )
+        except Exception as e:
+            print(f"[TG] Не удалось отправить уведомление пользователю {uid}: {e}")
 
+        await c.answer("Отклонено")
+    except Exception as e:
+        print(f"[TG] Ошибка cb_adm_dep_no: {e}")
+        await c.answer(f"Ошибка: {e}", show_alert=True)
+    finally:
+        await db_release(conn)
 
 # ✅ НОВЫЙ ОБРАБОТЧИК: Своя ставка для приглашения
 @router.callback_query(F.data.startswith("invite_custom_stake_"))
@@ -799,21 +808,6 @@ async def process_invite_custom_stake(m: types.Message, state: FSMContext):
     
     fake_callback = FakeCallbackQuery(m, user, f"invite_stake_{time_code}_{stake_cents}")
     await cb_invite_stake(fake_callback)
-
-                f"• Неверная сумма\n"
-                f"• Некорректное подтверждение\n"
-                f"• Дублирующий платеж\n\n"
-                f"Попробуйте снова через /deposit"
-            )
-        except Exception as e:
-            print(f"[TG] Не удалось отправить уведомление игроку {uid}: {e}")
-
-        await c.answer("Rejected")
-    except Exception as e:
-         print(f"[TG] Ошибка cb_adm_dep_no: {e}")
-         await c.answer(f"Ошибка: {e}", show_alert=True)
-    finally:
-        await db_release(conn)
 
 @router.callback_query(F.data.startswith("adm_wd_ok_"))
 async def cb_adm_wd_ok(c: types.CallbackQuery):
