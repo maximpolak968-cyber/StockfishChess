@@ -629,22 +629,19 @@ function connect() {
     }
 
     if (msg.type === 'rematch_offer') {
-      // Показываем модальное окно с предложением реванша
-      const rematchOfferModal = document.getElementById('rematchOfferModal');
-      if (rematchOfferModal) {
-        // Обновляем текст модального окна с информацией о предложении
-        const modalText = rematchOfferModal.querySelector('p');
-        if (modalText && msg.creator_name) {
-          modalText.textContent = `${msg.creator_name} предлагает реванш! ${msg.stake_text || ''}`;
+      // Сразу переходим на новую игру без модального окна
+      document.getElementById('status').textContent = '✅ Реванш принят! Переходим к новой игре...';
+      if (msg.new_match_url) {
+        // Закрываем WebSocket перед переходом
+        if (ws) {
+          ws.close();
+          ws = null;
         }
-        rematchOfferModal.style.display = 'flex';
-        
-        // Сохраняем ссылку на новую игру для кнопки "Принять"
-        if (msg.new_match_url) {
-          window.rematchUrl = msg.new_match_url;
-        }
+        // Переходим на новую игру
+        setTimeout(() => {
+          window.location.href = msg.new_match_url;
+        }, 500);
       }
-      document.getElementById('status').textContent = '🔄 Соперник предлагает сыграть еще раз';
       return;
     }
 

@@ -274,6 +274,33 @@ async def cb_cmd_invite(c: types.CallbackQuery):
 
 @router.message(Command("invite"))
 async def cmd_invite(m: types.Message):
+    """Команда /invite - создание игры для друга с выбором времени"""
+    user = m.from_user
+    if not user:
+        await m.answer("Не удалось получить информацию о вас.")
+        return
+
+    user_id_str = str(user.id)
+    await ensure_user(user_id_str, user.full_name)
+
+    # Показываем выбор контроля времени
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⚡️ Блиц (3+0)", callback_data="invite_time_blitz_3_0")],
+        [InlineKeyboardButton(text="⚡️ Блиц (5+0)", callback_data="invite_time_blitz_5_0")],
+        [InlineKeyboardButton(text="⏱ Рапид (10+0)", callback_data="invite_time_rapid_10_0")],
+        [InlineKeyboardButton(text="⏱ Рапид (15+10)", callback_data="invite_time_rapid_15_10")],
+        [InlineKeyboardButton(text="🧐 Классика (30+0)", callback_data="invite_time_classical_30_0")],
+        [InlineKeyboardButton(text="❌ Отмена", callback_data="cmd_start")]
+    ])
+
+    await m.answer(
+        "🕒 <b>Выберите контроль времени для игры с другом</b>\n\n"
+        "После этого вы выберете ставку и получите ссылку-приглашение.",
+        reply_markup=kb
+    )
+
+@router.message(Command("invite"))
+async def cmd_invite(m: types.Message):
     """Команда /invite - Создать игру для друга"""
     user = m.from_user
     if not user:

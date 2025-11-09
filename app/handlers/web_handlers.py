@@ -435,7 +435,7 @@ async def ws_game(ws: WebSocket, mid: str,
     # ✅ ИСПРАВЛЕНО: Логика старта игры для ОБОИХ игроков
     if match.white_connected and match.black_connected and not match.ended:
         print(f"[WS Start] Оба игрока подключены к {match.id}")
-        
+
         # Блокируем ставки только один раз
         if not match.stake_locked_white or not match.stake_locked_black:
             await _try_lock_stakes()
@@ -464,14 +464,14 @@ async def ws_game(ws: WebSocket, mid: str,
                 "fen": match.fen,
                 "turn": match.turn
             })
-            
+
             # Отправляем ВСЕМ сокетам (включая только что подключившегося)
             print(f"[WS Start] Отправка game_start {len(match.sockets)} игрокам")
             await broadcast(match, payload_start)
             print(f"[WS Start] ✅ game_start отправлен всем для {match.id}")
         else:
             print(f"[WS Start] game_loop уже работает для {match.id} (is_running={match.is_running}, task={match.game_loop_task})")
-            
+
             # ✅ НОВОЕ: Если игра уже идет, отправляем game_start только что подключившемуся
             if match.is_running and ws in match.sockets:
                 white_player, black_player = await get_player_details(match)
@@ -932,7 +932,7 @@ async def ws_game(ws: WebSocket, mid: str,
                     "stake_text": stake_text,
                     "new_match_url": opponent_link
                 })
-                
+
                 # Проверяем, есть ли оппонент среди подключенных сокетов
                 opponent_in_game = False
                 for other_ws, other_uid in match.sockets.items():
@@ -943,12 +943,12 @@ async def ws_game(ws: WebSocket, mid: str,
 
                 # Уведомление создателю (текущий пользователь)
                 try:
-                    my_color = "БЕЛЫМИ" if uid == new_white_tg else "ЧЁРНЫМИ"
+                    my_color_text = "ЧЁРНЫМИ" if uid == new_white_tg else "БЕЛЫМИ" # Исправлена логика: если uid создателя = new_white_tg, то он теперь ЧЕРНЫЙ
                     my_link = white_link if uid == new_white_tg else black_link
 
                     await bot.send_message(
                         chat_id=int(uid),
-                        text=f"✅ Реванш создан! Вы играете {my_color}.\n\n{stake_text}\n🔗 Ссылка на игру:",
+                        text=f"✅ Реванш создан! Вы играете {my_color_text}.\n\n{stake_text}\n🔗 Ссылка на игру:",
                         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                             [InlineKeyboardButton(text="🎮 Играть", url=my_link)]
                         ])
@@ -958,13 +958,14 @@ async def ws_game(ws: WebSocket, mid: str,
 
                 # Отправляем предложение оппоненту В БОТ (дублируем для надежности)
                 try:
-                    opponent_color = "БЕЛЫМИ" if opponent_id == new_white_tg else "ЧЁРНЫМИ"
+                    opponent_color_text = "БЕЛЫМИ" if opponent_id == new_white_tg else "ЧЁРНЫМИ" # Исправлена логика: если opponent_id = new_white_tg, то он играет БЕЛЫМИ
+                    opponent_link_bot = white_link if opponent_id == new_white_tg else black_link
 
                     await bot.send_message(
                         chat_id=int(opponent_id),
-                        text=f"🎮 {creator_name} предлагает реванш! Вы играете {opponent_color}.\n\n{stake_text}\n🔗 Нажмите чтобы играть:",
+                        text=f"🎮 {creator_name} предлагает реванш! Вы играете {opponent_color_text}.\n\n{stake_text}\n🔗 Нажмите чтобы играть:",
                         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                            [InlineKeyboardButton(text="✅ Играть", url=opponent_link)]
+                            [InlineKeyboardButton(text="✅ Играть", url=opponent_link_bot)]
                         ])
                     )
                 except Exception as e:
