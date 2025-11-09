@@ -448,8 +448,11 @@ async def ws_game(ws: WebSocket, mid: str,
         finally:
             await conn.close()
 
-    # ✅ ИСПРАВЛЕНО: Логика старта игры для ОБОИХ игроков
-    if match.white_connected and match.black_connected and not match.ended:
+    # ✅ ИСПРАВЛЕНО: Логика старта игры - проверяем что оба игрока назначены И подключены
+    both_players_assigned = (match.white_tg is not None and match.black_tg is not None)
+    both_players_connected = (match.white_connected and match.black_connected)
+    
+    if both_players_assigned and both_players_connected and not match.ended:
         print(f"[WS Start] Оба игрока подключены к {match.id}")
 
         # Блокируем ставки только один раз
@@ -503,17 +506,22 @@ async def ws_game(ws: WebSocket, mid: str,
                 await ws.send_text(payload_start)
                 print(f"[WS Start] Отправил game_start переподключившемуся игроку")
 
-    elif match.white_connected and not match.black_connected:
+    elif both_players_assigned and match.white_connected and not match.black_connected:
         if not match.black_disconnect_task or match.black_disconnect_task.done():
             print(f"[WS Wait] {match.id}: Белые ждут. Запускаю 60-сек таймер для Черных.")
             match.black_disconnect_task = asyncio.create_task(_disconnect_countdown(match, 'black', bot_instance=bot, matches_dict=ACTIVE_MATCHES_IN_MEMORY))
         await ws.send_text(json.dumps({"type": "opponent_disconnected", "timeout": RECONNECT_GRACE_PERIOD_SEC}))
 
-    elif not match.white_connected and match.black_connected:
+    elif both_players_assigned and not match.white_connected and match.black_connected:
         if not match.white_disconnect_task or match.white_disconnect_task.done():
             print(f"[WS Wait] {match.id}: Черные ждут. Запускаю 60-сек таймер для Белых.")
             match.white_disconnect_task = asyncio.create_task(_disconnect_countdown(match, 'white', bot_instance=bot, matches_dict=ACTIVE_MATCHES_IN_MEMORY))
         await ws.send_text(json.dumps({"type": "opponent_disconnected", "timeout": RECONNECT_GRACE_PERIOD_SEC}))
+    
+    elif not both_players_assigned:
+        # Игра создана через /invite, но второй игрок еще не присоединился
+        print(f"[WS Wait] {match.id}: Ожидаем присоединения второго игрока (W:{match.white_tg}, B:{match.black_tg})")
+        await ws.send_text(json.dumps({"type": "waiting_for_opponent"}))
 
     try:
         while True:

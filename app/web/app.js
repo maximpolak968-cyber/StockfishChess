@@ -547,6 +547,12 @@ function connect() {
       return;
     }
 
+    if (msg.type === 'waiting_for_opponent') {
+      isGameLive = false;
+      document.getElementById('status').textContent = '⌛️ Ожидаем присоединения соперника...';
+      return;
+    }
+
     if (msg.type === 'opponent_disconnected') {
       isGameLive = false;
       clearDisconnectTimer();

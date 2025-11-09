@@ -911,6 +911,34 @@ async def process_invite_custom_stake(m: types.Message, state: FSMContext):
     fake_callback = FakeCallbackQuery(m, user, f"invite_stake_{time_code}_{stake_cents}")
     await cb_invite_stake(fake_callback)
 
+@router.callback_query(F.data.startswith("copy_invite_link_"))
+async def cb_copy_invite_link(c: types.CallbackQuery):
+    """Обработчик копирования ссылки приглашения"""
+    await c.answer()
+    
+    user_id = str(c.from_user.id)
+    
+    # Получаем ссылку из Redis
+    from app.instances import redis
+    invite_link = await redis.get(f"invite_link:{user_id}")
+    
+    if not invite_link:
+        await c.answer("❌ Ссылка устарела", show_alert=True)
+        return
+    
+    # Декодируем если это bytes
+    if isinstance(invite_link, bytes):
+        invite_link = invite_link.decode()
+    
+    # Отправляем ссылку в отдельном сообщении для удобного копирования
+    await c.message.answer(
+        f"📋 <b>Ссылка для друга:</b>\n\n"
+        f"<code>{invite_link}</code>\n\n"
+        f"Нажмите на ссылку чтобы скопировать"
+    )
+    
+    await c.answer("✅ Ссылка отправлена!", show_alert=False)
+
 @router.callback_query(F.data.startswith("invite_stake_"))
 async def cb_invite_stake(c: types.CallbackQuery):
     """Обработчик выбора ставки для приглашения"""
@@ -1026,21 +1054,26 @@ async def cb_invite_stake(c: types.CallbackQuery):
         stake_text = f"💰 Ставка: ${stake_cents/100:.2f}" if stake_cents > 0 else "🆓 Бесплатная игра"
         print(f"[Invite] Игрок {user_id} создал игру {match_id} (играет Черными, время {time_name}, ставка ${stake_cents/100:.2f})")
 
+        # Сохраняем ссылку в Redis для копирования
+        from app.instances import redis
+        await redis.setex(f"invite_link:{user_id}", 600, invite_link)
+
         await c.message.edit_text(
             f"✅ Игра создана!\n\n"
             f"🎯 Время: {time_name}\n"
             f"{stake_text}\n"
             f"🎨 Вы играете: ЧЁРНЫМИ\n\n"
-            f"📤 Отправьте эту ссылку другу:",
+            f"📤 Отправьте эту ссылку другу:\n"
+            f"<code>{invite_link}</code>",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="📋 Скопировать ссылку", url=invite_link)],
+                [InlineKeyboardButton(text="📋 Скопировать ссылку", callback_data=f"copy_invite_link_{match_id}")],
                 [InlineKeyboardButton(text="↩️ Назад", callback_data="cmd_invite")]
             ])
         )
         # Отправляем кнопку для создателя игры
         my_color_text = "Чёрными" # Создатель всегда играет Черными в этом сценарии
         kb_creator_play = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=f"♟ Играть {my_color_text} (когда друг примет)", url=game_link(match_id, token=white_token))]
+            [InlineKeyboardButton(text=f"♟ Играть {my_color_text} (когда друг примет)", url=game_link(match_id, token=black_token))]
         ])
         await c.message.answer("Это ваша кнопка для входа в игру:", reply_markup=kb_creator_play)
     except Exception as e:
