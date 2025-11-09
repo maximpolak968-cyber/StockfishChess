@@ -180,7 +180,11 @@ class CallbackQueryLoggingMiddleware(BaseMiddleware):
             raise
 dp.callback_query.middleware(CallbackQueryLoggingMiddleware())
 
-# 6. Регистрируем маршруты Telegram
+# 6. Rate Limiting Middleware
+from app.middleware.rate_limit import rate_limit_middleware
+app.middleware("http")(rate_limit_middleware)
+
+# 7. Регистрируем маршруты Telegram
 dp.include_router(tg_router)
 
 # 7. Статика и отдача web-файлов

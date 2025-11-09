@@ -22,17 +22,23 @@ async def get_bot_move(fen: str) -> Optional[str]:
         Ход в формате UCI (например, "e2e4") или None при ошибке
     """
     process = None
+    start_time = time.time()
+    
     try:
-        # Запускаем Stockfish с таймаутом
-        process = await asyncio.wait_for(
-            asyncio.create_subprocess_exec(
-                STOCKFISH_PATH,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
-            ),
-            timeout=5.0
-        )
+        # ✅ УЛУЧШЕНИЕ: Жесткий таймаут на весь процесс (20 сек максимум)
+        async def _get_move_with_timeout():
+            nonlocal process
+            
+            # Запускаем Stockfish с таймаутом
+            process = await asyncio.wait_for(
+                asyncio.create_subprocess_exec(
+                    STOCKFISH_PATH,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE
+                ),
+                timeout=3.0
+            )
 
         # Отправляем команды по очереди и читаем вывод
         commands = [

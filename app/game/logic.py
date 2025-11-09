@@ -225,285 +225,286 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
     try:
         match.ended = True
         match.is_running = False
-    if match.game_loop_task:
-        match.game_loop_task.cancel()
-        match.game_loop_task = None
+        if match.game_loop_task:
+            match.game_loop_task.cancel()
+            match.game_loop_task = None
 
-    # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await' (для Redis)
-    await delete_game_state(match.id)
-    if matches_dict is not None and match.id in matches_dict:
-        del matches_dict[match.id]
-        print(f"[Finalize] Матч {match.id} удален из словаря 'matches'.")
+        # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await' (для Redis)
+        await delete_game_state(match.id)
+        if matches_dict is not None and match.id in matches_dict:
+            del matches_dict[match.id]
+            print(f"[Finalize] Матч {match.id} удален из словаря 'matches'.")
 
-    if not (match.white_tg and match.black_tg):
-        print(f"[Finalize] Ошибка: в матче {match.id} отсутствуют ID игроков. (Возможно, отменен /invite)")
-        return
-
-    # 1. Сохраняем время ходов в БД
-    if match.move_times:
-        conn_mv = await db_connect()
-        try:
-            moves_data = [
-                # ❗️ ИЗМЕНЕНИЕ: executemany ожидает кортежи
-                (m['match_id'], m['tg_id'], m['color'], m['move_number'], m['move_san'], m['duration_ms'])
-                for m in match.move_times
-            ]
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N'
-            await conn_mv.executemany(
-                "INSERT INTO game_moves (match_id, tg_id, color, move_number, move_san, duration_ms) VALUES ($1, $2, $3, $4, $5, $6)",
-                moves_data
-            )
-            print(f"[Finalize] Сохранено {len(moves_data)} записей о времени ходов для матча {match.id}.")
-        except Exception as e:
-            print(f"!!! Ошибка записи game_moves в БД: {e}")
-        finally:
-            await conn_mv.close()
-
-    # 2. Ставим в очередь на CPL-анализ (Anti-Cheat)
-    # ✅ НОВОЕ: Пропускаем игры с ботом из анализа
-    is_bot_game = getattr(match, "is_bot_game", False)
-    game_pgn = getattr(match, "pgn", "") or ""
-
-    if is_bot_game:
-        print(f"[AntiCheat L2] Матч {match.id} - игра с ботом. Анализ пропущен.")
-    else:
-        if game_pgn:
-            move_count = 0
-            try:
-                pgn_io = io.StringIO(game_pgn)
-                game_for_count = chess.pgn.read_game(pgn_io)
-                if game_for_count:
-                    move_count = len(list(game_for_count.mainline_moves()))
-            except Exception:
-                pass 
-
-            should_analyze = False
-            if move_count >= MIN_MOVES_FOR_ANALYSIS:
-                should_analyze = True
-            elif "мат" in reason_suffix:
-                should_analyze = True
-
-            if should_analyze:
-                conn_anl = await db_connect()
-                try:
-                    # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2', 'INSERT OR IGNORE' -> 'ON CONFLICT ... DO NOTHING'
-                    await conn_anl.execute(
-                        "INSERT INTO analysis_queue(match_id, pgn) VALUES ($1, $2) ON CONFLICT (match_id) DO NOTHING",
-                        match.id, game_pgn # ❗️ ИСПРАВЛЕНИЕ: Убраны скобки
-                    )
-                    print(f"[AntiCheat L2] ...Матч {match.id} (PGN: {game_pgn[:50]}...) добавлен в очередь.")
-                except Exception as e:
-                    print(f"[AntiCheat L2] Ошибка добавления в очередь: {e}")
-                finally:
-                    await conn_anl.close()
-            else:
-                print(f"[AntiCheat L2] Матч {match.id} короткий ({move_count} ходов, {reason_suffix}). CPL-анализ пропущен.")
-
-    # 3. Рассчитываем ставки (Wallet)
-    conn_wlt = await db_connect()
-    try:
-        # ✅ БЛОКИРУЕМ строку для предотвращения race condition
-        row_wlt = await conn_wlt.fetchrow("SELECT stake_cents, settled FROM games WHERE match_id=$1", match.id)
-        stake = int(row_wlt['stake_cents'] or 0) if row_wlt else 0
-        settled = int(row_wlt['settled'] or 0) if row_wlt else 0
-
-        # ✅ ПРОВЕРЯЕМ что еще не рассчитано
-        if settled != 0:
-            print(f"[WALLET] Матч {match.id} уже рассчитан (settled={settled}). Пропускаем.")
-            await conn_wlt.close()
+        if not (match.white_tg and match.black_tg):
+            print(f"[Finalize] Ошибка: в матче {match.id} отсутствуют ID игроков. (Возможно, отменен /invite)")
             return
 
-        if stake > 0 and match.white_tg and match.black_tg:
-            # ✅ ИСПРАВЛЕНО: Комиссия рассчитывается правильно для малых ставок
-            total_pot = stake * 2  # Всего в банке
-            fee = int((total_pot * COMMISSION_BPS) / 10000.0)  # 10% от всего банка (используем float для точности)
-            if fee == 0 and COMMISSION_BPS > 0:
-                fee = 1  # Минимальная комиссия 1 цент
-            winner_payout = total_pot - fee - stake  # Чистый выигрыш = весь банк - комиссия - своя ставка
-
-            if result == "white":
-                # Белые выиграли
-                # 1. Разблокируем ставку белых (возврат своей ставки)
-                await wallet_unlock(match.white_tg, stake, match.id, "stake_release_winner")
-                # 2. Добавляем выигрыш (весь банк минус комиссия минус своя ставка)
-                await wallet_adjust(match.white_tg, winner_payout, "game_win", f"win {match.id}", match.id)
-                # 3. Ставка черных сгорает - вычитаем из locked_cents напрямую
-                await wallet_locked_deduct(match.black_tg, stake, match.id, f"loss {match.id}")
-
-            elif result == "black":
-                # Черные выиграли
-                # 1. Разблокируем ставку черных (возврат своей ставки)
-                await wallet_unlock(match.black_tg, stake, match.id, "stake_release_winner")
-                # 2. Добавляем выигрыш (весь банк минус комиссия минус своя ставка)
-                await wallet_adjust(match.black_tg, winner_payout, "game_win", f"win {match.id}", match.id)
-                # 3. Ставка белых сгорает - вычитаем из locked_cents напрямую
-                await wallet_locked_deduct(match.white_tg, stake, match.id, f"loss {match.id}")
-
-            else:
-                # Ничья - возвращаем обоим их ставки без комиссии
-                await wallet_unlock(match.white_tg, stake, match.id, "stake_release_draw")
-                await wallet_unlock(match.black_tg, stake, match.id, "stake_release_draw")
-
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-            await conn_wlt.execute("UPDATE games SET settled=1 WHERE match_id=$1", match.id)
-            print(f"[WALLET] Матч {match.id} рассчитан. stake={stake}, fee={fee}, result={result}")
-    except Exception as e:
-        print(f"[WALLET] Ошибка выплаты по матчу {match.id}: {e}")
-    finally:
-        await conn_wlt.close()
-
-    # 4. Рассчитываем ELO (❗️ функции get/set_rating уже переписаны)
-    rw = await get_rating(match.white_tg); rb = await get_rating(match.black_tg)
-    if result == "white":
-        new_rw, new_rb = elo_update(rw, rb, 1.0); result_text = "Победа белых"
-    elif result == "black":
-        new_rw, new_rb = elo_update(rw, rb, 0.0); result_text = "Победа чёрных"
-    else: # draw
-        new_rw, new_rb = elo_update(rw, rb, 0.5); result_text = "Ничья"
-
-    await set_rating(match.white_tg, new_rw); await set_rating(match.black_tg, new_rb)
-
-    # 5. Сохраняем результат в БД
-    conn_res = await db_connect()
-    try:
-        # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
-        async with conn_res.transaction():
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N', 'INSERT OR REPLACE' -> 'ON CONFLICT ... DO UPDATE'
-            await conn_res.execute(
-                """INSERT INTO results(match_id, white_tg_id, black_tg_id, result) 
-                   VALUES ($1, $2, $3, $4)
-                   ON CONFLICT (match_id) DO UPDATE SET
-                       white_tg_id = $2, black_tg_id = $3, result = $4
-                """, 
-                match.id, match.white_tg, match.black_tg, result
-            )
-
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N', CURRENT_TIMESTAMP -> NOW()
-            # ❗️❗️❗️ ИСПРАВЛЕНИЕ #2 (Убираем внешние скобки) ❗️❗️❗️
-            await conn_res.execute(
-                """UPDATE games SET 
-                   pgn=$1, result=$2, ts_end=NOW(), 
-                   total_blur_sec_w=$3, total_blur_sec_b=$4 
-                   WHERE match_id=$5""", 
-                game_pgn, result, 
-                match.total_blur_duration.get('w', 0.0), 
-                match.total_blur_duration.get('b', 0.0), 
-                match.id
-            )
-    except Exception as e:
-        print(f"[Finalize] Ошибка сохранения результатов: {e}")
-    finally:
-        await conn_res.close()
-
-    # 6. Уведомляем игроков в Telegram
-    if bot_instance:
-        try:
-            full_result_text = result_text + reason_suffix 
-
-            # Получаем информацию о ставке и комиссии
-            conn_balance = await db_connect()
+        # 1. Сохраняем время ходов в БД
+        if match.move_times:
+            conn_mv = await db_connect()
             try:
-                row_stake = await conn_balance.fetchrow("SELECT stake_cents FROM games WHERE match_id=$1", match.id)
-                stake = int(row_stake['stake_cents'] or 0) if row_stake else 0
-                fee = (stake * COMMISSION_BPS) // 10000
-
-                # Получаем балансы игроков
-                row_w = await conn_balance.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1", match.white_tg)
-                row_b = await conn_balance.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1", match.black_tg)
-
-                balance_w = int(row_w['balance_cents']) if row_w else 0
-                balance_b = int(row_b['balance_cents']) if row_b else 0
+                moves_data = [
+                    # ❗️ ИЗМЕНЕНИЕ: executemany ожидает кортежи
+                    (m['match_id'], m['tg_id'], m['color'], m['move_number'], m['move_san'], m['duration_ms'])
+                    for m in match.move_times
+                ]
+                # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N'
+                await conn_mv.executemany(
+                    "INSERT INTO game_moves (match_id, tg_id, color, move_number, move_san, duration_ms) VALUES ($1, $2, $3, $4, $5, $6)",
+                    moves_data
+                )
+                print(f"[Finalize] Сохранено {len(moves_data)} записей о времени ходов для матча {match.id}.")
+            except Exception as e:
+                print(f"!!! Ошибка записи game_moves в БД: {e}")
             finally:
-                await conn_balance.close()
+                await conn_mv.close()
 
-            # Вычисляем выигрыш/проигрыш для каждого игрока
-            if stake > 0:
+        # 2. Ставим в очередь на CPL-анализ (Anti-Cheat)
+        # ✅ НОВОЕ: Пропускаем игры с ботом из анализа
+        is_bot_game = getattr(match, "is_bot_game", False)
+        game_pgn = getattr(match, "pgn", "") or ""
+
+        if is_bot_game:
+            print(f"[AntiCheat L2] Матч {match.id} - игра с ботом. Анализ пропущен.")
+        else:
+            if game_pgn:
+                move_count = 0
+                try:
+                    pgn_io = io.StringIO(game_pgn)
+                    game_for_count = chess.pgn.read_game(pgn_io)
+                    if game_for_count:
+                        move_count = len(list(game_for_count.mainline_moves()))
+                except Exception:
+                    pass 
+
+                should_analyze = False
+                if move_count >= MIN_MOVES_FOR_ANALYSIS:
+                    should_analyze = True
+                elif "мат" in reason_suffix:
+                    should_analyze = True
+
+                if should_analyze:
+                    conn_anl = await db_connect()
+                    try:
+                        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2', 'INSERT OR IGNORE' -> 'ON CONFLICT ... DO NOTHING'
+                        await conn_anl.execute(
+                            "INSERT INTO analysis_queue(match_id, pgn) VALUES ($1, $2) ON CONFLICT (match_id) DO NOTHING",
+                            match.id, game_pgn # ❗️ ИСПРАВЛЕНИЕ: Убраны скобки
+                        )
+                        print(f"[AntiCheat L2] ...Матч {match.id} (PGN: {game_pgn[:50]}...) добавлен в очередь.")
+                    except Exception as e:
+                        print(f"[AntiCheat L2] Ошибка добавления в очередь: {e}")
+                    finally:
+                        await conn_anl.close()
+                else:
+                    print(f"[AntiCheat L2] Матч {match.id} короткий ({move_count} ходов, {reason_suffix}). CPL-анализ пропущен.")
+
+        # 3. Рассчитываем ставки (Wallet)
+        conn_wlt = await db_connect()
+        try:
+            # ✅ БЛОКИРУЕМ строку для предотвращения race condition
+            row_wlt = await conn_wlt.fetchrow("SELECT stake_cents, settled FROM games WHERE match_id=$1", match.id)
+            stake = int(row_wlt['stake_cents'] or 0) if row_wlt else 0
+            settled = int(row_wlt['settled'] or 0) if row_wlt else 0
+
+            # ✅ ПРОВЕРЯЕМ что еще не рассчитано
+            if settled != 0:
+                print(f"[WALLET] Матч {match.id} уже рассчитан (settled={settled}). Пропускаем.")
+                await conn_wlt.close()
+                return
+
+            if stake > 0 and match.white_tg and match.black_tg:
+                # ✅ ИСПРАВЛЕНО: Комиссия рассчитывается правильно для малых ставок
                 total_pot = stake * 2  # Всего в банке
-                fee = int((total_pot * COMMISSION_BPS) / 10000.0)  # 10% от всей суммы
+                fee = int((total_pot * COMMISSION_BPS) / 10000.0)  # 10% от всего банка (используем float для точности)
                 if fee == 0 and COMMISSION_BPS > 0:
                     fee = 1  # Минимальная комиссия 1 цент
-                winner_payout = total_pot - fee - stake  # Чистый выигрыш
+                winner_payout = total_pot - fee - stake  # Чистый выигрыш = весь банк - комиссия - своя ставка
 
                 if result == "white":
-                    payout_w = winner_payout  # Выигрыш белых
-                    payout_b = -stake  # Проигрыш черных
+                    # Белые выиграли
+                    # 1. Разблокируем ставку белых (возврат своей ставки)
+                    await wallet_unlock(match.white_tg, stake, match.id, "stake_release_winner")
+                    # 2. Добавляем выигрыш (весь банк минус комиссия минус своя ставка)
+                    await wallet_adjust(match.white_tg, winner_payout, "game_win", f"win {match.id}", match.id)
+                    # 3. Ставка черных сгорает - вычитаем из locked_cents напрямую
+                    await wallet_locked_deduct(match.black_tg, stake, match.id, f"loss {match.id}")
+
                 elif result == "black":
-                    payout_w = -stake  # Проигрыш белых
-                    payout_b = winner_payout  # Выигрыш черных
-                else:  # draw
+                    # Черные выиграли
+                    # 1. Разблокируем ставку черных (возврат своей ставки)
+                    await wallet_unlock(match.black_tg, stake, match.id, "stake_release_winner")
+                    # 2. Добавляем выигрыш (весь банк минус комиссия минус своя ставка)
+                    await wallet_adjust(match.black_tg, winner_payout, "game_win", f"win {match.id}", match.id)
+                    # 3. Ставка белых сгорает - вычитаем из locked_cents напрямую
+                    await wallet_locked_deduct(match.white_tg, stake, match.id, f"loss {match.id}")
+
+                else:
+                    # Ничья - возвращаем обоим их ставки без комиссии
+                    await wallet_unlock(match.white_tg, stake, match.id, "stake_release_draw")
+                    await wallet_unlock(match.black_tg, stake, match.id, "stake_release_draw")
+
+                # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
+                await conn_wlt.execute("UPDATE games SET settled=1 WHERE match_id=$1", match.id)
+                print(f"[WALLET] Матч {match.id} рассчитан. stake={stake}, fee={fee}, result={result}")
+        except Exception as e:
+            print(f"[WALLET] Ошибка выплаты по матчу {match.id}: {e}")
+        finally:
+            await conn_wlt.close()
+
+        # 4. Рассчитываем ELO (❗️ функции get/set_rating уже переписаны)
+        rw = await get_rating(match.white_tg); rb = await get_rating(match.black_tg)
+        if result == "white":
+            new_rw, new_rb = elo_update(rw, rb, 1.0); result_text = "Победа белых"
+        elif result == "black":
+            new_rw, new_rb = elo_update(rw, rb, 0.0); result_text = "Победа чёрных"
+        else: # draw
+            new_rw, new_rb = elo_update(rw, rb, 0.5); result_text = "Ничья"
+
+        await set_rating(match.white_tg, new_rw); await set_rating(match.black_tg, new_rb)
+
+        # 5. Сохраняем результат в БД
+        conn_res = await db_connect()
+        try:
+            # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
+            async with conn_res.transaction():
+                # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N', 'INSERT OR REPLACE' -> 'ON CONFLICT ... DO UPDATE'
+                await conn_res.execute(
+                    """INSERT INTO results(match_id, white_tg_id, black_tg_id, result) 
+                       VALUES ($1, $2, $3, $4)
+                       ON CONFLICT (match_id) DO UPDATE SET
+                           white_tg_id = $2, black_tg_id = $3, result = $4
+                    """, 
+                    match.id, match.white_tg, match.black_tg, result
+                )
+
+                # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N', CURRENT_TIMESTAMP -> NOW()
+                # ❗️❗️❗️ ИСПРАВЛЕНИЕ #2 (Убираем внешние скобки) ❗️❗️❗️
+                await conn_res.execute(
+                    """UPDATE games SET 
+                       pgn=$1, result=$2, ts_end=NOW(), 
+                       total_blur_sec_w=$3, total_blur_sec_b=$4 
+                       WHERE match_id=$5""", 
+                    game_pgn, result, 
+                    match.total_blur_duration.get('w', 0.0), 
+                    match.total_blur_duration.get('b', 0.0), 
+                    match.id
+                )
+        except Exception as e:
+            print(f"[Finalize] Ошибка сохранения результатов: {e}")
+        finally:
+            await conn_res.close()
+
+        # 6. Уведомляем игроков в Telegram
+        if bot_instance:
+            try:
+                full_result_text = result_text + reason_suffix 
+
+                # Получаем информацию о ставке и комиссии
+                conn_balance = await db_connect()
+                try:
+                    row_stake = await conn_balance.fetchrow("SELECT stake_cents FROM games WHERE match_id=$1", match.id)
+                    stake = int(row_stake['stake_cents'] or 0) if row_stake else 0
+                    fee = (stake * COMMISSION_BPS) // 10000
+
+                    # Получаем балансы игроков
+                    row_w = await conn_balance.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1", match.white_tg)
+                    row_b = await conn_balance.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1", match.black_tg)
+
+                    balance_w = int(row_w['balance_cents']) if row_w else 0
+                    balance_b = int(row_b['balance_cents']) if row_b else 0
+                finally:
+                    await conn_balance.close()
+
+                # Вычисляем выигрыш/проигрыш для каждого игрока
+                if stake > 0:
+                    total_pot = stake * 2  # Всего в банке
+                    fee = int((total_pot * COMMISSION_BPS) / 10000.0)  # 10% от всей суммы
+                    if fee == 0 and COMMISSION_BPS > 0:
+                        fee = 1  # Минимальная комиссия 1 цент
+                    winner_payout = total_pot - fee - stake  # Чистый выигрыш
+
+                    if result == "white":
+                        payout_w = winner_payout  # Выигрыш белых
+                        payout_b = -stake  # Проигрыш черных
+                    elif result == "black":
+                        payout_w = -stake  # Проигрыш белых
+                        payout_b = winner_payout  # Выигрыш черных
+                    else:  # draw
+                        payout_w = 0
+                        payout_b = 0
+                else:
                     payout_w = 0
                     payout_b = 0
-            else:
-                payout_w = 0
-                payout_b = 0
 
-            # Создаём разные клавиатуры для белых и черных с запросом на реванш
-            kb_white = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(
-                    text="♟️ Реванш с тем же соперником", 
-                    callback_data=f"rematch_from_bot:{match.id}:{match.black_tg}"
-                )
-            ], [
-                InlineKeyboardButton(text="🔍 Найти нового соперника", url=f"https://t.me/{BOT_USERNAME}?start=new")
-            ]]) if BOT_USERNAME else None
-
-            kb_black = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(
-                    text="♟️ Реванш с тем же соперником", 
-                    callback_data=f"rematch_from_bot:{match.id}:{match.white_tg}"
-                )
-            ], [
-                InlineKeyboardButton(text="🔍 Найти нового соперника", url=f"https://t.me/{BOT_USERNAME}?start=new")
-            ]]) if BOT_USERNAME else None
-
-            # Уведомление для Белых
-            if match.white_tg and match.white_tg != "BOT":
-                try:
-                    payout_text_w = ""
-                    if payout_w > 0:
-                        payout_text_w = f"\n💰 Выигрыш: <b>+${payout_w/100:.2f}</b>"
-                    elif payout_w < 0:
-                        payout_text_w = f"\n💸 Проигрыш: <b>${abs(payout_w)/100:.2f}</b>"
-
-                    msg_w = f"Игра завершена: {full_result_text}\n"
-                    msg_w += f"Ваш новый рейтинг: <b>{new_rw}</b> (изм. {new_rw - rw:+})"
-                    msg_w += payout_text_w
-                    msg_w += f"\nБаланс кошелька: <b>${balance_w/100:.2f}</b>"
-
-                    await bot_instance.send_message(
-                        int(match.white_tg), 
-                        msg_w,
-                        reply_markup=kb_white
+                # Создаём разные клавиатуры для белых и черных с запросом на реванш
+                kb_white = InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(
+                        text="♟️ Реванш с тем же соперником", 
+                        callback_data=f"rematch_from_bot:{match.id}:{match.black_tg}"
                     )
-                except Exception as e:
-                    print(f"[Notify Error White]: {e}")
+                ], [
+                    InlineKeyboardButton(text="🔍 Найти нового соперника", url=f"https://t.me/{BOT_USERNAME}?start=new")
+                ]]) if BOT_USERNAME else None
 
-            # Уведомление для Черных
-            if match.black_tg and match.black_tg != "BOT":
-                try:
-                    payout_text_b = ""
-                    if payout_b > 0:
-                        payout_text_b = f"\n💰 Выигрыш: <b>+${payout_b/100:.2f}</b>"
-                    elif payout_b < 0:
-                        payout_text_b = f"\n💸 Проигрыш: <b>${abs(payout_b)/100:.2f}</b>"
-
-                    msg_b = f"Игра завершена: {full_result_text}\n"
-                    msg_b += f"Ваш новый рейтинг: <b>{new_rb}</b> (изм. {new_rb - rb:+})"
-                    msg_b += payout_text_b
-                    msg_b += f"\nБаланс кошелька: <b>${balance_b/100:.2f}</b>"
-
-                    await bot_instance.send_message(
-                        int(match.black_tg), 
-                        msg_b,
-                        reply_markup=kb_black
+                kb_black = InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(
+                        text="♟️ Реванш с тем же соперником", 
+                        callback_data=f"rematch_from_bot:{match.id}:{match.white_tg}"
                     )
-                except Exception as e:
-                    print(f"[Notify Error Black]: {e}")
-        except Exception as e:
-            print(f"[Notify Error General]: {e}")
+                ], [
+                    InlineKeyboardButton(text="🔍 Найти нового соперника", url=f"https://t.me/{BOT_USERNAME}?start=new")
+                ]]) if BOT_USERNAME else None
+
+                # Уведомление для Белых
+                if match.white_tg and match.white_tg != "BOT":
+                    try:
+                        payout_text_w = ""
+                        if payout_w > 0:
+                            payout_text_w = f"\n💰 Выигрыш: <b>+${payout_w/100:.2f}</b>"
+                        elif payout_w < 0:
+                            payout_text_w = f"\n💸 Проигрыш: <b>${abs(payout_w)/100:.2f}</b>"
+
+                        msg_w = f"Игра завершена: {full_result_text}\n"
+                        msg_w += f"Ваш новый рейтинг: <b>{new_rw}</b> (изм. {new_rw - rw:+})"
+                        msg_w += payout_text_w
+                        msg_w += f"\nБаланс кошелька: <b>${balance_w/100:.2f}</b>"
+
+                        await bot_instance.send_message(
+                            int(match.white_tg), 
+                            msg_w,
+                            reply_markup=kb_white
+                        )
+                    except Exception as e:
+                        print(f"[Notify Error White]: {e}")
+
+                # Уведомление для Черных
+                if match.black_tg and match.black_tg != "BOT":
+                    try:
+                        payout_text_b = ""
+                        if payout_b > 0:
+                            payout_text_b = f"\n💰 Выигрыш: <b>+${payout_b/100:.2f}</b>"
+                        elif payout_b < 0:
+                            payout_text_b = f"\n💸 Проигрыш: <b>${abs(payout_b)/100:.2f}</b>"
+
+                        msg_b = f"Игра завершена: {full_result_text}\n"
+                        msg_b += f"Ваш новый рейтинг: <b>{new_rb}</b> (изм. {new_rb - rb:+})"
+                        msg_b += payout_text_b
+                        msg_b += f"\nБаланс кошелька: <b>${balance_b/100:.2f}</b>"
+
+                        await bot_instance.send_message(
+                            int(match.black_tg), 
+                            msg_b,
+                            reply_markup=kb_black
+                        )
+                    except Exception as e:
+                        print(f"[Notify Error Black]: {e}")
+            except Exception as e:
+                print(f"[Notify Error General]: {e}")
     finally:
-        # ✅ НОВОЕ: Освобождаем блокировку
+        # ✅ КРИТИЧНО: Освобождаем блокировку в любом случае
         try:
             await redis_client.delete(lock_key)
-        except:
-            pass
+            print(f"[Finalize] Блокировка {lock_key} освобождена")
+        except Exception as e:
+            print(f"[Finalize] Не удалось освободить блокировку: {e}")
