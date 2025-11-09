@@ -207,8 +207,25 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
 
         print(f"[Invite] Игрок {user_id_str} присоединился к игре {mid} (играет {my_color_text})")
 
-        # ✅ КРИТИЧНО: Обновляем Match объект в памяти (если он уже там)
+        # ✅ КРИТИЧНО: Создаем Match объект если его нет в памяти
         from app.handlers.web_handlers import ACTIVE_MATCHES_IN_MEMORY
+        from app.game.state import Match
+        
+        if mid not in ACTIVE_MATCHES_IN_MEMORY:
+            # Загружаем игру из БД
+            conn_match = await db_connect()
+            try:
+                game_row = await conn_match.fetchrow("SELECT * FROM games WHERE match_id=$1", mid)
+                if game_row:
+                    from app.core.game_store import load_game_state
+                    store_data = await load_game_state(mid)
+                    match_obj = Match.from_db_data(mid, game_row, store_data)
+                    ACTIVE_MATCHES_IN_MEMORY[mid] = match_obj
+                    print(f"[Invite] Match объект создан для {mid}")
+            finally:
+                await db_release(conn_match)
+        
+        # Обновляем tg_id второго игрока
         if mid in ACTIVE_MATCHES_IN_MEMORY:
             match_obj = ACTIVE_MATCHES_IN_MEMORY[mid]
             if is_white_token:

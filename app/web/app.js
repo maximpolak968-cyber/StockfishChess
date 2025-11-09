@@ -462,16 +462,20 @@ function connect() {
       }
 
       // ❗️ ИСПРАВЛЕНИЕ: Активируем кнопки (для бота скрываем ничью)
-      document.getElementById('resignBtn').disabled = !amPlayer || isEnded;
+      const resignBtn = document.getElementById('resignBtn');
+      const drawBtn = document.getElementById('drawBtn');
+      
+      resignBtn.disabled = !amPlayer || isEnded;
 
       // Для игры с ботом скрываем кнопку ничьи
-      const drawBtn = document.getElementById('drawBtn');
       if (isBotGame) {
         drawBtn.style.display = 'none';
       } else {
         drawBtn.style.display = 'inline-block';
         drawBtn.disabled = !amPlayer || isEnded;
       }
+      
+      console.log('[Snapshot] Bot game:', isBotGame, 'Draw button visible:', drawBtn.style.display);
 
       // ✅ НОВОЕ: Скрываем кнопку реванша для игр с ботом
       const rematchBtn = document.getElementById('rematchBtn');

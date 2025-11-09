@@ -383,13 +383,14 @@ async def ws_game(ws: WebSocket, mid: str,
     
     # ✅ Получаем флаг is_bot_game из БД если он не установлен
     is_bot_game = getattr(match, 'is_bot_game', False)
-    if not is_bot_game:
+    if not is_bot_game and not match.ended:
         conn_bot_check = await db_connect()
         try:
             bot_row = await conn_bot_check.fetchrow("SELECT is_bot_game FROM games WHERE match_id=$1", match.id)
             if bot_row:
                 is_bot_game = bot_row['is_bot_game'] or False
                 match.is_bot_game = is_bot_game
+                print(f"[WS] is_bot_game для {match.id}: {is_bot_game}")
         finally:
             await db_release(conn_bot_check)
     
@@ -449,10 +450,11 @@ async def ws_game(ws: WebSocket, mid: str,
             await conn.close()
 
     # ✅ ИСПРАВЛЕНО: Логика старта игры - проверяем что оба игрока назначены И подключены
-    both_players_assigned = (match.white_tg is not None and match.black_tg is not None)
+    both_players_assigned = (match.white_tg is not None and match.black_tg is not None and 
+                            match.white_tg != '' and match.black_tg != '')
     both_players_connected = (match.white_connected and match.black_connected)
     
-    print(f"[WS Start Check] {match.id}: assigned={both_players_assigned} (W:{match.white_tg}, B:{match.black_tg}), connected={both_players_connected} (W:{match.white_connected}, B:{match.black_connected})")
+    print(f"[WS Start Check] {match.id}: assigned={both_players_assigned} (W:{match.white_tg}, B:{match.black_tg}), connected={both_players_connected} (W:{match.white_connected}, B:{match.black_connected}), is_running={match.is_running}")
     
     if both_players_assigned and both_players_connected and not match.ended:
         print(f"[WS Start] Оба игрока подключены к {match.id}")
