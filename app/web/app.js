@@ -191,32 +191,57 @@ const TURNSTILE_SITE_KEY = '0x4AAAAAAB_eJ7jk8gnqGJFM';
 let captchaPassed = false;
 let turnstileToken = null;
 let turnstileWidgetId = null;
+let turnstileRenderAttempts = 0;
+
+function waitForTurnstile(callback, maxAttempts = 20) {
+  if (window.turnstile) {
+    callback();
+  } else if (turnstileRenderAttempts < maxAttempts) {
+    turnstileRenderAttempts++;
+    console.log(`[Turnstile] Waiting for library... (attempt ${turnstileRenderAttempts})`);
+    setTimeout(() => waitForTurnstile(callback, maxAttempts), 250);
+  } else {
+    console.error('[Turnstile] Library failed to load after', maxAttempts, 'attempts');
+    document.getElementById('captchaError').textContent = 'Не удалось загрузить проверку. Обновите страницу.';
+    document.getElementById('captchaError').style.display = 'block';
+  }
+}
 
 function showCaptcha() {
   document.getElementById('captchaModal').style.display = 'flex';
 
-  // Рендерим Turnstile виджет (если ещё не отрендерен)
-  if (!turnstileWidgetId && window.turnstile) {
-    turnstileWidgetId = turnstile.render('#turnstile-widget', {
-      sitekey: TURNSTILE_SITE_KEY,
-      theme: 'auto',
-      callback: function(token) {
-        turnstileToken = token;
-        document.getElementById('captchaSubmitBtn').disabled = false;
-        console.log('[Turnstile] Token received');
-      },
-      'error-callback': function() {
-        console.error('[Turnstile] Error occurred');
-        document.getElementById('captchaError').textContent = 'Ошибка загрузки капчи. Обновите страницу.';
+  // Ждём загрузки библиотеки Turnstile
+  waitForTurnstile(() => {
+    // Рендерим виджет только если ещё не отрендерен
+    if (turnstileWidgetId === null) {
+      try {
+        turnstileWidgetId = window.turnstile.render('#turnstile-widget', {
+          sitekey: TURNSTILE_SITE_KEY,
+          theme: 'dark',
+          callback: function(token) {
+            turnstileToken = token;
+            document.getElementById('captchaSubmitBtn').disabled = false;
+            console.log('[Turnstile] Token received');
+          },
+          'error-callback': function() {
+            console.error('[Turnstile] Error occurred');
+            document.getElementById('captchaError').textContent = 'Ошибка проверки. Попробуйте обновить страницу.';
+            document.getElementById('captchaError').style.display = 'block';
+          },
+          'expired-callback': function() {
+            console.warn('[Turnstile] Token expired');
+            turnstileToken = null;
+            document.getElementById('captchaSubmitBtn').disabled = true;
+          }
+        });
+        console.log('[Turnstile] Widget rendered successfully');
+      } catch (e) {
+        console.error('[Turnstile] Render error:', e);
+        document.getElementById('captchaError').textContent = 'Ошибка инициализации. Обновите страницу.';
         document.getElementById('captchaError').style.display = 'block';
-      },
-      'expired-callback': function() {
-        console.warn('[Turnstile] Token expired');
-        turnstileToken = null;
-        document.getElementById('captchaSubmitBtn').disabled = true;
       }
-    });
-  }
+    }
+  });
 }
 
 async function verifyCaptcha() {
