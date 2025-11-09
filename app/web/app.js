@@ -155,6 +155,7 @@ function handleInit(data) {
     draggable: amPlayer,
     position: data.fen || 'start',
     orientation: myColor === 'black' ? 'black' : 'white',
+    pieceTheme: '/web/static/img/{piece}.png',
     onDragStart: onDragStart,
     onDrop: onDrop,
     onSnapEnd: onSnapEnd
@@ -380,3 +381,10 @@ document.getElementById('draw-btn')?.addEventListener('click', () => {
 // ЗАПУСК
 // ===========================
 console.log('Chess app loaded');
+
+// Инициализация WebSocket сразу при загрузке
+if (matchId) {
+  initWebSocket();
+} else {
+  console.error('No match ID provided');
+}
