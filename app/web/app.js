@@ -280,6 +280,9 @@ function handleServerMessage(data) {
     case 'time':
       handleTime(data);
       break;
+    case 'time_update':
+      handleTimeUpdate(data);
+      break;
     case 'end':
       handleGameEnd(data);
       break;
@@ -328,19 +331,19 @@ function handleSnapshot(data) {
   
   board = Chessboard('board', config);
   
-  // Установка времени
-  if (data.match) {
-    whiteTime = (data.match.white_time || 1800000) / 1000;
-    blackTime = (data.match.black_time || 1800000) / 1000;
-    lastServerTime = { white: whiteTime, black: blackTime };
-  }
-  
   // Установка имён игроков
   if (data.white_player) {
     document.getElementById('player_w').textContent = `${data.white_player.name} (${data.white_player.rating})`;
   }
   if (data.black_player) {
     document.getElementById('player_b').textContent = `${data.black_player.name} (${data.black_player.rating})`;
+  }
+  
+  // Установка времени ПОСЛЕ инициализации игроков
+  if (data.match) {
+    whiteTime = (data.match.white_time || 1800000) / 1000;
+    blackTime = (data.match.black_time || 1800000) / 1000;
+    lastServerTime = { white: whiteTime, black: blackTime };
   }
   
   // Включаем кнопки если мы игрок
@@ -414,6 +417,18 @@ function handleMove(data) {
 function handleTime(data) {
   whiteTime = data.white || whiteTime;
   blackTime = data.black || blackTime;
+  lastServerTime = { white: whiteTime, black: blackTime };
+  updateTimers();
+}
+
+function handleTimeUpdate(data) {
+  // Обновление времени от сервера (каждую секунду)
+  if (data.white_time !== undefined) {
+    whiteTime = data.white_time / 1000; // конвертируем из миллисекунд
+  }
+  if (data.black_time !== undefined) {
+    blackTime = data.black_time / 1000;
+  }
   lastServerTime = { white: whiteTime, black: blackTime };
   updateTimers();
 }
