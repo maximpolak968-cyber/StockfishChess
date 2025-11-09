@@ -935,11 +935,11 @@ async def ws_game(ws: WebSocket, mid: str,
                         white_token, black_token, is_bot_game
                     )
 
-                    # Отправляем ссылки обоим игрокам через WebSocket
+                    # Формируем ссылки для обоих игроков
                     white_url = f"{PUBLIC_BASE}/web/index.html?mid={new_match_id}&token={white_token}"
                     black_url = f"{PUBLIC_BASE}/web/index.html?mid={new_match_id}&token={black_token}"
 
-                    # Отправляем ВСЕМ подключенным сокетам
+                    # Отправляем ссылки через WebSocket
                     for socket, socket_uid in list(match.sockets.items()):
                         try:
                             if socket_uid == new_white_tg:
@@ -950,10 +950,30 @@ async def ws_game(ws: WebSocket, mid: str,
                             elif socket_uid == new_black_tg:
                                 await socket.send_text(json.dumps({
                                     "type": "rematch_accepted",
-                                    "new_match_url": black_link
+                                    "new_match_url": black_url
                                 }))
                         except Exception as e:
                             print(f"[Rematch] Ошибка отправки ссылки игроку {socket_uid}: {e}")
+
+                    # Отправляем уведомления в Telegram
+                    if bot_instance:
+                        try:
+                            if new_white_tg and new_white_tg != "BOT":
+                                await bot_instance.send_message(
+                                    int(new_white_tg),
+                                    f"🔄 Реванш начался!\n\n🎮 Вы играете белыми\n⏱ Контроль времени: {base_sec//60}+{inc_sec}\n💰 Ставка: ${stake_cents/100:.2f}\n\n[Открыть игру]({white_url})",
+                                    parse_mode="Markdown",
+                                    disable_web_page_preview=False
+                                )
+                            if new_black_tg and new_black_tg != "BOT":
+                                await bot_instance.send_message(
+                                    int(new_black_tg),
+                                    f"🔄 Реванш начался!\n\n🎮 Вы играете черными\n⏱ Контроль времени: {base_sec//60}+{inc_sec}\n💰 Ставка: ${stake_cents/100:.2f}\n\n[Открыть игру]({black_url})",
+                                    parse_mode="Markdown",
+                                    disable_web_page_preview=False
+                                )
+                        except Exception as e:
+                            print(f"[Rematch] Ошибка отправки Telegram уведомлений: {e}")
 
                     print(f"[Rematch] Создана игра {new_match_id}: {new_white_tg}(W) vs {new_black_tg}(B)")
                 finally:

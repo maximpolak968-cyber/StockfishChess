@@ -630,11 +630,15 @@ function connect() {
     }
 
     if (msg.type === 'rematch_accepted') {
-      document.getElementById('status').textContent = '✅ Реванш принят! Создаем новую игру...';
+      document.getElementById('status').textContent = '✅ Реванш принят! Переходим к новой игре...';
       if (msg.new_match_url) {
-        setTimeout(() => {
-          window.location.href = msg.new_match_url;
-        }, 1500);
+        // Закрываем WebSocket перед переходом
+        if (ws) {
+          ws.close();
+          ws = null;
+        }
+        // Переходим на новую игру немедленно
+        window.location.href = msg.new_match_url;
       }
       return;
     }
