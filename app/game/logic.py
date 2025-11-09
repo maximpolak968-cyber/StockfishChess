@@ -200,26 +200,26 @@ async def game_loop(match: Match, bot_instance, matches_dict: Dict):
                 try:
                     row_stake = await conn_payout.fetchrow("SELECT stake_cents FROM games WHERE match_id=$1", match.id)
                     stake = int(row_stake['stake_cents'] or 0) if row_stake else 0
-                    
+
                     payout_white = 0
                     payout_black = 0
                     balance_white = 0
                     balance_black = 0
-                    
+
                     if stake > 0:
                         total_pot = stake * 2
                         fee = int((total_pot * COMMISSION_BPS) / 10000.0)
                         if fee == 0 and COMMISSION_BPS > 0:
                             fee = 1
                         winner_payout = total_pot - fee - stake
-                        
+
                         if winner == 'white':
                             payout_white = winner_payout
                             payout_black = -stake
                         else:
                             payout_white = -stake
                             payout_black = winner_payout
-                    
+
                     # Получаем новые балансы
                     row_w = await conn_payout.fetchrow("SELECT balance_cents FROM users WHERE tg_id=$1", match.white_tg)
                     row_b = await conn_payout.fetchrow("SELECT balance_cents FROM users WHERE tg_id=$1", match.black_tg)
@@ -227,7 +227,7 @@ async def game_loop(match: Match, bot_instance, matches_dict: Dict):
                     balance_black = int(row_b['balance_cents']) if row_b else 0
                 finally:
                     await conn_payout.close()
-                
+
                 # Отправляем персонализированные сообщения каждому игроку
                 for ws, ws_uid in list(match.sockets.items()):
                     try:
@@ -377,10 +377,9 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                 fee = int((total_pot * COMMISSION_BPS) / 10000.0)  # 10% от всего банка (используем float для точности)
                 if fee == 0 and COMMISSION_BPS > 0:
                     fee = 1  # Минимальная комиссия 1 цент
-                winner_payout = total_pot - fee - stake  # Чистый выигрыш = весь банк - комиссия - своя ставка
+                winner_payout = total_pot - fee - stake  # Чистый выигрыш
 
                 if result == "white":
-                    # Белые выиграли
                     # 1. Разблокируем ставку белых (возврат своей ставки)
                     await wallet_unlock(match.white_tg, stake, match.id, "stake_release_winner")
                     # 2. Добавляем выигрыш (весь банк минус комиссия минус своя ставка)
@@ -389,7 +388,6 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                     await wallet_locked_deduct(match.black_tg, stake, match.id, f"loss {match.id}")
 
                 elif result == "black":
-                    # Черные выиграли
                     # 1. Разблокируем ставку черных (возврат своей ставки)
                     await wallet_unlock(match.black_tg, stake, match.id, "stake_release_winner")
                     # 2. Добавляем выигрыш (весь банк минус комиссия минус своя ставка)
@@ -461,7 +459,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
 
             payout_w = 0
             payout_b = 0
-            
+
             if stake > 0:
                 total_pot = stake * 2
                 fee = int((total_pot * COMMISSION_BPS) / 10000.0)
@@ -475,7 +473,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                 elif result == "black":
                     payout_w = -stake
                     payout_b = winner_payout
-            
+
             # Получаем новые балансы
             row_w = await conn_balance.fetchrow("SELECT balance_cents FROM users WHERE tg_id=$1", match.white_tg)
             row_b = await conn_balance.fetchrow("SELECT balance_cents FROM users WHERE tg_id=$1", match.black_tg)
@@ -483,7 +481,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
             balance_b = int(row_b['balance_cents']) if row_b else 0
         finally:
             await conn_balance.close()
-        
+
         # Отправляем персонализированные сообщения через WebSocket
         for ws, ws_uid in list(match.sockets.items()):
             try:
@@ -534,17 +532,17 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                     payout_b = 0
 
                 # Создаём клавиатуру только с кнопкой поиска новой игры
-                kb_white = InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(text="🔍 Найти игру", callback_data="cmd_new")
+                kb_white = InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="🔍 Найти игру", callback_data="cmd_new")]
                 ], [
                     InlineKeyboardButton(text="🤖 Играть с ботом", callback_data="cmd_bot")
-                ]]) if BOT_USERNAME else None
+                ]) if BOT_USERNAME else None
 
-                kb_black = InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(text="🔍 Найти игру", callback_data="cmd_new")
+                kb_black = InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="🔍 Найти игру", callback_data="cmd_new")]
                 ], [
                     InlineKeyboardButton(text="🤖 Играть с ботом", callback_data="cmd_bot")
-                ]]) if BOT_USERNAME else None
+                ]) if BOT_USERNAME else None
 
                 # Уведомление для Белых
                 if match.white_tg and match.white_tg != "BOT":

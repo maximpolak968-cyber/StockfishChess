@@ -2136,11 +2136,7 @@ async def cmd_community(m: types.Message):
 
 # --- Rematch Handlers ---
 
-@router.callback_query(F.data.startswith("rematch_accept:"))
-async def handle_rematch_accept_deprecated(callback: types.CallbackQuery, state: FSMContext):
-    """УСТАРЕЛО: Реванш теперь только в игре"""
-    await callback.answer("Используйте кнопку реванша в игре", show_alert=True)
-    return
+# Реванш полностью удален из бота - игроки используют /new для новой игры
 
 # --- Match Confirmation Handlers ---
 

@@ -683,18 +683,7 @@ function connect() {
         }, 1000);
       }
 
-    } else if (msg.type === 'rematch_offer') {
-      if (isEnded && amPlayer) {
-        pendingRematchOffer = msg;
-
-        // Показываем модальное окно подтверждения ставки
-        const modal = document.getElementById('rematchStakeConfirmModal');
-        const stakeAmount = msg.stake_cents > 0 ? `$${(msg.stake_cents / 100).toFixed(2)}` : 'Бесплатно 🆓';
-        document.getElementById('opponentStakeAmount').textContent = stakeAmount;
-        modal.style.display = 'flex';
-      }
-      return;
-    }
+    // Реванш удален - игроки используют /new для новой игры
   };
 
   ws.onclose = () => {
