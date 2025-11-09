@@ -2669,7 +2669,7 @@ async def handle_match_confirm(callback: types.CallbackQuery):
 
     # Проверяем, подтвердили ли оба игрока
     if confirm_data["white_confirmed"] and confirm_data["black_confirmed"]:
-        # ✅ ОБА ПОДТВЕРДИЛИ - ОТПРАВЛЯЕМ КНОПКИ ДЛЯ ВХОДА
+        # ✅ ОБА ПОДТВЕРДИЛИ - СОЗДАЕМ MATCH ОБЪЕКТ И ЗАПУСКАЕМ ИГРУ
         white_token = confirm_data["white_token"]
         black_token = confirm_data["black_token"]
         stake_cents = confirm_data["stake_cents"]
@@ -2678,6 +2678,19 @@ async def handle_match_confirm(callback: types.CallbackQuery):
         black_link = game_link(match_id, black_token)
 
         stake_text = f"💰 Ставка: ${stake_cents/100:.2f}" if stake_cents > 0 else "🆓 Бесплатная игра"
+
+        # ✅ КРИТИЧНО: Создаём Match объект из БД
+        from app.handlers.web_handlers import ACTIVE_MATCHES_IN_MEMORY
+        from app.game.logic import load_match_from_db
+        from app.game.state import Match
+        from app.core.game_store import load_game_state
+        
+        game_row = await load_match_from_db(match_id)
+        if game_row:
+            store_data = await load_game_state(match_id)
+            match = Match.from_db_data(match_id, game_row, store_data)
+            ACTIVE_MATCHES_IN_MEMORY[match_id] = match
+            print(f"[Match Confirm] Match объект создан для {match_id}")
 
         try:
             # Кнопка для белых
