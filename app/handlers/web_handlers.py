@@ -195,8 +195,10 @@ async def ws_game(ws: WebSocket, mid: str,
     my_color = None
 
     # ✅ КАПЧА: Проверяем что капча пройдена (для новых игроков)
-    # ⚠️ ИСКЛЮЧЕНИЕ: Пропускаем капчу для BOT игр
-    if token and not stored_uid and not match.is_bot_game:  # Первый вход требует капчу (кроме bot games)
+    # ⚠️ ИСКЛЮЧЕНИЕ: Пропускаем капчу для BOT игр И для Replit dev-доменов (временно)
+    is_replit_dev = "replit.dev" in (ws.url.hostname if hasattr(ws, 'url') else "")
+    
+    if token and not stored_uid and not match.is_bot_game and not is_replit_dev:  # Первый вход требует капчу
         captcha_key = f"captcha_passed:{mid}:{token}"
         captcha_passed = await redis_client.get(captcha_key)
         
@@ -212,6 +214,10 @@ async def ws_game(ws: WebSocket, mid: str,
 
         # Удаляем одноразовую метку капчи
         await redis_client.delete(captcha_key)
+    
+    # ✅ Логирование пропуска капчи
+    if is_replit_dev:
+        print(f"[SECURITY] Captcha skipped for Replit dev domain")
     
     # ✅ BOT GAMES: Логирование пропуска капчи
     if match.is_bot_game and token and not stored_uid:
@@ -640,7 +646,7 @@ async def ws_game(ws: WebSocket, mid: str,
                 # ✅ НОВОЕ: Автоматический ход бота
                 if hasattr(match, 'is_bot_game') and match.is_bot_game and match.turn == 'b' and not match.ended:
                     print(f"[Bot] Генерирую ход бота для игры {match.id}")
-                    await asyncio.sleep(0.8) # Небольшая задержка для естественности
+                    await asyncio.sleep(0.5) # Небольшая задержка для естественности
 
                     bot_move_uci = await make_bot_move_for_match(match)
 
@@ -689,8 +695,18 @@ async def ws_game(ws: WebSocket, mid: str,
                             finally:
                                 await conn.close()
 
-                            # Отправляем всем клиентам
-                            payload_move = json.dumps({"type": "move", "fen": match.fen, "turn": match.turn})
+                            # ✅ ИСПРАВЛЕНИЕ: Отправляем ХОД с from/to для правильного отображения
+                            move_from = bot_move_uci[:2]
+                            move_to = bot_move_uci[2:4]
+                            payload_move = json.dumps({
+                                "type": "move", 
+                                "from": move_from,
+                                "to": move_to,
+                                "promotion": bot_move_uci[4:] if len(bot_move_uci) > 4 else "q",
+                                "fen": match.fen, 
+                                "turn": match.turn,
+                                "history": match.pgn.strip().split()
+                            })
                             await broadcast(match, payload_move)
                             payload_time = json.dumps({"type": "time_update", "turn": match.turn, "white_time": match.white_time_left_ms, "black_time": match.black_time_left_ms})
                             await broadcast(match, payload_time)
@@ -712,9 +728,11 @@ async def ws_game(ws: WebSocket, mid: str,
                                     payload_end = json.dumps({"type": "ended", "reason": "game_over"})
                                     await broadcast(match, payload_end)
 
-                            print(f"[Bot] Ход {bot_move_uci} успешно выполнен для игры {match.id}")
+                            print(f"[Bot] Ход {bot_move_uci} ({move_from}->{move_to}) успешно выполнен для игры {match.id}")
                         except Exception as e:
                             print(f"[Bot] Ошибка при выполнении хода бота: {e}")
+                            import traceback
+                            traceback.print_exc()
                     else:
                         print(f"[Bot] Не удалось получить ход от Stockfish для игры {match.id}")
 

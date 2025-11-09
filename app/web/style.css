@@ -45,14 +45,14 @@ body {
 /* Desktop: увеличиваем контент для лучшей видимости */
 @media (min-width: 768px) {
   .app {
-    max-width: 700px;
+    max-width: 95vw;
     padding: 20px;
     gap: 12px;
   }
   
   #board {
-    width: min(70vw, 600px);
-    max-width: 600px;
+    width: min(80vw, 650px);
+    max-width: 650px;
   }
   
   .panel {
@@ -72,12 +72,12 @@ body {
 /* Большие экраны: максимальный размер для комфортной игры */
 @media (min-width: 1200px) {
   .app {
-    max-width: 900px;
+    max-width: 95vw;
   }
   
   #board {
-    width: min(55vw, 700px);
-    max-width: 700px;
+    width: min(70vw, 750px);
+    max-width: 750px;
   }
   
   .panel {
@@ -87,6 +87,14 @@ body {
   .clock {
     font-size: 28px;
     min-width: 120px;
+  }
+}
+
+/* Очень большие экраны: еще больше доска */
+@media (min-width: 1600px) {
+  #board {
+    width: min(60vw, 800px);
+    max-width: 800px;
   }
 }
 

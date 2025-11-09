@@ -178,9 +178,12 @@ async function initApp() {
     
     console.log('Match info:', data);
     
-    if (data.is_bot_game) {
-      // BOT игра - сразу подключаемся
-      console.log('Bot game detected, skipping captcha');
+    // ✅ ВРЕМЕННО: Пропускаем капчу на Replit dev-доменах
+    const isReplitDev = location.hostname.includes('replit.dev');
+    
+    if (data.is_bot_game || isReplitDev) {
+      // BOT игра ИЛИ Replit dev - сразу подключаемся
+      console.log(isReplitDev ? 'Replit dev domain, skipping captcha' : 'Bot game detected, skipping captcha');
       captchaPassed = true;
       initWebSocket();
     } else {
