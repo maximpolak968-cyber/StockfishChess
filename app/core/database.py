@@ -108,7 +108,7 @@ async def init_db():
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS users (
-                tg_id   BIGINT PRIMARY KEY,
+                tg_id   TEXT PRIMARY KEY,
                 username    TEXT,
                 elo  INTEGER NOT NULL DEFAULT 1200,
                 is_banned INTEGER DEFAULT 0,
@@ -123,8 +123,8 @@ async def init_db():
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS games (
                 match_id TEXT PRIMARY KEY,
-                white_tg_id BIGINT,
-                black_tg_id BIGINT,
+                white_tg_id TEXT,
+                black_tg_id TEXT,
                 pgn      TEXT,
                 result   TEXT,
                 base_sec INTEGER NOT NULL DEFAULT 600,
@@ -155,8 +155,8 @@ async def init_db():
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS results (
                 match_id TEXT PRIMARY KEY,
-                white_tg_id BIGINT NOT NULL,
-                black_tg_id BIGINT NOT NULL,
+                white_tg_id TEXT NOT NULL,
+                black_tg_id TEXT NOT NULL,
                 result   TEXT NOT NULL,
                 ts       TIMESTAMPTZ DEFAULT NOW()
             )
@@ -177,7 +177,7 @@ async def init_db():
             CREATE TABLE IF NOT EXISTS game_moves (
                 move_id SERIAL PRIMARY KEY,
                 match_id TEXT NOT NULL,
-                tg_id BIGINT NOT NULL,
+                tg_id TEXT NOT NULL,
                 color TEXT NOT NULL,
                 move_number INTEGER NOT NULL,
                 move_san TEXT NOT NULL,
