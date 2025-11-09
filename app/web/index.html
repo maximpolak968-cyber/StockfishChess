@@ -8,11 +8,12 @@
 <meta http-equiv="Content-Security-Policy" content="
   default-src 'self';
   img-src 'self' data: https:;
-  style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com;
-  script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com;
+  style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://translate.http.cat;
+  script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://translate.http.cat https://web.static.com;
   connect-src 'self' ws: wss: https:;
   frame-src https://challenges.cloudflare.com;
   worker-src blob:;
+  font-src 'self' https:;
 ">
 
 <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
