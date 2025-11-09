@@ -151,12 +151,11 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    # ✅ ИСПРАВЛЕНИЕ: Корректное завершение всех соединений
     print("--- Остановка приложения ---")
 
     # Закрываем все соединения
-    from app.instances import cleanup_connections
-    await cleanup_connections()
+    from app.instances import on_shutdown
+    await on_shutdown()
 
     # Закрываем пул БД
     from app.core.database import close_db_pool
@@ -188,11 +187,11 @@ app.middleware("http")(rate_limit_middleware)
 dp.include_router(tg_router)
 
 # 7. Статика и отдача web-файлов
-app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/web/static", StaticFiles(directory="app/web/static"), name="static")
 
 @app.get("/web/{file_path:path}")
 async def serve_web_files(file_path: str):
-    full = os.path.join("web", file_path)
+    full = os.path.join("app/web", file_path)
     if os.path.isfile(full):
         return FileResponse(full, headers={
             "Cache-Control": "no-cache, no-store, must-revalidate",
