@@ -209,7 +209,7 @@ def run():
         port=5000,            # порт 5000 для Replit webview
         ws_ping_interval=5.0,
         ws_ping_timeout=10.0,
-        reload=True
+        reload=False          # Отключено для стабильности в Replit
     )
 
 if __name__ == "__main__":

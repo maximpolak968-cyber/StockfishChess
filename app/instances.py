@@ -6,18 +6,18 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-import redis.asyncio as aioredis 
+import redis.asyncio as aioredis
 import ssl
 
 # Импорт токена из конфига
-from app.core.config import BOT_TOKEN, REDIS_URL 
+from app.core.config import BOT_TOKEN, REDIS_URL
 
 # --- Создаем главные объекты ---
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 storage = MemoryStorage()
 dp = Dispatcher(storage=storage)
 router = Router()
-app = FastAPI() 
+app = FastAPI()
 
 # ✅ Создаем SSL контекст для Upstash
 ssl_context = ssl.create_default_context()
@@ -64,19 +64,24 @@ async def init_redis_connection():
 
 # ✅ Функция для корректного закрытия соединений
 async def cleanup_connections():
-    """Закрывает все открытые соединения при остановке приложения."""
-    try:
-        # Закрываем Redis
-        if redis:
+    """Закрывает все соединения при shutdown."""
+    global redis
+
+    # Закрываем Redis
+    if redis:
+        try:
             await redis.close()
             print("[Redis] Соединение закрыто.")
+        except Exception as e:
+            print(f"[Redis] Ошибка при закрытии: {e}")
 
-        # Закрываем Bot session
-        if bot and bot.session:
+    # Закрываем все aiohttp сессии бота
+    try:
+        if bot and bot.session and not bot.session.closed:
             await bot.session.close()
-            print("[Bot] Session закрыта.")
+            print("[Bot] aiohttp сессия закрыта.")
     except Exception as e:
-        print(f"[Cleanup] Ошибка при закрытии соединений: {e}")
+        print(f"[Bot] Ошибка при закрытии сессии: {e}")
 
 # --- FSM States ---
 class FSMStates(StatesGroup):

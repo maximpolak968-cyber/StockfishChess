@@ -1,0 +1,106 @@
+[Redis] Клиент инициализирован.
+--- Запуск Uvicorn ---
+INFO:     Will watch for changes in these directories: ['/home/runner/workspace']
+INFO:     Uvicorn running on http://0.0.0.0:5000 (Press CTRL+C to quit)
+INFO:     Started reloader process [48980] using StatReload
+[Redis] Клиент инициализирован.
+INFO:     Started server process [48989]
+INFO:     Waiting for application startup.
+--- Запуск приложения ---
+[Database] Пул соединений PostgreSQL успешно создан (5-20 connections).
+[Database] Инициализация таблиц (init_db) завершена.
+[DB Migration] Проверяю миграции...
+[DB Migration] Миграция завершена.
+[Redis] Соединение установлено успешно.
+[GameStore/Redis] Очистка старых данных из Redis...
+[GameStore/Redis] ...Очередь поиска (waiting_pool) очищена.
+[GameStore/Redis] Очистка 'match:*' и 'rating:*' пропущена (для совместимости с Upstash).
+[GameStore/Redis] Очистка завершена.
+[Telegram] Вебхук установлен: https://eb25accb-ceaf-49a9-b98b-151ceb243f03-00-102ts2q3kobuj.picard.replit.dev/webhook/M22021984m
+[Analyzer] Пул воркеров (4) запущен.
+INFO:     Application startup complete.
+INFO:     172.31.74.226:54284 - "GET / HTTP/1.1" 200 OK
+[WEBHOOK] message chat=5782120726 text='/new'
+INFO:     172.31.74.226:35220 - "POST /webhook/M22021984m HTTP/1.1" 200 OK
+[CALLBACK] 5782120726: time_classical_30_0
+INFO:     172.31.74.226:35220 - "POST /webhook/M22021984m HTTP/1.1" 200 OK
+[WEBHOOK] message chat=8463157443 text='/new'
+INFO:     172.31.74.226:35220 - "POST /webhook/M22021984m HTTP/1.1" 200 OK
+[CALLBACK] 8463157443: time_classical_30_0
+INFO:     172.31.74.226:35220 - "POST /webhook/M22021984m HTTP/1.1" 200 OK
+[CALLBACK] 8463157443: stake_0
+[Matchmaking] Игрок 8463157443 (рейтинг 1179, ставка $0.00, время classical_30_0) встал в очередь (пул: novice_classical_30_0_0).
+INFO:     172.31.74.226:35220 - "POST /webhook/M22021984m HTTP/1.1" 200 OK
+[CALLBACK] 5782120726: stake_0
+[Matchmaking] Игрок 5782120726 (рейтинг 1068, ставка $0.00) нашел соперника в пуле novice_classical_30_0_0.
+[MatchMaking] Игра 4f512f21 создана: 8463157443 (W) vs 5782120726 (B), ставка: $0.00, время: 1800+0
+INFO:     172.31.74.226:35220 - "POST /webhook/M22021984m HTTP/1.1" 200 OK
+INFO:     172.31.74.226:35220 - "GET /web/index.html?mid=4f512f21&token=813ab53b486e4120b1f29d992c84fb3c HTTP/1.1" 200 OK
+INFO:     172.31.74.226:35220 - "GET /web/style.css HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55590 - "GET /web/app.js?v=20251106_local HTTP/1.1" 200 OK
+[API] match_info 4f512f21: is_bot_game=False, black_tg_id=5782120726
+INFO:     172.31.74.226:55590 - "GET /api/match_info/4f512f21 HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55604 - "WebSocket /ws/4f512f21?uid=u_dbvno0976&token=813ab53b486e4120b1f29d992c84fb3c" [accepted]
+[WS Load] Матч 4f512f21 не в кэше. Загрузка из БД...
+INFO:     connection open
+[WS Load] Матч 4f512f21 загружен и добавлен в 'горячий' кэш.
+[SECURITY] Captcha skipped for Replit dev domain
+[WS Auth] Игрок 5782120726 (цвет: b) успешно вошел по токену в матч 4f512f21.
+connection open for mid=4f512f21, uid=5782120726. Total sockets: 1
+[WS Connect] 4f512f21: Игрок (black) вернулся.
+[WS Connect] User 5782120726 connected to 4f512f21 as color: b
+[WS Connect] Match status: W_conn=False, B_conn=True
+[WS Wait] 4f512f21: Черные ждут. Запускаю 60-сек таймер для Белых.
+[Disconnect] 4f512f21: Таймер 60 сек. запущен для White.
+INFO:     172.31.74.226:55616 - "GET /web/index.html?mid=4f512f21&token=367d07f691384652ba73c259f6e195ff HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55616 - "GET /web/style.css HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55616 - "GET /web/app.js?v=20251106_local HTTP/1.1" 200 OK
+[API] match_info 4f512f21: is_bot_game=False, black_tg_id=5782120726
+INFO:     172.31.74.226:55616 - "GET /api/match_info/4f512f21 HTTP/1.1" 200 OK
+INFO:     172.31.74.226:55620 - "WebSocket /ws/4f512f21?uid=u_vktw4jlen&token=367d07f691384652ba73c259f6e195ff" [accepted]
+[WS Load] Матч 4f512f21 найден в 'горячем' кэше (уже активен).
+[SECURITY] Captcha skipped for Replit dev domain
+INFO:     connection open
+[WS Auth] Игрок 8463157443 (цвет: w) успешно вошел по токену в матч 4f512f21.
+connection open for mid=4f512f21, uid=8463157443. Total sockets: 2
+[WS Connect] 4f512f21: Игрок (white) вернулся.
+[WS Connect] User 8463157443 connected to 4f512f21 as color: w
+[WS Connect] Match status: W_conn=True, B_conn=True
+[Disconnect] 4f512f21: Игрок (white) успел вернуться. Таймер отменен.
+[WS Start] Оба игрока на месте. (Пере)запускаем игровой таймер 4f512f21
+[Timer] Game loop started for 4f512f21
+INFO:     172.31.74.226:41954 - "GET /web/index.html?mid=4f512f21&token=813ab53b486e4120b1f29d992c84fb3c HTTP/1.1" 200 OK
+[WS] Receive error for 5782120726: (1001, '')
+[WS] Player 5782120726 (black) disconnected. Remaining: W=True, B=False
+[WS] A player disconnected from 4f512f21. Pausing main game timer.
+[Disconnect] 4f512f21: Запускаю 60-сек. таймер для black...
+[Timer] Game loop for 4f512f21 cancelled.
+[Timer] Game loop stopped for 4f512f21
+[Disconnect] 4f512f21: Таймер 60 сек. запущен для Black.
+INFO:     connection closed
+INFO:     172.31.74.226:41954 - "GET /web/style.css HTTP/1.1" 200 OK
+INFO:     172.31.74.226:41960 - "GET /web/app.js?v=20251106_local HTTP/1.1" 200 OK
+INFO:     172.31.74.226:41954 - "GET /favicon.ico HTTP/1.1" 200 OK
+[API] match_info 4f512f21: is_bot_game=False, black_tg_id=5782120726
+INFO:     172.31.74.226:41960 - "GET /api/match_info/4f512f21 HTTP/1.1" 200 OK
+INFO:     172.31.74.226:41972 - "WebSocket /ws/4f512f21?uid=u_dbvno0976&stored_uid=5782120726" [accepted]
+[WS Load] Матч 4f512f21 найден в 'горячем' кэше (уже активен).
+[SECURITY] Captcha skipped for Replit dev domain
+INFO:     connection open
+[WS Auth] Попытка реконнекта с uid=5782120726
+[WS Auth] Игрок 5782120726 (цвет: b) успешно ВЕРНУЛСЯ в матч 4f512f21.
+connection open for mid=4f512f21, uid=5782120726. Total sockets: 2
+[WS Connect] 4f512f21: Игрок (black) вернулся.
+[WS Connect] User 5782120726 connected to 4f512f21 as color: b
+[WS Connect] Match status: W_conn=True, B_conn=True
+[Disconnect] 4f512f21: Игрок (black) успел вернуться. Таймер отменен.
+[WS Start] Оба игрока на месте. (Пере)запускаем игровой таймер 4f512f21
+[Timer] Game loop started for 4f512f21
+[WS] Receive error for 8463157443: (<CloseCode.ABNORMAL_CLOSURE: 1006>, '')
+[WS] Player 8463157443 (white) disconnected. Remaining: W=False, B=True
+[WS] A player disconnected from 4f512f21. Pausing main game timer.
+[Disconnect] 4f512f21: Запускаю 60-сек. таймер для white...
+INFO:     connection closed
+[Timer] Game loop for 4f512f21 cancelled.
+[Timer] Game loop stopped for 4f512f21
+[Disconnect] 4f512f21: Таймер 60 сек. запущен для White.
