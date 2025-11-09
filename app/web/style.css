@@ -282,33 +282,33 @@ body {
 }
 
 #board { 
-  width: min(95vw, 500px); /* Мобильные: 95vw, ПК: макс 500px */
-  max-width: 500px;
+  width: 90vw; /* Мобильные: 90% ширины экрана */
+  max-width: 450px; /* Ограничение для мобильных */
   margin: 0 auto;
   filter: brightness(1.02);
 }
 
-/* Планшеты: чуть больше */
-@media (min-width: 768px) and (max-width: 1199px) {
+/* Планшеты: средний размер */
+@media (min-width: 600px) {
   #board {
-    width: min(80vw, 600px);
+    width: 70vw;
+    max-width: 500px;
+  }
+}
+
+/* Десктоп: фиксированный оптимальный размер */
+@media (min-width: 1024px) {
+  #board {
+    width: 550px;
+    max-width: 550px;
+  }
+}
+
+/* Большие мониторы: чуть больше */
+@media (min-width: 1440px) {
+  #board {
+    width: 600px;
     max-width: 600px;
-  }
-}
-
-/* Десктоп: оптимальный размер */
-@media (min-width: 1200px) {
-  #board {
-    width: min(60vw, 650px);
-    max-width: 650px;
-  }
-}
-
-/* Большие мониторы: не более 700px */
-@media (min-width: 1600px) {
-  #board {
-    width: min(50vw, 700px);
-    max-width: 700px;
   }
 }
 

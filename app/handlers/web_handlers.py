@@ -640,7 +640,22 @@ async def ws_game(ws: WebSocket, mid: str,
                 finally:
                     await conn.close()
 
-                payload_move = json.dumps({"type": "move", "fen": match.fen, "turn": match.turn})
+                # ✅ Формируем историю ходов для отправки клиенту
+                import re
+                history = []
+                if match.pgn:
+                    moves_only = re.sub(r'\d+\.', '', match.pgn).strip()
+                    history = [m for m in moves_only.split() if m]
+
+                payload_move = json.dumps({
+                    "type": "move", 
+                    "from": move_from,
+                    "to": move_to,
+                    "promotion": data.get('promotion', 'q'),
+                    "fen": match.fen, 
+                    "turn": match.turn,
+                    "history": history
+                })
                 await broadcast(match, payload_move, exclude=ws)
                 payload_time = json.dumps({"type": "time_update", "turn": match.turn, "white_time": match.white_time_left_ms, "black_time": match.black_time_left_ms})
                 await broadcast(match, payload_time) 
@@ -722,8 +737,15 @@ async def ws_game(ws: WebSocket, mid: str,
                             move_to = bot_move_uci[2:4]
                             promotion = bot_move_uci[4:] if len(bot_move_uci) > 4 else ""
                             
-                            # Формируем историю ходов из PGN
-                            history = match.pgn.strip().split() if match.pgn else []
+                            # ✅ Формируем историю ходов из Chess.js движка
+                            # PGN содержит ходы в формате "1. e4 e5 2. Nf3 Nc6"
+                            # Нужно преобразовать в массив ["e4", "e5", "Nf3", "Nc6", ...]
+                            history = []
+                            if match.pgn:
+                                # Убираем номера ходов и разбиваем на отдельные ходы
+                                import re
+                                moves_only = re.sub(r'\d+\.', '', match.pgn).strip()
+                                history = [m for m in moves_only.split() if m]
                             
                             payload_move = json.dumps({
                                 "type": "move", 
@@ -735,7 +757,7 @@ async def ws_game(ws: WebSocket, mid: str,
                                 "history": history
                             })
                             await broadcast(match, payload_move)
-                            print(f"[Bot] Broadcasted move: {move_from}->{move_to} (promotion={promotion})")
+                            print(f"[Bot] Broadcasted move: {move_from}->{move_to} (promotion={promotion}) | history={len(history)} moves")
                             payload_time = json.dumps({"type": "time_update", "turn": match.turn, "white_time": match.white_time_left_ms, "black_time": match.black_time_left_ms})
                             await broadcast(match, payload_time)
 

@@ -540,16 +540,29 @@ function handleMove(data) {
       board.position(game.fen());
       updateStatus();
       
-      // Обновляем историю из data или генерируем из game.history()
-      const history = data.history || game.history();
-      updateMoveHistory(history);
+      // ✅ Обновляем историю из полученных данных
+      if (data.history && Array.isArray(data.history)) {
+        updateMoveHistory(data.history);
+      } else {
+        // Резервный вариант: генерируем из game.history()
+        updateMoveHistory(game.history());
+      }
     }
   } catch (err) {
     console.error('Error applying move:', err);
     // Пытаемся синхронизировать состояние с сервером
     if (data.fen) {
-      game.load(data.fen);
-      board.position(data.fen);
+      try {
+        game.load(data.fen);
+        board.position(data.fen);
+        
+        // Обновляем историю после синхронизации
+        if (data.history) {
+          updateMoveHistory(data.history);
+        }
+      } catch (loadErr) {
+        console.error('Error loading FEN:', loadErr);
+      }
     }
   }
 }
@@ -617,9 +630,10 @@ function onDrop(source, target) {
   let promotion = 'q'; // По умолчанию ферзь
 
   if (isPromotion) {
-    // Простой prompt (можно улучшить красивым модальным окном)
-    const choice = prompt('Выберите фигуру для превращения:\nq - Ферзь\nr - Ладья\nb - Слон\nn - Конь', 'q');
-    promotion = (choice && ['q', 'r', 'b', 'n'].includes(choice.toLowerCase())) ? choice.toLowerCase() : 'q';
+    // ✅ Автоматически выбираем ферзя (самая сильная фигура)
+    // В будущем можно добавить красивое модальное окно
+    promotion = 'q';
+    console.log('Pawn promotion to Queen (auto)');
   }
 
   const move = game.move({
