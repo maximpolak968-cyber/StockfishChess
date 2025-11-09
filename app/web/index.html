@@ -8,9 +8,9 @@
 <meta http-equiv="Content-Security-Policy" content="
   default-src 'self';
   img-src 'self' data: https:;
-  style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://challenges.cloudflare.com;
-  script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://challenges.cloudflare.com;
-  connect-src 'self' ws: wss: https: https://challenges.cloudflare.com;
+  style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com;
+  script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com;
+  connect-src 'self' ws: wss: https:;
   frame-src https://challenges.cloudflare.com;
   worker-src blob:;
 ">
@@ -19,9 +19,6 @@
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer 
-  onload="console.log('[Turnstile] ✅ Script loaded successfully')" 
-  onerror="console.error('[Turnstile] ❌ Failed to load script'); window.turnstileFailed = true;"></script>
 
 <link rel="stylesheet" href="/web/style.css">
 
