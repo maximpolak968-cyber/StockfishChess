@@ -11,8 +11,9 @@ async def get_balance(tg_id:str)->(int,int):
     conn = await db_connect()
     row = None
     try:
-        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1', .fetchone() -> .fetchrow()
-        row = await conn.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1", tg_id)
+        # ❗️ SQL ИЗМЕНЕНИЕ: tg_id должен быть int
+        tg_id_int = int(tg_id)
+        row = await conn.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1", tg_id_int)
     except Exception as e:
         print(f"[WALLET] Ошибка get_balance: {e}")
     finally:
@@ -26,13 +27,13 @@ async def wallet_adjust(tg_id:str, delta_cents:int, kind:str, comment:str="", ma
     """❗️ ИЗМЕНЕНИЕ: Асинхронно изменяет баланс (зачисление/списание) и создает транзакцию."""
     conn = await db_connect()
     txid = uuid.uuid4().hex
+    tg_id_int = int(tg_id)
 
     # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию для атомарности
     try:
         async with conn.transaction():
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1', .fetchone() -> .fetchrow()
-            # ❗️ SQL ИЗМЕНЕНИЕ: 'FOR UPDATE' блокирует строку от одновременного изменения
-            row = await conn.fetchrow("SELECT balance_cents FROM users WHERE tg_id=$1 FOR UPDATE", tg_id)
+            # ❗️ SQL ИЗМЕНЕНИЕ: tg_id должен быть int
+            row = await conn.fetchrow("SELECT balance_cents FROM users WHERE tg_id=$1 FOR UPDATE", tg_id_int)
             if not row:
                 raise RuntimeError("user_not_found")
 
@@ -41,13 +42,13 @@ async def wallet_adjust(tg_id:str, delta_cents:int, kind:str, comment:str="", ma
                 raise RuntimeError("insufficient_funds")
 
             # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
-            await conn.execute("UPDATE users SET balance_cents=$1 WHERE tg_id=$2", new_balance, tg_id)
+            await conn.execute("UPDATE users SET balance_cents=$1 WHERE tg_id=$2", new_balance, tg_id_int)
 
             # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N'
             await conn.execute(
                 """INSERT INTO wallet_tx(id,tg_id,kind,amount_cents,status,comment,match_id)
                    VALUES($1,$2,$3,$4,$5,$6,$7)""", 
-                txid, tg_id, kind, abs(delta_cents), 'completed', comment, match_id
+                txid, tg_id_int, kind, abs(delta_cents), 'completed', comment, match_id
             )
     except Exception as e:
         # await conn.close() не нужен, 'async with' сам вернет соединение
@@ -64,11 +65,12 @@ async def wallet_lock(tg_id:str, amount_cents:int, match_id:str, comment:str="st
     if amount_cents<=0: return None
     conn = await db_connect()
     txid = uuid.uuid4().hex
+    tg_id_int = int(tg_id)
 
     # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию для атомарности
     try:
         async with conn.transaction():
-            row = await conn.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1 FOR UPDATE", tg_id)
+            row = await conn.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1 FOR UPDATE", tg_id_int)
             if not row: 
                 raise RuntimeError("user_not_found")
 
@@ -77,12 +79,12 @@ async def wallet_lock(tg_id:str, amount_cents:int, match_id:str, comment:str="st
                 raise RuntimeError("insufficient_funds")
 
             bal-=amount_cents; locked+=amount_cents
-            await conn.execute("UPDATE users SET balance_cents=$1, locked_cents=$2 WHERE tg_id=$3", bal, locked, tg_id)
+            await conn.execute("UPDATE users SET balance_cents=$1, locked_cents=$2 WHERE tg_id=$3", bal, locked, tg_id_int)
 
             await conn.execute(
                 """INSERT INTO wallet_tx(id,tg_id,kind,amount_cents,status,match_id,comment)
                    VALUES($1,$2,$3,$4,$5,$6,$7)""", 
-                txid, tg_id, 'stake_lock', amount_cents, 'completed', match_id, comment
+                txid, tg_id_int, 'stake_lock', amount_cents, 'completed', match_id, comment
             )
     except Exception as e:
         print(f"[WALLET] Ошибка wallet_lock: {e}")
@@ -102,10 +104,11 @@ async def wallet_locked_deduct(tg_id:str, amount_cents:int, match_id:str, commen
 
     conn = await db_connect()
     txid = uuid.uuid4().hex
+    tg_id_int = int(tg_id)
 
     try:
         async with conn.transaction():
-            row = await conn.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1 FOR UPDATE", tg_id)
+            row = await conn.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1 FOR UPDATE", tg_id_int)
             if not row:
                 raise RuntimeError("user_not_found")
 
@@ -116,12 +119,12 @@ async def wallet_locked_deduct(tg_id:str, amount_cents:int, match_id:str, commen
             else:
                 locked -= amount_cents
 
-            await conn.execute("UPDATE users SET locked_cents=$1 WHERE tg_id=$2", locked, tg_id)
+            await conn.execute("UPDATE users SET locked_cents=$1 WHERE tg_id=$2", locked, tg_id_int)
 
             await conn.execute(
                 """INSERT INTO wallet_tx(id,tg_id,kind,amount_cents,status,match_id,comment)
                    VALUES($1,$2,$3,$4,$5,$6,$7)""",
-                txid, tg_id, 'stake_loss', amount_cents, 'completed', match_id, comment
+                txid, tg_id_int, 'stake_loss', amount_cents, 'completed', match_id, comment
             )
     except Exception as e:
         print(f"[WALLET] Ошибка wallet_locked_deduct: {e}")
@@ -136,11 +139,12 @@ async def wallet_unlock(tg_id:str, amount_cents:int, match_id:str, comment:str="
     if amount_cents<=0: return None
     conn = await db_connect()
     txid = uuid.uuid4().hex
+    tg_id_int = int(tg_id)
 
     # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию для атомарности
     try:
         async with conn.transaction():
-            row = await conn.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1 FOR UPDATE", tg_id)
+            row = await conn.fetchrow("SELECT balance_cents, locked_cents FROM users WHERE tg_id=$1 FOR UPDATE", tg_id_int)
             if not row: 
                 raise RuntimeError("user_not_found")
 
@@ -154,12 +158,12 @@ async def wallet_unlock(tg_id:str, amount_cents:int, match_id:str, comment:str="
                 locked -= amount_cents
 
             bal += amount_cents
-            await conn.execute("UPDATE users SET balance_cents=$1, locked_cents=$2 WHERE tg_id=$3", bal, locked, tg_id)
+            await conn.execute("UPDATE users SET balance_cents=$1, locked_cents=$2 WHERE tg_id=$3", bal, locked, tg_id_int)
 
             await conn.execute(
                 """INSERT INTO wallet_tx(id,tg_id,kind,amount_cents,status,match_id,comment)
                    VALUES($1,$2,$3,$4,$5,$6,$7)""", 
-                txid, tg_id, 'stake_release', amount_cents, 'completed', match_id, comment
+                txid, tg_id_int, 'stake_release', amount_cents, 'completed', match_id, comment
             )
     except Exception as e:
         print(f"[WALLET] Ошибка wallet_unlock: {e}")
@@ -173,12 +177,13 @@ async def create_tx(tg_id:str, kind:str, amount_cents:int, status:str='pending',
     """❗️ ИЗМЕНЕНИЕ: Асинхронно создает новую 'pending' транзакцию (для депозита/вывода)."""
     txid = uuid.uuid4().hex
     conn = await db_connect()
+    tg_id_int = int(tg_id)
     try:
-        # ❗️ SQL ИЗМЕНЕНИЕ: Убраны from_address и to_address
+        # ❗️ SQL ИЗМЕНЕНИЕ: tg_id должен быть int
         await conn.execute(
             """INSERT INTO wallet_tx(id,tg_id,kind,amount_cents,status,match_id,comment)
                VALUES($1,$2,$3,$4,$5,$6,$7)""", 
-            txid, tg_id, kind, amount_cents, status, match_id, comment
+            txid, tg_id_int, kind, amount_cents, status, match_id, comment
         )
     except Exception as e:
         print(f"[WALLET] Ошибка create_tx: {e}")

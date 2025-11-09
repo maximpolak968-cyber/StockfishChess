@@ -174,7 +174,7 @@ async def init_db():
         # ✅ НОВАЯ ТАБЛИЦА: Профили игроков (цифровой отпечаток)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS player_profiles (
-                tg_id TEXT PRIMARY KEY,
+                tg_id BIGINT PRIMARY KEY,
                 total_games INTEGER NOT NULL DEFAULT 0,
                 avg_cpl REAL DEFAULT 50.0,
                 avg_move_time_ms INTEGER DEFAULT 3000,
