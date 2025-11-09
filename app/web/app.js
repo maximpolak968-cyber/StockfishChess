@@ -674,6 +674,16 @@ function connect() {
         }, 2000);
       }
 
+    } else if (msg.type === 'bot_rematch_created') {
+      console.log('[Bot Rematch] Новая игра с ботом создана');
+      const gameLink = msg.game_link;
+      if (gameLink) {
+        document.getElementById('status').textContent = '✅ Новая игра создана! Переход...';
+        setTimeout(() => {
+          window.location.href = gameLink;
+        }, 1000);
+      }
+
     } else if (msg.type === 'rematch_offer') {
       if (isEnded && amPlayer) {
         pendingRematchOffer = msg;

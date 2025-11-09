@@ -914,6 +914,38 @@ async def ws_game(ws: WebSocket, mid: str,
                 if not is_player or not match.ended:
                     continue
 
+                requester_id = uid
+                opponent_id = match.black_tg if uid == match.white_tg else match.white_tg
+                if not opponent_id:
+                    await ws.send_text(json.dumps({"type": "error", "message": "opponent_not_found"}))
+                    continue
+
+                # Проверяем игру с ботом - создаем новую игру автоматически
+                is_bot_game = getattr(match, "is_bot_game", False)
+                if is_bot_game:
+                    # Импортируем функцию создания игры с ботом
+                    from app.handlers.bot_handlers import create_bot_game
+
+                    try:
+                        # Создаем новую игру с ботом
+                        new_mid, new_white_token = await create_bot_game(uid, "Player")
+                        new_game_link = f"{PUBLIC_BASE}/web/index.html?mid={new_mid}&token={new_white_token}"
+
+                        # Отправляем ссылку на новую игру
+                        await ws.send_text(json.dumps({
+                            "type": "bot_rematch_created",
+                            "game_link": new_game_link,
+                            "match_id": new_mid
+                        }))
+
+                        print(f"[Bot Rematch] Создана новая игра {new_mid} для {uid}")
+                    except Exception as e:
+                        print(f"[Bot Rematch] Ошибка создания игры: {e}")
+                        await ws.send_text(json.dumps({"type": "error", "message": "Ошибка создания игры"}))
+
+                    continue
+
+
                 # Получаем ставку из запроса
                 stake_cents = int(data.get("stake_cents", 0))
 
@@ -934,7 +966,7 @@ async def ws_game(ws: WebSocket, mid: str,
 
                 # Определяем кто предложил реванш и кто оппонент
                 requester_id = uid
-                opponent_id = match.white_tg if uid == match.black_tg else match.black_tg
+                opponent_id = match.white_tg if uid == match.black_tg else match.white_tg
 
                 # Проверяем балансы если есть ставка
                 if stake_cents > 0:

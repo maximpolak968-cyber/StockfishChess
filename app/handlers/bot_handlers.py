@@ -1623,6 +1623,40 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
     # --- (Конец) Код, если соперник найден ---
 
 
+async def create_bot_game(user_id_str: str, user_name: str) -> tuple[str, str]:
+    """Вспомогательная функция для создания игры с ботом"""
+    # Создаем игру с ботом
+    mid = uuid.uuid4().hex[:8]
+    white_token = uuid.uuid4().hex
+    black_token = uuid.uuid4().hex
+
+    # Игрок всегда играет белыми, бот - черными
+    white_user_id = user_id_str
+    black_user_id = "BOT"
+
+    # Нормализуем tg_id для SQL
+    white_tg_id = normalize_tg_id(white_user_id)
+    black_tg_id = "BOT"
+
+    conn = await db_connect()
+    try:
+        await conn.execute(
+            """
+            INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            ON CONFLICT (match_id) DO NOTHING
+            """,
+            mid, white_tg_id, black_tg_id, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS, 'startpos', 0, white_token, black_token, True
+        )
+        print(f"[Bot Game] Игра {mid} создана: {white_user_id} (Игрок) vs BOT")
+    except Exception as e:
+        print(f"[TG] Ошибка создания игры с ботом: {e}")
+        raise
+    finally:
+        await db_release(conn)
+
+    return mid, white_token
+
 @router.message(Command("bot"))
 async def cmd_bot(m: types.Message):
     """Команда /bot - Игра с компьютером"""
@@ -1635,7 +1669,6 @@ async def cmd_bot(m: types.Message):
     await ensure_user(user_id_str, user.full_name)
 
     # Проверка на бан
-    # Исправлено: Нормализуем tg_id для SQL
     user_tg_id = normalize_tg_id(user_id_str)
 
     conn = await db_connect()
@@ -1658,36 +1691,11 @@ async def cmd_bot(m: types.Message):
                 await m.answer(f"🚫 Доступ к играм временно заблокирован.\nОсталось: {str(remaining).split('.')[0]}")
                 return
 
-    # Создаем игру с ботом
-    mid = uuid.uuid4().hex[:8]
-    white_token = uuid.uuid4().hex
-    black_token = uuid.uuid4().hex
-
-    # Игрок всегда играет белыми, бот - черными
-    white_user_id = user_id_str
-    black_user_id = "BOT"  # Специальный ID для бота
-
-    # Исправлено: Нормализуем tg_id для SQL
-    white_tg_id = normalize_tg_id(white_user_id)
-    black_tg_id = "BOT"  # Сохраняем "BOT" как есть для совместимости с results table (NOT NULL constraint)
-
-    conn = await db_connect()
     try:
-        await conn.execute(
-            """
-            INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-            ON CONFLICT (match_id) DO NOTHING
-            """,
-            mid, white_tg_id, black_tg_id, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS, 'startpos', 0, white_token, black_token, True
-        )
-        print(f"[Bot Game] Игра {mid} создана: {white_user_id} (Игрок) vs BOT")
+        mid, white_token = await create_bot_game(user_id_str, user.full_name)
     except Exception as e:
-        print(f"[TG] Ошибка /bot create game: {e}")
-        await m.answer(f"⚠️ Ошибка создания игры с ботом. Возможно нужно добавить колонку is_bot_game в БД.")
+        await m.answer(f"⚠️ Ошибка создания игры с ботом: {e}")
         return
-    finally:
-        await db_release(conn)
 
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🤖 Играть с Ботом", url=game_link(mid, token=white_token))]
