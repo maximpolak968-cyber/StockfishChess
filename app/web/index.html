@@ -93,13 +93,14 @@
   </div>
 
   <!-- Модальное окно для предложения реванша -->
-  <div id="rematchOfferModal" class="modal" style="display:none;">
+  <div id="rematchOfferModal" class="modal">
     <div class="modal-content">
-      <h2>🔄 Предложение реванша</h2>
-      <p>Соперник предлагает сыграть еще раз. Принять?</p>
-      <div class="modal-buttons">
-        <button id="rematchAcceptBtn" class="modal-btn modal-btn-accept">✅ Принять</button>
-        <button id="rematchDeclineBtn" class="modal-btn modal-btn-decline">❌ Отклонить</button>
+      <h2>🎮 Предложение реванша</h2>
+      <p>Ваш соперник предлагает сыграть ещё раз!</p>
+      <p><strong>Ставка:</strong> <span id="rematchStakeInfo">-</span></p>
+      <div style="display: flex; gap: 10px; justify-content: center; margin-top: 20px;">
+        <button id="acceptRematchBtn" class="modal-btn modal-btn-primary">✅ Принять</button>
+        <button id="declineRematchBtn" class="modal-btn modal-btn-secondary">❌ Отклонить</button>
       </div>
     </div>
   </div>

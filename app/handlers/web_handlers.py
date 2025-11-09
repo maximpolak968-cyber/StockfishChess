@@ -861,7 +861,163 @@ async def ws_game(ws: WebSocket, mid: str,
                 if not is_player or not match.ended:
                     continue
 
+                # Получаем данные игры для реванша
+                conn = await db_connect()
+                try:
+                    game_row = await conn.fetchrow(
+                        "SELECT base_sec, inc_sec, stake_cents FROM games WHERE match_id=$1",
+                        match.id
+                    )
+                    if not game_row:
+                        continue
+                    
+                    base_sec = int(game_row['base_sec'] or 300)
+                    inc_sec = int(game_row['inc_sec'] or 0)
+                    stake_cents = int(game_row['stake_cents'] or 0)
+                finally:
+                    await db_release(conn)
+
+                # Определяем кто предложил реванш и кто оппонент
+                requester_id = uid
+                opponent_id = match.white_tg if uid == match.black_tg else match.black_tg
+
+                # Проверяем балансы если есть ставка
+                if stake_cents > 0:
+                    bal_requester, _ = await get_balance(requester_id)
+                    bal_opponent, _ = await get_balance(opponent_id)
+
+                    if bal_requester < stake_cents:
+                        await ws.send_text(json.dumps({
+                            "type": "error",
+                            "message": f"Недостаточно средств. Требуется: ${stake_cents/100:.2f}"
+                        }))
+                        continue
+
+                    if bal_opponent < stake_cents:
+                        await ws.send_text(json.dumps({
+                            "type": "error",
+                            "message": "У соперника недостаточно средств для этой ставки"
+                        }))
+                        continue
+
+                # Сохраняем предложение в Redis
+                from app.core.game_store import create_rematch_offer
+                offer_id = uuid.uuid4().hex[:12]
+                
+                # Сохраняем кто запросил реванш
+                success = await create_rematch_offer(
+                    offer_id=offer_id,
+                    match_id=match.id,
+                    creator_id=requester_id,
+                    opponent_id=opponent_id,
+                    stake_cents=stake_cents
+                )
+
+                if not success:
+                    await ws.send_text(json.dumps({
+                        "type": "error",
+                        "message": "Ошибка создания предложения реванша"
+                    }))
+                    continue
+
+                # Отправляем предложение оппоненту
+                offer_payload = json.dumps({
+                    "type": "rematch_offer",
+                    "offer_id": offer_id,
+                    "stake_cents": stake_cents
+                })
+                
+                for s, s_uid in list(match.sockets.items()):
+                    if s_uid == opponent_id:
+                        try:
+                            await s.send_text(offer_payload)
+                        except:
+                            pass
+
+                print(f"[Rematch] Предложение {offer_id} отправлено от {requester_id} к {opponent_id}")
+
+            elif mtype == "rematch_accept":
+                if not is_player or not match.ended:
+                    continue
+
+                # Получаем данные игры
+                conn = await db_connect()
+                try:
+                    game_row = await conn.fetchrow(
+                        "SELECT base_sec, inc_sec, stake_cents FROM games WHERE match_id=$1",
+                        match.id
+                    )
+                    if not game_row:
+                        continue
+                    
+                    base_sec = int(game_row['base_sec'] or 300)
+                    inc_sec = int(game_row['inc_sec'] or 0)
+                    stake_cents = int(game_row['stake_cents'] or 0)
+                finally:
+                    await db_release(conn)
+
+                # Создаем новую игру (меняем цвета)
+                new_match_id = uuid.uuid4().hex[:8]
+                new_white_tg = match.black_tg  # Меняем местами
+                new_black_tg = match.white_tg
+                white_token = uuid.uuid4().hex
+                black_token = uuid.uuid4().hex
+
+                conn = await db_connect()
+                try:
+                    await conn.execute(
+                        """INSERT INTO games
+                           (match_id, white_tg_id, black_tg_id, fen, base_sec, inc_sec,
+                            stake_cents, ts_start, white_token, black_token)
+                           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8, $9)""",
+                        new_match_id, new_white_tg, new_black_tg,
+                        "startpos", base_sec, inc_sec, stake_cents,
+                        white_token, black_token
+                    )
+                finally:
+                    await db_release(conn)
+
+                # Формируем ссылки
+                white_link = f"{PUBLIC_BASE}/web/index.html?mid={new_match_id}&token={white_token}"
+                black_link = f"{PUBLIC_BASE}/web/index.html?mid={new_match_id}&token={black_token}"
+
+                # Отправляем уведомления обоим игрокам через WebSocket
+                for s, s_uid in list(match.sockets.items()):
+                    try:
+                        game_link = white_link if s_uid == new_white_tg else black_link
+                        await s.send_text(json.dumps({
+                            "type": "rematch_accepted",
+                            "game_link": game_link
+                        }))
+                    except:
+                        pass
+
+                print(f"[Rematch] Новая игра {new_match_id} создана (W:{new_white_tg}, B:{new_black_tg})")
+
+            elif mtype == "rematch_decline":
+                if not is_player or not match.ended:
+                    continue
+
                 # Определяем оппонента
+                opponent_id = match.white_tg if uid == match.black_tg else match.black_tg
+
+                # Отправляем отказ оппоненту
+                decline_payload = json.dumps({"type": "rematch_declined"})
+                
+                for s, s_uid in list(match.sockets.items()):
+                    if s_uid == opponent_id:
+                        try:
+                            await s.send_text(decline_payload)
+                        except:
+                            pass
+
+                print(f"[Rematch] Игрок {uid} отклонил реванш")
+
+            elif mtype == "old_rematch_request_api":
+                # Старый обработчик - удалить после полного перехода на WebSocket
+                if not is_player or not match.ended:
+                    continue
+
                 opponent_id = match.black_tg if uid == match.white_tg else match.white_tg
                 if not opponent_id:
                     await ws.send_text(json.dumps({"type": "error", "message": "opponent_not_found"}))

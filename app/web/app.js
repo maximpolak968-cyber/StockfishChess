@@ -375,7 +375,7 @@ function connect() {
   let wsUrl = `${proto}//${location.host}/ws/${matchId}`;
 
   const queryParams = [];
-  
+
   // Проверяем, есть ли сохраненный UID (приоритет для реконнекта)
   const savedUid = localStorage.getItem('chess_uid');
 
@@ -388,7 +388,7 @@ function connect() {
   else if (authToken) {
       queryParams.push(`token=${authToken}`);
       console.log('[Connect] First connection with token');
-      
+
       // ✅ Очищаем токен из URL после первого использования
       const url = new URL(window.location);
       url.searchParams.delete('token');
@@ -420,11 +420,11 @@ function connect() {
       isGameLive = true;
       startMouseTracking();
       clearDisconnectTimer();
-      
+
       if (msg.white_player && msg.black_player) {
         updatePlayerNames(msg.white_player, msg.black_player);
       }
-      
+
       if (msg.white_time != null && msg.black_time != null) {
         if (!clockWhiteEl) {
           clockWhiteEl = document.getElementById('clock_w');
@@ -433,13 +433,13 @@ function connect() {
         clockWhiteEl.textContent = formatTime(msg.white_time);
         clockBlackEl.textContent = formatTime(msg.black_time);
       }
-      
+
       // ✅ ВКЛЮЧАЕМ КНОПКИ для активных игроков
       if (amPlayer && !isEnded) {
         document.getElementById('resignBtn').disabled = false;
         document.getElementById('drawBtn').disabled = false;
       }
-      
+
       updateStatus();
       setTimeout(fitBoard, 0);
       return;
@@ -463,7 +463,7 @@ function connect() {
 
       // ❗️ ИСПРАВЛЕНИЕ: Активируем кнопки (для бота скрываем ничью)
       document.getElementById('resignBtn').disabled = !amPlayer || isEnded;
-      
+
       // Для игры с ботом скрываем кнопку ничьи
       const drawBtn = document.getElementById('drawBtn');
       if (isBotGame) {
@@ -571,7 +571,7 @@ function connect() {
         timeout:'время вышло', abandoned:'покинул игру', game_over:'игра окончена'
       };
       const pretty = reasonMap[msg.reason] || 'завершена';
-      
+
       // Формируем текст результата с выигрышем/проигрышем
       let resultText = `Игра окончена: ${pretty}`;
       if (msg.payout !== undefined && msg.payout !== 0) {
@@ -584,7 +584,7 @@ function connect() {
       if (msg.new_balance !== undefined) {
         resultText += `\n💼 Баланс: $${(msg.new_balance / 100).toFixed(2)}`;
       }
-      
+
       document.getElementById('status').textContent = resultText;
       document.querySelectorAll('.controls button').forEach(b => b.disabled = true);
       if (clockWhiteEl && clockBlackEl) {
@@ -614,68 +614,37 @@ function connect() {
     if (msg.type === 'draw_declined') {
       if (!isEnded && amPlayer) {
         // Обновляем статус
-        const statusEl = document.getElementById('status');
-        const declineMessage = '❌ Соперник отклонил предложение ничьей';
-        statusEl.textContent = declineMessage;
-
-        // Возвращаем статус через 3 секунды (только если он не изменился)
-        setTimeout(() => {
-          if (!isEnded && statusEl.textContent === declineMessage) {
-            updateStatus();
-          }
-        }, 3000);
+        document.getElementById('status').textContent = 'Соперник отклонил ничью';
       }
       return;
     }
 
     if (msg.type === 'rematch_offer') {
-      // Сразу переходим на новую игру без модального окна
-      document.getElementById('status').textContent = '✅ Реванш принят! Переходим к новой игре...';
-      if (msg.new_match_url) {
-        // Закрываем WebSocket перед переходом
-        if (ws) {
-          ws.close();
-          ws = null;
-        }
-        // Переходим на новую игру
-        setTimeout(() => {
-          window.location.href = msg.new_match_url;
-        }, 500);
-      }
-      return;
-    }
-
-    if (msg.type === 'rematch_accepted') {
-      document.getElementById('status').textContent = '✅ Реванш принят! Переходим к новой игре...';
-      if (msg.new_match_url) {
-        // Закрываем WebSocket перед переходом
-        if (ws) {
-          ws.close();
-          ws = null;
-        }
-        // Переходим на новую игру немедленно
-        window.location.href = msg.new_match_url;
+      if (isEnded && amPlayer) {
+        // Показываем модальное окно с предложением реванша
+        const modal = document.getElementById('rematchOfferModal');
+        const stakeText = msg.stake_cents > 0 ? `$${(msg.stake_cents / 100).toFixed(2)}` : 'Бесплатная игра';
+        document.getElementById('rematchStakeInfo').textContent = stakeText;
+        modal.style.display = 'flex';
       }
       return;
     }
 
     if (msg.type === 'rematch_declined') {
-      const rematchBtn = document.getElementById('rematchBtn');
-      if (rematchBtn) {
-        rematchBtn.textContent = '❌ Отклонено';
-        rematchBtn.disabled = true;
+      if (isEnded && amPlayer) {
+        document.getElementById('status').textContent = 'Соперник отклонил реванш';
+        document.getElementById('rematchBtn').disabled = false;
       }
-      document.getElementById('status').textContent = 'Соперник отклонил реванш.';
       return;
     }
 
-    if (msg.type === 'rematch_pending') {
-      const rematchBtn = document.getElementById('rematchBtn');
-      if (rematchBtn) {
-        rematchBtn.textContent = '⏳ Ожидаем ответа...';
-        rematchBtn.disabled = true;
+    if (msg.type === 'rematch_accepted') {
+      if (msg.game_link) {
+        document.getElementById('status').textContent = 'Реванш принят! Переход к игре...';
+        setTimeout(() => {
+          window.location.href = msg.game_link;
+        }, 1000);
       }
-      document.getElementById('status').textContent = '⏳ Предложение реванша отправлено';
       return;
     }
   };
@@ -760,49 +729,49 @@ document.getElementById('drawBtn').addEventListener('click', () => {
   }
 });
 
+// Обработчик кнопки "Сыграть ещё"
 document.getElementById('rematchBtn').addEventListener('click', () => {
+  if (!isEnded || !amPlayer) return;
   if (!ws || ws.readyState !== WebSocket.OPEN) {
-    alert('❌ Нет соединения с сервером');
+    alert('Соединение потеряно. Обновите страницу.');
     return;
   }
 
-  const rematchBtn = document.getElementById('rematchBtn');
-  rematchBtn.disabled = true;
-  rematchBtn.textContent = '⏳ Отправка...';
+  const btn = document.getElementById('rematchBtn');
+  btn.disabled = true;
+  btn.textContent = 'Отправка предложения...';
 
-  // Отправляем запрос на реванш через WebSocket
+  // Отправляем предложение реванша через WebSocket
   ws.send(JSON.stringify({
-    type: 'rematch_request'
+    type: 'rematch_request',
+    token: gameToken
+  }));
+
+  document.getElementById('status').textContent = 'Ожидаем ответа соперника...';
+});
+
+// Обработчики модального окна реванша
+document.getElementById('acceptRematchBtn').addEventListener('click', () => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+  document.getElementById('rematchOfferModal').style.display = 'none';
+  document.getElementById('status').textContent = 'Создаём игру...';
+
+  ws.send(JSON.stringify({
+    type: 'rematch_accept',
+    token: gameToken
   }));
 });
 
-// Обработчики для модального окна предложения реванша
-document.getElementById('rematchAcceptBtn').addEventListener('click', () => {
-  const modal = document.getElementById('rematchOfferModal');
-  modal.style.display = 'none';
+document.getElementById('declineRematchBtn').addEventListener('click', () => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
 
-  // Если есть сохраненная ссылка на новую игру - переходим сразу
-  if (window.rematchUrl) {
-    if (ws) {
-      ws.close();
-      ws = null;
-    }
-    window.location.href = window.rematchUrl;
-  } else {
-    // Fallback на старую логику (если по каким-то причинам URL не передан)
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({type: 'rematch_accept'}));
-    }
-  }
-});
+  document.getElementById('rematchOfferModal').style.display = 'none';
 
-document.getElementById('rematchDeclineBtn').addEventListener('click', () => {
-  const modal = document.getElementById('rematchOfferModal');
-  modal.style.display = 'none';
-
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({type: 'rematch_decline'}));
-  }
+  ws.send(JSON.stringify({
+    type: 'rematch_decline',
+    token: gameToken
+  }));
 });
 
 // Обработчики для модального окна предложения ничьи
