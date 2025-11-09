@@ -12,30 +12,35 @@ from app.core.game_store import (
 from typing import Optional, Union
 _db_pool: Optional[asyncpg.Pool] = None
 
+# !!! ВАЖНО: DEFAULT_ELO не определена в предоставленном коде, но используется в изменениях.
+# Предполагается, что она должна быть определена где-то еще или должна быть добавлена.
+# В данном случае, я добавлю ее как константу для корректной работы кода.
+DEFAULT_ELO = 1200
+
 def normalize_tg_id(value: Union[str, int, None], allow_bot: bool = False) -> Optional[int]:
     """
     ✅ НОВОЕ: Нормализует tg_id для использования в SQL запросах.
-    
+
     Args:
         value: Значение tg_id (может быть строкой, числом или None)
         allow_bot: Разрешить специальное значение "BOT" (вернет None)
-    
+
     Returns:
         int: Нормализованный tg_id
         None: Если value пустое или "BOT" (при allow_bot=True)
-    
+
     Raises:
         ValueError: Если значение невалидно
     """
     if value is None or value == "":
         return None
-    
+
     # Специальный случай для бота
     if isinstance(value, str) and value.upper() == "BOT":
         if allow_bot:
             return None
         raise ValueError("'BOT' is not allowed here")
-    
+
     # Конвертация в int
     try:
         return int(value)
@@ -70,11 +75,11 @@ class db_connection:
     """✅ Context manager для безопасной работы с БД соединениями."""
     def __init__(self):
         self.conn = None
-    
+
     async def __aenter__(self) -> asyncpg.Connection:
         self.conn = await db_connect()
         return self.conn
-    
+
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         if self.conn:
             await db_release(self.conn)
@@ -133,7 +138,7 @@ async def init_db():
         """)
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_white_token ON games(white_token)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_black_token ON games(black_token)")
-        
+
         # Индексы для частых запросов
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_result ON games(result) WHERE result IS NULL")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_players ON games(white_tg_id, black_tg_id)")
@@ -350,22 +355,32 @@ async def _run_db_migration():
 
 
 async def ensure_user(tg_id: str, name: str):
-    """❗️ ИЗМЕНЕНИЕ: Асинхронно создает/обновляет пользователя (Postgres)."""
+    """
+    ✅ ИСПРАВЛЕНО: Принимает tg_id как str и конвертирует в int
+    Создаёт или обновляет пользователя в таблице users.
+    """
     conn = await db_connect()
-    # ❗️ SQL ИЗМЕНЕНИЕ: tg_id должен быть int, так как в БД он bigint
     try:
+        # ✅ Конвертируем строку в int для PostgreSQL
         tg_id_int = int(tg_id)
-        await conn.execute(
-            "INSERT INTO users(tg_id, username) VALUES($1, $2) ON CONFLICT (tg_id) DO NOTHING",
-            tg_id_int, name
-        )
-        if name:
+
+        # Проверяем существование пользователя
+        exists = await conn.fetchval("SELECT 1 FROM users WHERE tg_id=$1", tg_id_int)
+
+        if not exists:
+            # Создаем нового пользователя
             await conn.execute(
-                "UPDATE users SET username=$1 WHERE tg_id=$2",
-                name, tg_id_int
+                "INSERT INTO users(tg_id, username, elo) VALUES($1, $2, $3) ON CONFLICT(tg_id) DO NOTHING",
+                tg_id_int, name, DEFAULT_ELO
             )
+            print(f"[DB] Создан пользователь: tg_id={tg_id_int}, username={name}")
+        else:
+            # Обновляем имя существующего
+            await conn.execute("UPDATE users SET username=$1 WHERE tg_id=$2", name, tg_id_int)
+    except ValueError:
+        print(f"[DB] Ошибка: невалидный tg_id={tg_id}")
     except Exception as e:
-        print(f"Ошибка в ensure_user: {e}")
+        print(f"[DB] Ошибка в ensure_user: {e}")
     finally:
         await db_release(conn)
 
@@ -383,12 +398,15 @@ async def get_rating(tg_id: str) -> int:
         # ❗️ SQL ИЗМЕНЕНИЕ: tg_id должен быть int
         tg_id_int = int(tg_id)
         row = await conn.fetchrow("SELECT elo FROM users WHERE tg_id=$1", tg_id_int)
+    except ValueError:
+        print(f"[Database] Невалидный tg_id: {tg_id}")
+        return DEFAULT_ELO
     except Exception as e:
         print(f"Ошибка в get_rating: {e}")
     finally:
         await db_release(conn)
 
-    rating = row['elo'] if row else 1200 # ❗️ ИЗМЕНЕНИЕ: Используем 'elo' вместо 'rating'
+    rating = row['elo'] if row else DEFAULT_ELO # ❗️ ИЗМЕНЕНИЕ: Используем 'elo' вместо 'rating'
 
     # 3. Сохраняем в кэш на будущее
     await set_cached_rating(tg_id, rating)
@@ -412,6 +430,8 @@ async def set_rating(tg_id: str, rating: int):
                 "UPDATE users SET elo=$1 WHERE tg_id=$2",
                 rating, tg_id_int
             )
+    except ValueError:
+        print(f"[Database] Невалидный tg_id: {tg_id}")
     except Exception as e:
         print(f"Ошибка в set_rating: {e}")
     finally:

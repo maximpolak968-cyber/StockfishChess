@@ -64,6 +64,12 @@ async def wallet_adjust(tg_id:str, delta_cents:int, kind:str, comment:str="", ma
 async def wallet_lock(tg_id:str, amount_cents:int, match_id:str, comment:str="stake_lock"):
     """❗️ ИЗМЕНЕНИЕ: Асинхронно переводит деньги с 'balance' на 'locked'."""
     if amount_cents<=0: return None
+    
+    # ✅ НОВОЕ: Валидация максимальной ставки
+    MAX_STAKE_CENTS = 1000000  # $10,000 максимум
+    if amount_cents > MAX_STAKE_CENTS:
+        raise ValueError(f"Ставка слишком высока: {amount_cents} центов (макс: {MAX_STAKE_CENTS})")
+    
     conn = await db_connect()
     txid = uuid.uuid4().hex
     tg_id_int = int(tg_id)

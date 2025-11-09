@@ -321,7 +321,7 @@ async def cb_admin_banned_list(c: types.CallbackQuery):
         return
     conn = await db_connect()
     try:
-        rows = await conn.fetch("SELECT tg_id, username FROM users WHERE is_banned=TRUE ORDER BY tg_id")
+        rows = await conn.fetch("SELECT tg_id, name FROM users WHERE is_banned=TRUE ORDER BY tg_id")
         if not rows:
             await c.message.answer("📜 Список банов пуст.")
         else:
@@ -909,7 +909,7 @@ async def cmd_invite(m: types.Message):
                 return
     # --- (Конец) Блок проверки банов ---
 
-    # --- (Начало) Блок очистки старых очередей (без изменений) ---
+    # --- (Начало) Блок очистки старых приглашений/очередей (без изменений) ---
     waiting_pools = await load_waiting_pool()
     for pool, player_data in waiting_pools.items():
         if player_data and player_data["user_id"] == user.id:
@@ -949,9 +949,11 @@ async def cb_invite_time_selected(c: types.CallbackQuery):
     existing_invite_mid = None
     conn = await db_connect()
     try:
+        # Конвертируем tg_id в int для БД
+        tg_id_int = int(user_id_str)
         row = await conn.fetchrow(
             "SELECT match_id FROM games WHERE ((white_tg_id = $1 AND black_tg_id IS NULL) OR (black_tg_id = $2 AND white_tg_id IS NULL)) AND result IS NULL",
-            user_id_str, user_id_str
+            tg_id_int, tg_id_int
         )
         if row:
             existing_invite_mid = row[0]
@@ -1073,9 +1075,11 @@ async def cmd_new(m: types.Message, state: FSMContext):
     existing_invite_mid = None
     conn = await db_connect()
     try:
+        # Конвертируем tg_id в int для БД
+        tg_id_int = int(user_id_str)
         row = await conn.fetchrow(
             "SELECT match_id FROM games WHERE ((white_tg_id = $1 AND black_tg_id IS NULL) OR (black_tg_id = $2 AND white_tg_id IS NULL)) AND result IS NULL",
-            user_id_str, user_id_str
+            tg_id_int, tg_id_int
         )
         if row:
             existing_invite_mid = row[0]
@@ -1205,9 +1209,11 @@ async def cb_cancel_matchmaking(c: types.CallbackQuery, state: FSMContext):
     existing_invite_mid = None
     conn = await db_connect()
     try:
+        # Конвертируем tg_id в int для БД
+        tg_id_int = int(user_id_str)
         row = await conn.fetchrow(
             "SELECT match_id FROM games WHERE ((white_tg_id = $1 AND black_tg_id IS NULL) OR (black_tg_id = $2 AND white_tg_id IS NULL)) AND result IS NULL",
-            user_id_str, user_id_str
+            tg_id_int, tg_id_int
         )
         if row:
             existing_invite_mid = row[0]
@@ -2538,7 +2544,7 @@ async def process_rematch_stake(user_id: int, stake_cents: int, state: FSMContex
             await state.clear()
             return
 
-        # Проверяем баланс если ставка > 0
+        # Проверяем баланс игрока
         if stake_cents > 0:
             from app.core.wallet import get_balance
             balance, _ = await get_balance(user_id_str)
@@ -2745,7 +2751,6 @@ async def process_rematch_counter(user_id: int, stake_cents: int, state: FSMCont
                     [InlineKeyboardButton(text="❌ Отклонить", callback_data=f"rematch_decline:{offer_id}")]
                 ])
             )
-
             # ✅ ИСПРАВЛЕНИЕ: Обновляем сообщение с кнопками для отправителя тоже
             try:
                 await message.edit_text(
@@ -2820,3 +2825,4 @@ async def handle_rematch_decline(callback: types.CallbackQuery):
     except Exception as e:
         print(f"[Rematch Decline] Ошибка: {e}")
         await callback.message.edit_text(f"❌ Ошибка: {e}")
+</replit_final_file>
