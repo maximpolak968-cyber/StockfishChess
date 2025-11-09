@@ -44,7 +44,8 @@ def game_link(mid: str, token: Optional[str] = None) -> str:
     return base
 
 # ❗️ ИЗМЕНЕНИЕ: Функция теперь принимает 'conn' (Connection) вместо 'cur' (Cursor)
-async def _get_player_cpl_stats(conn: asyncpg.Connection, tg_id: str) -> (Optional[float], int):
+# ✅ ИСПРАВЛЕНИЕ: Принимает normalized tg_id (int или None)
+async def _get_player_cpl_stats(conn: asyncpg.Connection, tg_id: Optional[int]) -> (Optional[float], int):
     """(Для /check_player) Получает CPL-статистику по игроку."""
     # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
     stats_row = await conn.fetchrow(
@@ -1197,11 +1198,14 @@ async def cb_cancel_matchmaking(c: types.CallbackQuery, state: FSMContext):
     await c.message.edit_text("❌ Поиск отменен.")
     await c.answer()
 
+    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
+    user_tg_id = normalize_tg_id(user_id_str)
+
     # Проверка бана
     conn = await db_connect()
     user_data = None
     try:
-        user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until, balance_cents FROM users WHERE tg_id = $1", user_id_str)
+        user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until, balance_cents FROM users WHERE tg_id = $1", user_tg_id)
     except Exception as e:
          print(f"[TG] Ошибка /new guard: {e}")
     finally:
@@ -1857,20 +1861,24 @@ async def cmd_check_player_start(m: types.Message, state: FSMContext):
 @router.message(FSMStates.waiting_for_check_player_id)
 async def cmd_check_player_receive_id(m: types.Message, state: FSMContext):
     await state.clear()
-    target_id = m.text.strip()
+    
+    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL (сохраняем raw для отображения)
+    raw_target_id = m.text.strip()
+    target_tg_id = normalize_tg_id(raw_target_id, allow_bot=True)
+    
     conn = await db_connect()
     try:
         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-        user_row = await conn.fetchrow("SELECT * FROM users WHERE tg_id=$1", target_id)
+        user_row = await conn.fetchrow("SELECT * FROM users WHERE tg_id=$1", target_tg_id)
         if not user_row:
-            await m.answer(f"Игрок с ID <code>{target_id}</code> не найден в базе.")
+            await m.answer(f"Игрок с ID <code>{raw_target_id}</code> не найден в базе.")
             await db_release(conn)
             return
 
-        # ❗️ ИЗМЕНЕНИЕ: Передаем 'conn'
-        avg_cpl, game_count = await _get_player_cpl_stats(conn, target_id) # ❗️ await (OK)
+        # ❗️ ИЗМЕНЕНИЕ: Передаем normalized tg_id
+        avg_cpl, game_count = await _get_player_cpl_stats(conn, target_tg_id) # ❗️ await (OK)
         text = (
-            f"🕵️‍♂️ **Досье на игрока:** <code>{target_id}</code>\n"
+            f"🕵️‍♂️ **Досье на игрока:** <code>{raw_target_id}</code>\n"
             f"**Ник:** {user_row['name']}\n"
             f"**Текущий Рейтинг:** {user_row['rating']} ELO\n\n"
         )
@@ -1912,7 +1920,7 @@ async def cmd_check_player_receive_id(m: types.Message, state: FSMContext):
             ORDER BY g.ts_end DESC
             LIMIT 1
             """,
-            target_id, target_id
+            target_tg_id, target_tg_id
         )
 
         if not last_game_row:
@@ -1920,11 +1928,11 @@ async def cmd_check_player_receive_id(m: types.Message, state: FSMContext):
         else:
             last_match_id = last_game_row['match_id']
             text += f"Матч: <code>{last_match_id}</code>\n"
-
+            
             # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
             moves = await conn.fetch(
                 "SELECT move_number, color, move_san, duration_ms, cpl FROM game_moves WHERE match_id = $1 AND tg_id = $2 ORDER BY move_id ASC",
-                last_match_id, target_id
+                last_match_id, target_tg_id
             )
             if not moves:
                 text += "• *Нет данных о ходах.*\n"
@@ -1950,10 +1958,14 @@ async def cmd_ban_start(m: types.Message, state: FSMContext):
 async def cmd_ban_receive_id(m: types.Message, state: FSMContext):
     await state.clear()
     target_id = m.text.strip()
+    
+    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
+    target_tg_id = normalize_tg_id(target_id)
+    
     conn = await db_connect()
     try:
         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-        status_str = await conn.execute("UPDATE users SET is_banned = 1 WHERE tg_id = $1", target_id)
+        status_str = await conn.execute("UPDATE users SET is_banned = 1 WHERE tg_id = $1", target_tg_id)
         rowcount = 0
         if status_str and status_str.startswith("UPDATE"):
              rowcount = int(status_str.split()[-1])
@@ -1977,12 +1989,16 @@ async def cmd_unban_start(m: types.Message, state: FSMContext):
 async def cmd_unban_receive_id(m: types.Message, state: FSMContext):
     await state.clear()
     target_id = m.text.strip()
+    
+    # ✅ ИСПРАВЛЕНИЕ: Нормализуем tg_id для SQL
+    target_tg_id = normalize_tg_id(target_id)
+    
     conn = await db_connect()
     try:
         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1', temp_banned_until = NULL
         status_str = await conn.execute(
             "UPDATE users SET is_banned = 0, suspicion_score = 0, temp_ban_count = 0, temp_banned_until = NULL WHERE tg_id = $1",
-            target_id
+            target_tg_id
         )
         rowcount = 0
         if status_str and status_str.startswith("UPDATE"):
