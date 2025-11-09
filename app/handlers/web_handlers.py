@@ -6,7 +6,7 @@ import time
 import asyncio
 import datetime
 from typing import Optional, Dict
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, Query
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, Query, HTTPException
 from fastapi.responses import JSONResponse, FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from aiogram.types import Update, InlineKeyboardMarkup, InlineKeyboardButton
@@ -114,8 +114,40 @@ async def root():
     return {"ok": True, "msg": "Chess bot is up"}
 
 @app.get("/health")
-async def health(): 
-    return {"ok": True}
+async def health():
+    """Health check для мониторинга."""
+    return {"status": "ok", "timestamp": datetime.now().isoformat()}
+
+@app.get("/api/match_info/{match_id}")
+async def get_match_info(match_id: str):
+    """API endpoint для получения информации о матче."""
+    try:
+        from app.core.database import db_connection
+
+        async with db_connection() as conn:
+            game = await conn.fetchrow(
+                "SELECT white_tg_id, black_tg_id, result, fen, base_sec, inc_sec, is_bot_game FROM games WHERE match_id=$1",
+                match_id
+            )
+
+            if not game:
+                raise HTTPException(status_code=404, detail="Match not found")
+
+            return {
+                "match_id": match_id,
+                "white_tg_id": game['white_tg_id'],
+                "black_tg_id": game['black_tg_id'],
+                "result": game['result'],
+                "fen": game['fen'],
+                "base_sec": game['base_sec'],
+                "inc_sec": game['inc_sec'],
+                "is_bot_game": game['is_bot_game']
+            }
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[API] Error in get_match_info: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 @app.get("/static/ping")
 async def static_ping(): 
@@ -514,7 +546,7 @@ async def ws_game(ws: WebSocket, mid: str,
             mtype = data.get("type")
             is_player = (my_color == 'w' or my_color == 'b')
 
-            # ❗️ ИЗМЕНЕНИЕ: Добавлен расчет времени на сервере
+            # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await' (для Redis)
             if mtype == "move":
                 if not is_player: continue 
 

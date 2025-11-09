@@ -302,17 +302,29 @@ async def test_http_endpoints():
             ("/", "Root endpoint"),
             ("/health", "Health check"),
             ("/web/index.html", "Web UI"),
+            ("/api/match_info/test_match", "Match API (404 expected)"),
         ]
         
-        async with aiohttp.ClientSession() as session:
+        # ✅ ИСПРАВЛЕНО: Правильное закрытие сессии
+        timeout = aiohttp.ClientTimeout(total=10)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
             for path, desc in endpoints:
                 try:
                     async with session.get(f"http://0.0.0.0:5000{path}") as resp:
-                        success = resp.status == 200
-                        print_test(f"HTTP {path}", success, 
-                                  f"{desc} - Status {resp.status}")
+                        # Для API эндпоинта ожидаем 404 (это нормально)
+                        if "/api/match_info/" in path:
+                            success = resp.status in [200, 404]
+                            status_text = "OK (404 expected)" if resp.status == 404 else f"Status {resp.status}"
+                        else:
+                            success = resp.status == 200
+                            status_text = f"Status {resp.status}"
+                        
+                        print_test(f"HTTP {path}", success, f"{desc} - {status_text}")
                 except Exception as e:
                     print_test(f"HTTP {path}", False, str(e))
+            
+            # ✅ ВАЖНО: Небольшая задержка перед закрытием
+            await asyncio.sleep(0.1)
         
         return True
     except Exception as e:
