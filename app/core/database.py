@@ -434,23 +434,19 @@ async def get_rating(tg_id: str) -> int:
     return rating
 
 async def set_rating(tg_id: str, rating: int):
-    """❗️ ИЗМЕНЕНИЕ: Асинхронно устанавливает рейтинг и чистит кэш."""
+    """✅ ОБНОВЛЕНО: Принимает tg_id как str (TEXT тип). Асинхронно устанавливает рейтинг и чистит кэш."""
     conn = await db_connect()
     try:
-        # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
         async with conn.transaction():
-            # ❗️ SQL ИЗМЕНЕНИЕ: Исправлено 'name' -> 'username', 'rating' -> 'elo', tg_id -> int
+            # ✅ ИСПРАВЛЕНО: Используем tg_id как str (TEXT)
             await conn.execute(
                 "INSERT INTO users(tg_id, username) VALUES($1, $2) ON CONFLICT (tg_id) DO NOTHING",
-                tg_id_int, f"User {tg_id}"
+                tg_id, f"User {tg_id}"
             )
-            # ❗️ SQL ИЗМЕНЕНИЕ: Исправлено 'rating' -> 'elo'
             await conn.execute(
                 "UPDATE users SET elo=$1 WHERE tg_id=$2",
-                rating, tg_id_int
+                rating, tg_id
             )
-    except ValueError:
-        print(f"[Database] Невалидный tg_id: {tg_id}")
     except Exception as e:
         print(f"Ошибка в set_rating: {e}")
     finally:

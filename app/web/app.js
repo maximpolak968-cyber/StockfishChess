@@ -228,6 +228,9 @@ function initWebSocket() {
 // ===========================
 function handleServerMessage(data) {
   switch (data.type) {
+    case 'snapshot':
+      handleSnapshot(data);
+      break;
     case 'init':
       handleInit(data);
       break;
@@ -243,10 +246,75 @@ function handleServerMessage(data) {
     case 'connection':
       handleConnection(data);
       break;
+    case 'opponent_disconnected':
+      handleOpponentDisconnected(data);
+      break;
     default:
       console.log('Unknown message type:', data.type);
   }
 }
+
+function handleSnapshot(data) {
+  console.log('Received snapshot:', data);
+  
+  // Инициализация игры на основе snapshot
+  if (data.match && data.match.ended) {
+    updateStatus('Игра завершена');
+    isEnded = true;
+    return;
+  }
+  
+  myColor = data.my_color;
+  amPlayer = (myColor === 'white' || myColor === 'black');
+  
+  const fen = data.match?.fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  game = new Chess(fen);
+  
+  const config = {
+    draggable: amPlayer,
+    position: fen === 'startpos' ? 'start' : fen,
+    orientation: myColor === 'black' ? 'black' : 'white',
+    pieceTheme: '/web/static/img/{piece}.png',
+    onDragStart: onDragStart,
+    onDrop: onDrop,
+    onSnapEnd: onSnapEnd
+  };
+  
+  board = Chessboard('board', config);
+  
+  // Установка времени
+  if (data.match) {
+    whiteTime = (data.match.white_time || 1800000) / 1000;
+    blackTime = (data.match.black_time || 1800000) / 1000;
+    lastServerTime = { white: whiteTime, black: blackTime };
+  }
+  
+  // Установка имён игроков
+  if (data.white_player) {
+    document.getElementById('player_w').textContent = `${data.white_player.name} (${data.white_player.rating})`;
+  }
+  if (data.black_player) {
+    document.getElementById('player_b').textContent = `${data.black_player.name} (${data.black_player.rating})`;
+  }
+  
+  // Включаем кнопки если мы игрок
+  if (amPlayer) {
+    const resignBtn = document.getElementById('resignBtn');
+    const drawBtn = document.getElementById('drawBtn');
+    if (resignBtn) resignBtn.removeAttribute('disabled');
+    if (drawBtn) drawBtn.removeAttribute('disabled');
+  }
+  
+  updateStatus();
+  updateTimers();
+  startTimerTick();
+}
+
+function handleOpponentDisconnected(data) {
+  console.log('Opponent disconnected, timeout:', data.timeout);
+  updateStatus(`⏳ Соперник отключился. Ожидание ${data.timeout || 60} сек...`);
+}
+
 
 function handleInit(data) {
   myColor = data.color;
@@ -461,7 +529,7 @@ function updateMoveHistory(history) {
 // ===========================
 // КНОПКИ УПРАВЛЕНИЯ
 // ===========================
-document.getElementById('resign-btn')?.addEventListener('click', () => {
+document.getElementById('resignBtn')?.addEventListener('click', () => {
   if (!amPlayer || isEnded) return;
 
   if (confirm('Are you sure you want to resign?')) {
@@ -471,7 +539,7 @@ document.getElementById('resign-btn')?.addEventListener('click', () => {
   }
 });
 
-document.getElementById('draw-btn')?.addEventListener('click', () => {
+document.getElementById('drawBtn')?.addEventListener('click', () => {
   if (!amPlayer || isEnded) return;
 
   if (ws && ws.readyState === WebSocket.OPEN) {
