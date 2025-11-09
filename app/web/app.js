@@ -193,17 +193,26 @@ let turnstileToken = null;
 let turnstileWidgetId = null;
 let turnstileRenderAttempts = 0;
 
-function waitForTurnstile(callback, maxAttempts = 30) {
+function waitForTurnstile(callback, maxAttempts = 50) {
   if (window.turnstile && typeof window.turnstile.render === 'function') {
-    console.log('[Turnstile] Library loaded successfully');
+    console.log('[Turnstile] ✅ Library loaded successfully');
     callback();
   } else if (turnstileRenderAttempts < maxAttempts) {
     turnstileRenderAttempts++;
-    console.log(`[Turnstile] Waiting for library... (attempt ${turnstileRenderAttempts}/${maxAttempts})`);
-    setTimeout(() => waitForTurnstile(callback, maxAttempts), 300);
+    console.log(`[Turnstile] ⏳ Waiting for library... (attempt ${turnstileRenderAttempts}/${maxAttempts})`);
+    
+    // Проверяем, загружается ли скрипт вообще
+    const script = document.querySelector('script[src*="turnstile"]');
+    if (script) {
+      console.log('[Turnstile] 📄 Script tag found, waiting for load...');
+    } else {
+      console.warn('[Turnstile] ⚠️ Script tag not found in DOM!');
+    }
+    
+    setTimeout(() => waitForTurnstile(callback, maxAttempts), 500);
   } else {
-    console.error('[Turnstile] Library failed to load after', maxAttempts, 'attempts');
-    document.getElementById('captchaError').textContent = 'Не удалось загрузить проверку. Обновите страницу.';
+    console.error('[Turnstile] ❌ Library failed to load after', maxAttempts, 'attempts');
+    document.getElementById('captchaError').textContent = 'Не удалось загрузить проверку безопасности. Попробуйте обновить страницу или проверьте интернет-соединение.';
     document.getElementById('captchaError').style.display = 'block';
     document.getElementById('captchaSubmitBtn').textContent = '🔄 Обновить страницу';
     document.getElementById('captchaSubmitBtn').disabled = false;
@@ -228,7 +237,7 @@ function showCaptcha() {
     const container = document.getElementById('turnstile-widget');
     
     if (!container) {
-      console.error('[Turnstile] Container not found!');
+      console.error('[Turnstile] ❌ Container not found!');
       errorEl.textContent = 'Ошибка: контейнер не найден. Обновите страницу.';
       errorEl.style.display = 'block';
       submitBtn.textContent = '🔄 Обновить';
@@ -237,15 +246,27 @@ function showCaptcha() {
       return;
     }
 
+    console.log('[Turnstile] 📦 Container found, preparing to render...');
+    
     // Очищаем контейнер перед рендерингом
     container.innerHTML = '';
     
-    // Рендерим виджет только если ещё не отрендерен
-    if (turnstileWidgetId === null) {
+    // Сбрасываем предыдущий виджет если есть
+    if (turnstileWidgetId !== null) {
+      console.log('[Turnstile] 🔄 Resetting existing widget...');
       try {
-        console.log('[Turnstile] Rendering widget with sitekey:', TURNSTILE_SITE_KEY);
-        
-        turnstileWidgetId = window.turnstile.render(container, {
+        window.turnstile.remove(turnstileWidgetId);
+      } catch (e) {
+        console.warn('[Turnstile] ⚠️ Could not remove old widget:', e);
+      }
+      turnstileWidgetId = null;
+    }
+    
+    // Рендерим виджет
+    try {
+      console.log('[Turnstile] 🎨 Rendering widget with sitekey:', TURNSTILE_SITE_KEY);
+      
+      turnstileWidgetId = window.turnstile.render(container, {
           sitekey: TURNSTILE_SITE_KEY,
           theme: 'dark',
           size: 'normal',
@@ -304,31 +325,21 @@ function showCaptcha() {
           }
         });
         
-        console.log('[Turnstile] ✅ Widget rendered successfully, ID:', turnstileWidgetId);
-        submitBtn.textContent = '⏳ Подтвердите проверку';
+        if (turnstileWidgetId) {
+          console.log('[Turnstile] ✅ Widget rendered successfully, ID:', turnstileWidgetId);
+          submitBtn.textContent = '⏳ Подтвердите проверку';
+        } else {
+          throw new Error('Widget ID is null after render');
+        }
         
       } catch (e) {
         console.error('[Turnstile] ❌ Render error:', e);
-        errorEl.textContent = `Ошибка инициализации: ${e.message}. Попробуйте обновить страницу.`;
+        errorEl.textContent = `Не удалось инициализировать проверку. Попробуйте обновить страницу.`;
         errorEl.style.display = 'block';
-        submitBtn.textContent = '🔄 Обновить';
+        submitBtn.textContent = '🔄 Обновить страницу';
         submitBtn.disabled = false;
         submitBtn.onclick = () => window.location.reload();
-      }
-    } else {
-      console.log('[Turnstile] Widget already rendered, resetting...');
-      try {
-        window.turnstile.reset(turnstileWidgetId);
-        turnstileToken = null;
-        submitBtn.disabled = true;
-        submitBtn.textContent = '⏳ Подтвердите проверку';
-        errorEl.style.display = 'none';
-      } catch (e) {
-        console.error('[Turnstile] Reset failed:', e);
-        // Если сброс не удался, пересоздаём виджет
         turnstileWidgetId = null;
-        container.innerHTML = '';
-        showCaptcha();
       }
     }
   });
