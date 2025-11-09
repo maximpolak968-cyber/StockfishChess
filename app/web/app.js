@@ -71,16 +71,20 @@ function initTurnstileWidget() {
       sitekey: turnstileSiteKey,
       callback: onTurnstileSuccess,
       'error-callback': onTurnstileError,
+      'timeout-callback': onTurnstileTimeout,
       theme: 'light',
-      size: 'normal'
+      size: 'normal',
+      retry: 'auto',
+      'retry-interval': 8000,
+      appearance: 'always'
     });
     
     document.getElementById('captchaSubmitBtn').disabled = false;
-    document.getElementById('captchaSubmitBtn').textContent = '✅ Проверка пройдена';
+    document.getElementById('captchaSubmitBtn').textContent = '⏳ Ожидание проверки...';
     console.log('Turnstile widget initialized:', turnstileWidgetId);
   } catch (err) {
     console.error('Turnstile render error:', err);
-    document.getElementById('captchaError').textContent = 'Ошибка загрузки проверки. Попробуйте обновить страницу.';
+    document.getElementById('captchaError').textContent = 'Ошибка загрузки. Попробуйте обновить страницу или отключить блокировщики рекламы.';
     document.getElementById('captchaError').style.display = 'block';
   }
 }
@@ -91,11 +95,34 @@ function onTurnstileSuccess(token) {
   document.getElementById('captchaSubmitBtn').disabled = false;
   document.getElementById('captchaSubmitBtn').textContent = '✅ Подключиться';
   document.getElementById('captchaSubmitBtn').onclick = () => verifyCaptcha(token);
+  document.getElementById('captchaError').style.display = 'none';
 }
 
 function onTurnstileError(error) {
   console.error('Turnstile error:', error);
-  document.getElementById('captchaError').textContent = 'Ошибка проверки. Попробуйте ещё раз.';
+  let message = 'Ошибка проверки безопасности. ';
+  
+  if (String(error).includes('400020')) {
+    message += 'Проблема с конфигурацией домена. Обновите страницу.';
+  } else if (String(error).includes('600')) {
+    message += 'Попробуйте: 1) Отключить VPN 2) Отключить блокировщики рекламы 3) Использовать другой браузер';
+  } else {
+    message += 'Обновите страницу или попробуйте позже.';
+  }
+  
+  document.getElementById('captchaError').textContent = message;
+  document.getElementById('captchaError').style.display = 'block';
+  
+  setTimeout(() => {
+    if (window.turnstile && turnstileWidgetId !== null) {
+      window.turnstile.reset(turnstileWidgetId);
+    }
+  }, 5000);
+}
+
+function onTurnstileTimeout() {
+  console.warn('Turnstile timeout');
+  document.getElementById('captchaError').textContent = 'Время вышло. Обновите страницу и попробуйте снова.';
   document.getElementById('captchaError').style.display = 'block';
 }
 
@@ -182,7 +209,20 @@ initApp();
 // ===========================
 function initWebSocket() {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const wsUrl = `${protocol}//${location.host}/ws/${matchId}?uid=${uid}&token=${authToken}`;
+  
+  // ✅ RECONNECT: Используем stored_uid если есть, иначе token
+  const storedUid = localStorage.getItem(`reconnect_uid_${matchId}`);
+  let wsUrl;
+  
+  if (storedUid) {
+    // Reconnect с сохранённым UID
+    wsUrl = `${protocol}//${location.host}/ws/${matchId}?uid=${uid}&stored_uid=${storedUid}`;
+    console.log('Reconnecting with stored_uid:', storedUid);
+  } else {
+    // Первое подключение с token
+    wsUrl = `${protocol}//${location.host}/ws/${matchId}?uid=${uid}&token=${authToken}`;
+    console.log('First connection with token');
+  }
 
   console.log('Connecting to WebSocket:', wsUrl);
   ws = new WebSocket(wsUrl);
@@ -256,6 +296,12 @@ function handleServerMessage(data) {
 
 function handleSnapshot(data) {
   console.log('Received snapshot:', data);
+  
+  // ✅ RECONNECT: Сохраняем uid для будущих переподключений
+  if (data.uid_for_storage) {
+    localStorage.setItem(`reconnect_uid_${matchId}`, data.uid_for_storage);
+    console.log('Saved reconnect_uid:', data.uid_for_storage);
+  }
   
   // Инициализация игры на основе snapshot
   if (data.match && data.match.ended) {

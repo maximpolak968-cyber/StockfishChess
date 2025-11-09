@@ -248,10 +248,11 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
     # 2. Ставим в очередь на CPL-анализ (Anti-Cheat)
     # ✅ НОВОЕ: Пропускаем игры с ботом из анализа
     is_bot_game = getattr(match, "is_bot_game", False)
+    game_pgn = getattr(match, "pgn", "") or ""
+    
     if is_bot_game:
         print(f"[AntiCheat L2] Матч {match.id} - игра с ботом. Анализ пропущен.")
     else:
-        game_pgn = getattr(match, "pgn", "") or ""
         if game_pgn:
             move_count = 0
             try:
