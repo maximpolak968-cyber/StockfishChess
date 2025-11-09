@@ -57,7 +57,7 @@
   <!-- Модальное окно предложения ничьи -->
   <div id="drawModal" class="modal" style="display:none;">
     <div class="modal-content">
-      <h3>🤝 Предложение ничьи</h3>
+      <h3>🤝 Предложение ничьей</h3>
       <p>Противник предлагает вам ничью.<br>Принять предложение?</p>
       <div class="modal-buttons">
         <button id="drawAcceptBtn" class="btn-success">✅ Согласен</button>
@@ -89,6 +89,18 @@
       </div>
       <p id="captchaError" style="color: red; margin-top: 10px; display: none;">Неверный ответ! Попробуйте ещё раз.</p>
       <p style="color: #666; font-size: 0.9em; margin-top: 10px;">Это защита от ботов 🤖</p>
+    </div>
+  </div>
+
+  <!-- Модальное окно для предложения реванша -->
+  <div id="rematchOfferModal" class="modal" style="display:none;">
+    <div class="modal-content">
+      <h2>🔄 Предложение реванша</h2>
+      <p>Соперник предлагает сыграть еще раз. Принять?</p>
+      <div class="modal-buttons">
+        <button id="rematchAcceptBtn" class="modal-btn modal-btn-accept">✅ Принять</button>
+        <button id="rematchDeclineBtn" class="modal-btn modal-btn-decline">❌ Отклонить</button>
+      </div>
     </div>
   </div>
 

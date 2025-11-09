@@ -605,19 +605,18 @@ function connect() {
       return;
     }
 
-    if (msg.type === 'rematch_fsm_started' || msg.type === 'rematch_pending') {
-      const rematchBtn = document.getElementById('rematchBtn');
-      if (rematchBtn) {
-        rematchBtn.textContent = '✅ Проверьте Telegram';
-        rematchBtn.disabled = true;
-        rematchBtn.style.backgroundColor = '#4CAF50';
+    if (msg.type === 'rematch_offer') {
+      // Показываем модальное окно с предложением реванша
+      const rematchOfferModal = document.getElementById('rematchOfferModal');
+      if (rematchOfferModal) {
+        rematchOfferModal.style.display = 'flex';
       }
-      document.getElementById('status').textContent = '📱 Откройте Telegram для настройки реванша';
+      document.getElementById('status').textContent = '🔄 Соперник предлагает сыграть еще раз';
       return;
     }
 
     if (msg.type === 'rematch_accepted') {
-      document.getElementById('status').textContent = 'Реванш принят! Создаем новую игру...';
+      document.getElementById('status').textContent = '✅ Реванш принят! Создаем новую игру...';
       if (msg.new_match_url) {
         setTimeout(() => {
           window.location.href = msg.new_match_url;
@@ -629,10 +628,20 @@ function connect() {
     if (msg.type === 'rematch_declined') {
       const rematchBtn = document.getElementById('rematchBtn');
       if (rematchBtn) {
-        rematchBtn.textContent = 'Отклонено';
+        rematchBtn.textContent = '❌ Отклонено';
         rematchBtn.disabled = true;
       }
       document.getElementById('status').textContent = 'Соперник отклонил реванш.';
+      return;
+    }
+
+    if (msg.type === 'rematch_pending') {
+      const rematchBtn = document.getElementById('rematchBtn');
+      if (rematchBtn) {
+        rematchBtn.textContent = '⏳ Ожидаем ответа...';
+        rematchBtn.disabled = true;
+      }
+      document.getElementById('status').textContent = '⏳ Предложение реванша отправлено';
       return;
     }
   };
@@ -727,17 +736,29 @@ document.getElementById('rematchBtn').addEventListener('click', () => {
   rematchBtn.disabled = true;
   rematchBtn.textContent = '⏳ Отправка...';
 
-  // Отправляем запрос на запуск FSM
+  // Отправляем запрос на реванш через WebSocket
   ws.send(JSON.stringify({
-    type: 'rematch_start_fsm'
+    type: 'rematch_request'
   }));
+});
 
-  // Таймаут на случай, если сервер не ответит
-  setTimeout(() => {
-    if (rematchBtn.disabled && rematchBtn.textContent === '⏳ Отправка...') {
-      rematchBtn.textContent = 'Проверьте Telegram';
-    }
-  }, 3000);
+// Обработчики для модального окна предложения реванша
+document.getElementById('rematchAcceptBtn').addEventListener('click', () => {
+  const modal = document.getElementById('rematchOfferModal');
+  modal.style.display = 'none';
+
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({type: 'rematch_accept'}));
+  }
+});
+
+document.getElementById('rematchDeclineBtn').addEventListener('click', () => {
+  const modal = document.getElementById('rematchOfferModal');
+  modal.style.display = 'none';
+
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({type: 'rematch_decline'}));
+  }
 });
 
 // Обработчики для модального окна предложения ничьи

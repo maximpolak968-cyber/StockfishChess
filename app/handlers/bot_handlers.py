@@ -2149,7 +2149,7 @@ async def handle_support_message(m: types.Message, state: FSMContext):
 
 @router.callback_query(F.data.startswith("rematch_from_bot:"))
 async def cb_rematch_from_bot(c: types.CallbackQuery, state: FSMContext):
-    """Обработчик кнопки реванша с ботом - создает игру автоматически"""
+    """Обработчик кнопки реванша с ботом из Telegram - создает игру автоматически"""
     try:
         parts = c.data.split(":")
         if len(parts) != 3:
@@ -2157,54 +2157,58 @@ async def cb_rematch_from_bot(c: types.CallbackQuery, state: FSMContext):
             return
         
         _, old_match_id, opponent_id = parts
-        
-        # Проверяем что это действительно бот
-        if opponent_id != "BOT":
-            await c.answer("❌ Эта функция только для игры с ботом", show_alert=True)
-            return
-        
         user_id_str = str(c.from_user.id)
         await state.clear()
         
-        # Создаем новую игру с ботом (игрок всегда белые, бот черные)
-        mid = uuid.uuid4().hex[:8]
-        white_token = uuid.uuid4().hex
-        black_token = uuid.uuid4().hex
-        
-        white_tg_id = normalize_tg_id(user_id_str)
-        black_tg_id = "BOT"
-        
-        conn = await db_connect()
-        try:
-            await conn.execute(
-                """
-                INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                ON CONFLICT (match_id) DO NOTHING
-                """,
-                mid, white_tg_id, black_tg_id, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS, 'startpos', 0, white_token, black_token, True
+        # Проверяем тип игры
+        if opponent_id == "BOT":
+            # Реванш с ботом
+            mid = uuid.uuid4().hex[:8]
+            white_token = uuid.uuid4().hex
+            black_token = uuid.uuid4().hex
+            
+            white_tg_id = normalize_tg_id(user_id_str)
+            black_tg_id = "BOT"
+            
+            conn = await db_connect()
+            try:
+                await conn.execute(
+                    """
+                    INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                    ON CONFLICT (match_id) DO NOTHING
+                    """,
+                    mid, white_tg_id, black_tg_id, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS, 'startpos', 0, white_token, black_token, True
+                )
+                print(f"[Bot Rematch] Игра {mid} создана: {user_id_str} (Игрок) vs BOT")
+            except Exception as e:
+                print(f"[Bot Rematch] Ошибка создания игры: {e}")
+                await c.answer("❌ Ошибка при создании игры", show_alert=True)
+                return
+            finally:
+                await db_release(conn)
+            
+            kb = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🤖 Играть с Ботом", url=game_link(mid, token=white_token))]
+            ])
+            
+            await c.message.edit_text(
+                f"🤖 **Новая игра с ботом создана!**\n\n"
+                f"🎮 Вы играете **белыми**\n"
+                f"🤖 Противник: **Stockfish Bot**\n"
+                f"🆔 ID партии: <code>{mid}</code>\n\n"
+                f"💡 Это тренировочный режим - ставки не работают",
+                reply_markup=kb
             )
-            print(f"[Bot Rematch] Игра {mid} создана: {user_id_str} (Игрок) vs BOT")
-        except Exception as e:
-            print(f"[Bot Rematch] Ошибка создания игры: {e}")
-            await c.answer("❌ Ошибка при создании игры", show_alert=True)
-            return
-        finally:
-            await db_release(conn)
-        
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🤖 Играть с Ботом", url=game_link(mid, token=white_token))]
-        ])
-        
-        await c.message.edit_text(
-            f"🤖 **Новая игра с ботом создана!**\n\n"
-            f"🎮 Вы играете **белыми**\n"
-            f"🤖 Противник: **Stockfish Bot**\n"
-            f"🆔 ID партии: <code>{mid}</code>\n\n"
-            f"💡 Это тренировочный режим - ставки не работают",
-            reply_markup=kb
-        )
-        await c.answer("✅ Игра создана!")
+            await c.answer("✅ Игра создана!")
+        else:
+            # Реванш с живым игроком - уведомляем что нужно использовать кнопку в игре
+            await c.message.edit_text(
+                "🔄 **Для реванша с игроком используйте кнопку в игре**\n\n"
+                "После завершения партии нажмите кнопку \"Сыграть еще раз\" прямо в игре.\n"
+                "Соперник получит уведомление и сможет принять или отклонить предложение."
+            )
+            await c.answer("Используйте кнопку в игре")
         
     except Exception as e:
         print(f"[Rematch Callback] Ошибка: {e}")

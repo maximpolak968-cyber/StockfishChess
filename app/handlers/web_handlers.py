@@ -848,7 +848,7 @@ async def ws_game(ws: WebSocket, mid: str,
                 payload = json.dumps({"type": "draw_declined"})
                 await broadcast(match, payload, exclude=ws)
 
-            elif mtype == "rematch_start_fsm":
+            elif mtype == "rematch_request":
                 if not is_player:
                     await ws.send_text(json.dumps({"type": "error", "message": "Only players can request rematch"}))
                     continue
@@ -868,44 +868,118 @@ async def ws_game(ws: WebSocket, mid: str,
                     await ws.send_text(json.dumps({"type": "error", "message": "Opponent not found"}))
                     continue
 
+                # Для бота - создаем игру сразу
                 if opponent_id == "BOT":
-                    await ws.send_text(json.dumps({"type": "error", "message": "Cannot rematch with bot"}))
+                    mid = uuid.uuid4().hex[:8]
+                    white_token = uuid.uuid4().hex
+                    black_token = uuid.uuid4().hex
+                    
+                    white_tg_id = normalize_tg_id(uid)
+                    black_tg_id = "BOT"
+                    
+                    conn = await db_connect()
+                    try:
+                        await conn.execute(
+                            """
+                            INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
+                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                            ON CONFLICT (match_id) DO NOTHING
+                            """,
+                            mid, white_tg_id, black_tg_id, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS, 'startpos', 0, white_token, black_token, True
+                        )
+                        
+                        new_match_url = f"{PUBLIC_BASE}/web/index.html?mid={mid}&token={white_token}"
+                        await ws.send_text(json.dumps({
+                            "type": "rematch_accepted",
+                            "new_match_url": new_match_url
+                        }))
+                        print(f"[Bot Rematch] Создана игра {mid} для {uid}")
+                    finally:
+                        await db_release(conn)
                     continue
 
-                # Отправляем игроку сообщение в Telegram с кнопкой FSM
+                # Для обычных игр - отправляем предложение через WebSocket
+                payload = json.dumps({"type": "rematch_offer"})
+                await broadcast(match, payload, exclude=ws)
+                
+                await ws.send_text(json.dumps({"type": "rematch_pending"}))
+                print(f"[Rematch] Игрок {uid} предложил реванш в игре {match.id}")
+                continue
+
+            elif mtype == "rematch_accept":
+                if not is_player:
+                    continue
+
+                # Получаем данные старой игры
+                conn = await db_connect()
                 try:
-                    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+                    old_game = await conn.fetchrow("SELECT base_sec, inc_sec, stake_cents FROM games WHERE match_id=$1", match.id)
+                    if not old_game:
+                        await ws.send_text(json.dumps({"type": "error", "message": "Old game not found"}))
+                        continue
 
-                    kb = InlineKeyboardMarkup(inline_keyboard=[[
-                        InlineKeyboardButton(
-                            text="♟️ Настроить реванш",
-                            callback_data=f"rematch_from_bot:{match.id}:{opponent_id}"
-                        )
-                    ]])
+                    base_sec = int(old_game['base_sec'] or 300)
+                    inc_sec = int(old_game['inc_sec'] or 0)
+                    stake_cents = int(old_game['stake_cents'] or 0)
+                finally:
+                    await db_release(conn)
 
-                    await bot.send_message(
-                        int(uid),
-                        "🔄 Вы запросили реванш!\n\nПожалуйста, настройте ставку в Telegram:",
-                        reply_markup=kb
+                # Создаём новую игру (меняем цвета)
+                new_match_id = uuid.uuid4().hex[:8]
+                new_white_tg = match.black_tg  # Меняем местами
+                new_black_tg = match.white_tg
+                white_token = uuid.uuid4().hex
+                black_token = uuid.uuid4().hex
+
+                conn = await db_connect()
+                try:
+                    await conn.execute(
+                        """INSERT INTO games
+                           (match_id, white_tg_id, black_tg_id, fen, base_sec, inc_sec,
+                            stake_cents, ts_start, white_token, black_token)
+                           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8, $9)""",
+                        new_match_id, new_white_tg, new_black_tg,
+                        "startpos", base_sec, inc_sec, stake_cents,
+                        white_token, black_token
                     )
-
-                    # Уведомляем WebSocket-клиент об успешной отправке
+                    
+                    # Отправляем ссылки обоим игрокам
+                    white_url = f"{PUBLIC_BASE}/web/index.html?mid={new_match_id}&token={white_token}"
+                    black_url = f"{PUBLIC_BASE}/web/index.html?mid={new_match_id}&token={black_token}"
+                    
+                    # Определяем кто принял
+                    if uid == new_white_tg:
+                        my_url = white_url
+                        opponent_url = black_url
+                    else:
+                        my_url = black_url
+                        opponent_url = white_url
+                    
+                    # Отправляем себе
                     await ws.send_text(json.dumps({
-                        "type": "rematch_fsm_started",
-                        "message": "Check Telegram to configure rematch"
+                        "type": "rematch_accepted",
+                        "new_match_url": my_url
                     }))
+                    
+                    # Отправляем оппоненту
+                    payload = json.dumps({
+                        "type": "rematch_accepted",
+                        "new_match_url": opponent_url
+                    })
+                    await broadcast(match, payload, exclude=ws)
+                    
+                    print(f"[Rematch] Создана игра {new_match_id}: {new_white_tg}(W) vs {new_black_tg}(B)")
+                finally:
+                    await db_release(conn)
+                continue
 
-                    print(f"[Rematch] FSM-диалог отправлен пользователю {uid} для реванша против {opponent_id}")
-
-                except Exception as e:
-                    print(f"[Rematch FSM] Ошибка отправки сообщения в Telegram: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    await ws.send_text(json.dumps({
-                        "type": "error",
-                        "message": "Failed to start rematch flow. Please try from Telegram bot."
-                    }))
-
+            elif mtype == "rematch_decline":
+                if not is_player:
+                    continue
+                
+                payload = json.dumps({"type": "rematch_declined"})
+                await broadcast(match, payload, exclude=ws)
+                print(f"[Rematch] Игрок {uid} отклонил реванш в игре {match.id}")
                 continue
 
             elif mtype == "telemetry":
