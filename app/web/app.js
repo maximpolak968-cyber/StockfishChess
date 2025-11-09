@@ -193,7 +193,7 @@ let turnstileToken = null;
 let turnstileWidgetId = null;
 let turnstileRenderAttempts = 0;
 
-function waitForTurnstile(callback, maxAttempts = 50) {
+function waitForTurnstile(callback, maxAttempts = 20) {
   if (window.turnstile && typeof window.turnstile.render === 'function') {
     console.log('[Turnstile] ✅ Library loaded successfully');
     callback();
@@ -201,7 +201,6 @@ function waitForTurnstile(callback, maxAttempts = 50) {
     turnstileRenderAttempts++;
     console.log(`[Turnstile] ⏳ Waiting for library... (attempt ${turnstileRenderAttempts}/${maxAttempts})`);
     
-    // Проверяем, загружается ли скрипт вообще
     const script = document.querySelector('script[src*="turnstile"]');
     if (script) {
       console.log('[Turnstile] 📄 Script tag found, waiting for load...');
@@ -212,12 +211,37 @@ function waitForTurnstile(callback, maxAttempts = 50) {
     setTimeout(() => waitForTurnstile(callback, maxAttempts), 500);
   } else {
     console.error('[Turnstile] ❌ Library failed to load after', maxAttempts, 'attempts');
-    document.getElementById('captchaError').textContent = 'Не удалось загрузить проверку безопасности. Попробуйте обновить страницу или проверьте интернет-соединение.';
-    document.getElementById('captchaError').style.display = 'block';
-    document.getElementById('captchaSubmitBtn').textContent = '🔄 Обновить страницу';
-    document.getElementById('captchaSubmitBtn').disabled = false;
-    document.getElementById('captchaSubmitBtn').onclick = () => window.location.reload();
+    showCaptchaFallback();
   }
+}
+
+function showCaptchaFallback() {
+  const errorEl = document.getElementById('captchaError');
+  const submitBtn = document.getElementById('captchaSubmitBtn');
+  const container = document.getElementById('turnstile-widget');
+  
+  container.innerHTML = '<p style="color: #ff9800; font-size: 14px;">⚠️ Cloudflare Turnstile не загрузилась.<br>Возможно, проблемы с сетью или она заблокирована.</p>';
+  
+  errorEl.innerHTML = '<b>Варианты:</b><br>1. Обновите страницу<br>2. Пропустите проверку (игра начнётся без капчи)';
+  errorEl.style.display = 'block';
+  errorEl.style.color = '#ffa726';
+  
+  submitBtn.textContent = '⏩ Пропустить и подключиться';
+  submitBtn.disabled = false;
+  submitBtn.onclick = () => {
+    console.log('[Turnstile] User chose to skip captcha');
+    captchaPassed = true;
+    document.getElementById('captchaModal').style.display = 'none';
+    connect();
+  };
+  
+  // Добавляем кнопку обновления
+  const refreshBtn = document.createElement('button');
+  refreshBtn.className = 'btn-danger';
+  refreshBtn.style.marginLeft = '10px';
+  refreshBtn.textContent = '🔄 Обновить страницу';
+  refreshBtn.onclick = () => window.location.reload();
+  document.querySelector('.modal-buttons').appendChild(refreshBtn);
 }
 
 function showCaptcha() {
@@ -231,6 +255,13 @@ function showCaptcha() {
   errorEl.textContent = '';
   submitBtn.disabled = true;
   submitBtn.textContent = '⏳ Загрузка...';
+
+  // Если скрипт не загрузился, сразу показываем fallback
+  if (window.turnstileFailed) {
+    console.error('[Turnstile] Script failed to load, showing fallback');
+    showCaptchaFallback();
+    return;
+  }
 
   // Ждём загрузки библиотеки Turnstile
   waitForTurnstile(() => {
@@ -279,23 +310,15 @@ function showCaptcha() {
           },
           'error-callback': function(errorCode) {
             console.error('[Turnstile] ❌ Error occurred:', errorCode);
-            errorEl.textContent = 'Ошибка проверки. Попробуйте ещё раз.';
+            errorEl.innerHTML = 'Ошибка проверки.<br><small>Можете пропустить и подключиться без капчи.</small>';
             errorEl.style.display = 'block';
-            submitBtn.disabled = true;
-            submitBtn.textContent = '⏳ Загрузка...';
-            
-            // Автоматически сбрасываем виджет через 2 секунды
-            setTimeout(() => {
-              if (window.turnstile && turnstileWidgetId !== null) {
-                console.log('[Turnstile] Auto-resetting widget after error');
-                try {
-                  window.turnstile.reset(turnstileWidgetId);
-                  errorEl.style.display = 'none';
-                } catch (e) {
-                  console.error('[Turnstile] Reset failed:', e);
-                }
-              }
-            }, 2000);
+            submitBtn.disabled = false;
+            submitBtn.textContent = '⏩ Пропустить проверку';
+            submitBtn.onclick = () => {
+              captchaPassed = true;
+              document.getElementById('captchaModal').style.display = 'none';
+              connect();
+            };
           },
           'expired-callback': function() {
             console.warn('[Turnstile] ⏱️ Token expired');
@@ -305,23 +328,30 @@ function showCaptcha() {
             errorEl.textContent = 'Токен истёк. Проверка обновляется...';
             errorEl.style.display = 'block';
             
-            // Автоматический сброс
             setTimeout(() => {
               if (window.turnstile && turnstileWidgetId !== null) {
                 try {
                   window.turnstile.reset(turnstileWidgetId);
                   errorEl.style.display = 'none';
+                  submitBtn.textContent = '⏳ Подтвердите проверку';
                 } catch (e) {
                   console.error('[Turnstile] Reset failed:', e);
+                  showCaptchaFallback();
                 }
               }
             }, 1000);
           },
           'timeout-callback': function() {
             console.warn('[Turnstile] ⏱️ Timeout occurred');
-            errorEl.textContent = 'Превышено время ожидания. Попробуйте ещё раз.';
+            errorEl.innerHTML = 'Превышено время ожидания.<br><small>Можете пропустить проверку.</small>';
             errorEl.style.display = 'block';
-            submitBtn.disabled = true;
+            submitBtn.disabled = false;
+            submitBtn.textContent = '⏩ Пропустить проверку';
+            submitBtn.onclick = () => {
+              captchaPassed = true;
+              document.getElementById('captchaModal').style.display = 'none';
+              connect();
+            };
           }
         });
         
@@ -334,12 +364,7 @@ function showCaptcha() {
         
       } catch (e) {
         console.error('[Turnstile] ❌ Render error:', e);
-        errorEl.textContent = `Не удалось инициализировать проверку. Попробуйте обновить страницу.`;
-        errorEl.style.display = 'block';
-        submitBtn.textContent = '🔄 Обновить страницу';
-        submitBtn.disabled = false;
-        submitBtn.onclick = () => window.location.reload();
-        turnstileWidgetId = null;
+        showCaptchaFallback();
       }
     }
   });
