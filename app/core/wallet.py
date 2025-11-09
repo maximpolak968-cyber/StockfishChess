@@ -1,3 +1,4 @@
+from app.core.database import db_release
 import uuid
 # ❗️ ИЗМЕНЕНИЕ: Импортируем наш асинхронный db_connect
 from app.core.database import db_connect 
@@ -18,7 +19,7 @@ async def get_balance(tg_id:str)->(int,int):
         print(f"[WALLET] Ошибка get_balance: {e}")
     finally:
         # ❗️ ИЗМЕНЕНИЕ: .close() возвращает соединение в пул
-        await conn.close()
+        await db_release(conn)
 
     if not row: return 0,0
     return int(row['balance_cents']), int(row['locked_cents'])
@@ -51,12 +52,12 @@ async def wallet_adjust(tg_id:str, delta_cents:int, kind:str, comment:str="", ma
                 txid, tg_id_int, kind, abs(delta_cents), 'completed', comment, match_id
             )
     except Exception as e:
-        # await conn.close() не нужен, 'async with' сам вернет соединение
+        # await db_release(conn) не нужен, 'async with' сам вернет соединение
         print(f"[WALLET] Ошибка wallet_adjust: {e}")
         # Передаем ошибку (insufficient_funds или user_not_found) дальше
         raise e 
     finally:
-        await conn.close() # ❗️ ИЗМЕНЕНИЕ: Всегда возвращаем соединение
+        await db_release(conn) # ❗️ ИЗМЕНЕНИЕ: Всегда возвращаем соединение
 
     return txid
 
@@ -90,7 +91,7 @@ async def wallet_lock(tg_id:str, amount_cents:int, match_id:str, comment:str="st
         print(f"[WALLET] Ошибка wallet_lock: {e}")
         raise e
     finally:
-        await conn.close()
+        await db_release(conn)
 
     return txid
 
@@ -130,7 +131,7 @@ async def wallet_locked_deduct(tg_id:str, amount_cents:int, match_id:str, commen
         print(f"[WALLET] Ошибка wallet_locked_deduct: {e}")
         raise e
     finally:
-        await conn.close()
+        await db_release(conn)
 
     return txid
 
@@ -169,7 +170,7 @@ async def wallet_unlock(tg_id:str, amount_cents:int, match_id:str, comment:str="
         print(f"[WALLET] Ошибка wallet_unlock: {e}")
         raise e
     finally:
-        await conn.close()
+        await db_release(conn)
 
     return txid
 
@@ -188,6 +189,6 @@ async def create_tx(tg_id:str, kind:str, amount_cents:int, status:str='pending',
     except Exception as e:
         print(f"[WALLET] Ошибка create_tx: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     return txid

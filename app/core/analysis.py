@@ -1,3 +1,4 @@
+from app.core.database import db_release
 import asyncio
 import io
 import chess
@@ -114,18 +115,18 @@ async def _update_suspicion_score(match_id: str, bot_instance):
         is_bot_game = await conn.fetchval("SELECT is_bot_game FROM games WHERE match_id=$1", match_id)
         if is_bot_game:
             print(f"[AutoBan] Матч {match_id} - игра с ботом. Анализ пропущен.")
-            await conn.close()
+            await db_release(conn)
             return
 
-        game_row = await conn.fetchrow("SELECT white_id, black_id, total_blur_sec_w, total_blur_sec_b FROM games WHERE match_id=$1", match_id)
-        if not (game_row and game_row['white_id'] and game_row['black_id']):
+        game_row = await conn.fetchrow("SELECT white_tg_id, black_tg_id, total_blur_sec_w, total_blur_sec_b FROM games WHERE match_id=$1", match_id)
+        if not (game_row and game_row['white_tg_id'] and game_row['black_tg_id']):
             print(f"[AutoBan] Не найдены ID игроков для матча {match_id}. Пропуск.")
-            await conn.close()
+            await db_release(conn)
             return
 
         players_data = {
-            game_row['white_id']: {'blur_sec': game_row['total_blur_sec_w'], 'color': 'white'},
-            game_row['black_id']: {'blur_sec': game_row['total_blur_sec_b'], 'color': 'black'}
+            game_row['white_tg_id']: {'blur_sec': game_row['total_blur_sec_w'], 'color': 'white'},
+            game_row['black_tg_id']: {'blur_sec': game_row['total_blur_sec_b'], 'color': 'black'}
         }
 
         # Анализ сложности позиций (новое!)
@@ -239,7 +240,7 @@ async def _update_suspicion_score(match_id: str, bot_instance):
         async def _get_player_history(tg_id: str) -> dict:
             """Возвращает статистику игрока для контекста."""
             total_games = await conn.fetchval(
-                "SELECT COUNT(*) FROM games WHERE (white_id=$1 OR black_id=$1) AND result IS NOT NULL",
+                "SELECT COUNT(*) FROM games WHERE (white_tg_id=$1 OR black_tg_id=$1) AND result IS NOT NULL",
                 tg_id
             )
 
@@ -499,7 +500,7 @@ async def _update_suspicion_score(match_id: str, bot_instance):
         print(f"[AutoBan] !!! КРИТИЧЕСКАЯ ОШИБКА в _update_suspicion_score: {e}")
     finally:
         if conn: # ❗️ ИЗМЕНЕНИЕ: Закрываем (возвращаем в пул) соединение
-            await conn.close()
+            await db_release(conn)
 
 async def analyze_job(match_id, pgn_str, bot_instance):
     """
@@ -575,7 +576,7 @@ async def build_player_profile(tg_id: str) -> Optional[Dict]:
     try:
         # 1. Общая статистика игрока
         total_games = await conn.fetchval(
-            "SELECT COUNT(*) FROM games WHERE (white_id=$1 OR black_id=$1) AND result IS NOT NULL AND is_bot_game = FALSE",
+            "SELECT COUNT(*) FROM games WHERE (white_tg_id=$1 OR black_tg_id=$1) AND result IS NOT NULL AND is_bot_game = FALSE",
             tg_id
         )
 
@@ -664,14 +665,14 @@ async def build_player_profile(tg_id: str) -> Optional[Dict]:
         recent_games = await conn.fetch(
             """SELECT match_id, total_blur_sec_w, total_blur_sec_b, base_sec 
                FROM games 
-               WHERE (white_id=$1 OR black_id=$1) AND result IS NOT NULL 
+               WHERE (white_tg_id=$1 OR black_tg_id=$1) AND result IS NOT NULL 
                ORDER BY ts_end DESC LIMIT 20""",
             tg_id
         )
         total_blur = 0.0
         total_game_time = 0.0
         for game in recent_games:
-            if game['white_id'] == tg_id:
+            if game['white_tg_id'] == tg_id:
                 total_blur += float(game['total_blur_sec_w'] or 0.0)
             else:
                 total_blur += float(game['total_blur_sec_b'] or 0.0)
@@ -720,7 +721,7 @@ async def build_player_profile(tg_id: str) -> Optional[Dict]:
         print(f"[Profile] Ошибка построения профиля для {tg_id}: {e}")
         return None
     finally:
-        await conn.close()
+        await db_release(conn)
 
 
 async def save_player_profile(profile: Dict):
@@ -763,7 +764,7 @@ async def save_player_profile(profile: Dict):
     except Exception as e:
         print(f"[Profile] Ошибка сохранения профиля: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
 
 async def detect_anomalies(tg_id: str, recent_games_count: int = 5) -> int:
@@ -798,7 +799,7 @@ async def detect_anomalies(tg_id: str, recent_games_count: int = 5) -> int:
         # 2. Анализируем последние N игр
         recent_matches = await conn.fetch(
             """SELECT match_id FROM games 
-               WHERE (white_id=$1 OR black_id=$1) AND result IS NOT NULL AND is_bot_game = FALSE
+               WHERE (white_tg_id=$1 OR black_tg_id=$1) AND result IS NOT NULL AND is_bot_game = FALSE
                ORDER BY ts_end DESC LIMIT $2""",
             tg_id, recent_games_count
         )
@@ -872,7 +873,7 @@ async def detect_anomalies(tg_id: str, recent_games_count: int = 5) -> int:
         # 🚨 АНОМАЛИЯ 4: Изменение стиля blur
         recent_blur = await conn.fetchval(
             """SELECT AVG(CASE 
-                WHEN g.white_id=$1 THEN g.total_blur_sec_w / NULLIF(g.base_sec, 0)
+                WHEN g.white_tg_id=$1 THEN g.total_blur_sec_w / NULLIF(g.base_sec, 0)
                 ELSE g.total_blur_sec_b / NULLIF(g.base_sec, 0)
             END) FROM games g
             WHERE g.match_id = ANY($2::text[])""",
@@ -892,7 +893,7 @@ async def detect_anomalies(tg_id: str, recent_games_count: int = 5) -> int:
         print(f"[Anomaly] Ошибка детекции аномалий для {tg_id}: {e}")
         return 0
     finally:
-        await conn.close()
+        await db_release(conn)
 
 
 async def analysis_worker_pool(bot_instance):
@@ -906,7 +907,7 @@ async def analysis_worker_pool(bot_instance):
                 # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1', .fetchall() -> .fetch()
                 jobs = await conn.fetch("SELECT match_id, pgn FROM analysis_queue WHERE status='pending' LIMIT $1", ANALYSIS_WORKER_COUNT)
             finally:
-                await conn.close()
+                await db_release(conn)
 
             if jobs:
                 print(f"[Analyzer] Найдено {len(jobs)} игр для анализа. Запускаю...")

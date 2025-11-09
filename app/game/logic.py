@@ -1,3 +1,4 @@
+from app.core.database import db_release
 import asyncio
 import time
 import json
@@ -32,7 +33,7 @@ async def load_match_from_db(mid: str):
     except Exception as e:
         print(f"❗️ Ошибка load_match_from_db: {e}")
     finally:
-        await conn.close() # ❗️ Возвращаем соединение в пул
+        await db_release(conn) # ❗️ Возвращаем соединение в пул
     return row
 
 async def broadcast(match: Match, payload: str, exclude: Optional[WebSocket] = None):
@@ -145,7 +146,7 @@ async def _apply_stalling_penalty(loser_tg_id: str, bot_instance):
     except Exception as e:
         print(f"!!! Ошибка в _apply_stalling_penalty: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
 async def game_loop(match: Match, bot_instance, matches_dict: Dict):
     """❗️ ИЗМЕНЕНИЕ: Главный цикл-таймер игры (с 'await save_game_state')."""

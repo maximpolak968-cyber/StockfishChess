@@ -321,7 +321,7 @@ async def cb_admin_banned_list(c: types.CallbackQuery):
         return
     conn = await db_connect()
     try:
-        rows = await conn.fetch("SELECT tg_id, name FROM users WHERE is_banned=TRUE ORDER BY tg_id")
+        rows = await conn.fetch("SELECT tg_id, username FROM users WHERE is_banned=TRUE ORDER BY tg_id")
         if not rows:
             await c.message.answer("📜 Список банов пуст.")
         else:
@@ -854,7 +854,7 @@ async def cmd_top(m: types.Message):
         # ✅ ИЗМЕНЕНО: Добавлен фильтр для исключения тестовых/бот-аккаунтов
         rows = await conn.fetch(
             """
-            SELECT name, rating FROM users
+            SELECT name, elo FROM users
             WHERE name NOT IN ('Test User', 'User BOT', 'Wallet Test', 'Chess Club bot')
             ORDER BY rating DESC LIMIT 10
             """
@@ -2183,7 +2183,7 @@ async def handle_support_message(m: types.Message, state: FSMContext):
     conn = await db_connect()
     try:
         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-        user_row = await conn.fetchrow("SELECT name, rating FROM users WHERE tg_id=$1", user_id_str)
+        user_row = await conn.fetchrow("SELECT name, elo FROM users WHERE tg_id=$1", user_id_str)
         if user_row:
             user_name = user_row['name'] or user_name
             user_rating = user_row['rating']
@@ -2575,7 +2575,7 @@ async def process_rematch_stake(user_id: int, stake_cents: int, state: FSMContex
         # Получаем имя игрока
         conn = await db_connect()
         try:
-            row = await conn.fetchrow("SELECT name FROM users WHERE tg_id=$1", user_id_str)
+            row = await conn.fetchrow("SELECT username FROM users WHERE tg_id=$1", user_id_str)
             player_name = row['name'] if row and row['name'] else f"Игрок {user_id_str[:4]}"
         finally:
             await conn.close()
@@ -2727,7 +2727,7 @@ async def process_rematch_counter(user_id: int, stake_cents: int, state: FSMCont
         # Получаем имя игрока
         conn = await db_connect()
         try:
-            row = await conn.fetchrow("SELECT name FROM users WHERE tg_id=$1", user_id_str)
+            row = await conn.fetchrow("SELECT username FROM users WHERE tg_id=$1", user_id_str)
             player_name = row['name'] if row and row['name'] else f"Игрок {user_id_str[:4]}"
         finally:
             await conn.close()
@@ -2797,7 +2797,7 @@ async def handle_rematch_decline(callback: types.CallbackQuery):
         try:
             conn = await db_connect()
             try:
-                row = await conn.fetchrow("SELECT name FROM users WHERE tg_id=$1", user_id_str)
+                row = await conn.fetchrow("SELECT username FROM users WHERE tg_id=$1", user_id_str)
                 player_name = row['name'] if row and row['name'] else f"Игрок {user_id_str[:4]}"
             finally:
                 await conn.close()

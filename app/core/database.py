@@ -9,8 +9,38 @@ from app.core.game_store import (
 )
 
 # ❗️ НОВОЕ: Создаем пул соединений
-from typing import Optional
+from typing import Optional, Union
 _db_pool: Optional[asyncpg.Pool] = None
+
+def normalize_tg_id(value: Union[str, int, None], allow_bot: bool = False) -> Optional[int]:
+    """
+    ✅ НОВОЕ: Нормализует tg_id для использования в SQL запросах.
+    
+    Args:
+        value: Значение tg_id (может быть строкой, числом или None)
+        allow_bot: Разрешить специальное значение "BOT" (вернет None)
+    
+    Returns:
+        int: Нормализованный tg_id
+        None: Если value пустое или "BOT" (при allow_bot=True)
+    
+    Raises:
+        ValueError: Если значение невалидно
+    """
+    if value is None or value == "":
+        return None
+    
+    # Специальный случай для бота
+    if isinstance(value, str) and value.upper() == "BOT":
+        if allow_bot:
+            return None
+        raise ValueError("'BOT' is not allowed here")
+    
+    # Конвертация в int
+    try:
+        return int(value)
+    except (ValueError, TypeError) as e:
+        raise ValueError(f"Invalid tg_id value: {value}") from e
 
 async def get_db_pool():
     """Инициализирует и возвращает пул соединений."""
@@ -30,6 +60,25 @@ async def db_connect() -> asyncpg.Connection:
     # ❗️ ИЗМЕНЕНИЕ: Мы "арендуем" соединение, а не создаем новое
     conn = await pool.acquire()
     return conn
+
+async def db_release(conn: asyncpg.Connection):
+    """✅ НОВОЕ: Правильно возвращает соединение в пул."""
+    pool = await get_db_pool()
+    await pool.release(conn)
+
+class db_connection:
+    """✅ Context manager для безопасной работы с БД соединениями."""
+    def __init__(self):
+        self.conn = None
+    
+    async def __aenter__(self) -> asyncpg.Connection:
+        self.conn = await db_connect()
+        return self.conn
+    
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        if self.conn:
+            await db_release(self.conn)
+        return False
 
 async def close_db_pool():
     """❗️ НОВОЕ: Функция для закрытия пула при остановке приложения."""
@@ -87,7 +136,7 @@ async def init_db():
         
         # Индексы для частых запросов
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_result ON games(result) WHERE result IS NULL")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_players ON games(white_id, black_id)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_players ON games(white_tg_id, black_tg_id)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_banned ON users(is_banned) WHERE is_banned = 1")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_tx(tg_id, created_at DESC)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_match ON game_moves(match_id, move_number)")
@@ -206,7 +255,7 @@ async def init_db():
         print(f"[Database] Ошибка init_db: {e}")
     finally:
         # ❗️ ИЗМЕНЕНИЕ: .close() теперь возвращает соединение в пул
-        await conn.close()
+        await db_release(conn)
 
 async def _run_db_migration():
     """❗️ ИЗМЕНЕНИЕ: Асинхронно применяет миграции (синтаксис Postgres)."""
@@ -223,6 +272,16 @@ async def _run_db_migration():
 
     try:
         # --- Tаблица USERS ---
+        # ✅ Миграция name → username
+        if await column_exists('users', 'name') and not await column_exists('users', 'username'):
+            print("[DB Migration] ... 🔄 Переименовываю users.name -> username")
+            await conn.execute("ALTER TABLE users RENAME COLUMN name TO username")
+
+        # ✅ Миграция rating → elo
+        if await column_exists('users', 'rating') and not await column_exists('users', 'elo'):
+            print("[DB Migration] ... 🔄 Переименовываю users.rating -> elo")
+            await conn.execute("ALTER TABLE users RENAME COLUMN rating TO elo")
+
         if not await column_exists('users', 'is_banned'):
             print("[DB Migration] ... Добавляю 'is_banned'")
             await conn.execute("ALTER TABLE users ADD COLUMN is_banned INTEGER DEFAULT 0")
@@ -287,7 +346,7 @@ async def _run_db_migration():
     except Exception as e:
         print(f"[DB Migration] !!! ОШИБКА МИГРАЦИИ: {e}")
     finally:
-        await conn.close() # Возвращаем соединение в пул
+        await db_release(conn) # Возвращаем соединение в пул
 
 
 async def ensure_user(tg_id: str, name: str):
@@ -308,7 +367,7 @@ async def ensure_user(tg_id: str, name: str):
     except Exception as e:
         print(f"Ошибка в ensure_user: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
 async def get_rating(tg_id: str) -> int:
     """❗️ ИЗМЕНЕНИЕ: Асинхронно получает рейтинг (с кэшем)."""
@@ -327,7 +386,7 @@ async def get_rating(tg_id: str) -> int:
     except Exception as e:
         print(f"Ошибка в get_rating: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     rating = row['elo'] if row else 1200 # ❗️ ИЗМЕНЕНИЕ: Используем 'elo' вместо 'rating'
 
@@ -356,7 +415,7 @@ async def set_rating(tg_id: str, rating: int):
     except Exception as e:
         print(f"Ошибка в set_rating: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
     # Очищаем старое значение из кэша
     await delete_cached_rating(tg_id)
