@@ -44,160 +44,11 @@ if (!uid) {
 
 console.log('Match ID:', matchId, 'UID:', uid);
 
-// ===========================
-// CLOUDFLARE TURNSTILE
-// ===========================
-let captchaToken = null;
-let turnstileSiteKey = null;
-let turnstileWidgetId = null;
-let captchaPassed = false;
-
-// Вызывается когда Turnstile script загружен
-window.onTurnstileLoad = function() {
-  console.log('Turnstile library loaded');
-  if (turnstileSiteKey) {
-    initTurnstileWidget();
-  }
-};
-
-function initTurnstileWidget() {
-  if (!window.turnstile || !turnstileSiteKey) {
-    console.error('Turnstile not ready');
-    return;
-  }
-
-  try {
-    turnstileWidgetId = window.turnstile.render('#turnstile-widget', {
-      sitekey: turnstileSiteKey,
-      callback: onTurnstileSuccess,
-      'error-callback': onTurnstileError,
-      'timeout-callback': onTurnstileTimeout,
-      theme: 'light',
-      size: 'normal',
-      retry: 'auto',
-      'retry-interval': 8000,
-      appearance: 'always'
-    });
-
-    document.getElementById('captchaSubmitBtn').disabled = false;
-    document.getElementById('captchaSubmitBtn').textContent = '⏳ Ожидание проверки...';
-    console.log('Turnstile widget initialized:', turnstileWidgetId);
-  } catch (err) {
-    console.error('Turnstile render error:', err);
-    document.getElementById('captchaError').textContent = 'Ошибка загрузки. Попробуйте обновить страницу или отключить блокировщики рекламы.';
-    document.getElementById('captchaError').style.display = 'block';
-  }
-}
-
-function onTurnstileSuccess(token) {
-  console.log('Turnstile success, verifying...');
-  captchaToken = token;
-  document.getElementById('captchaSubmitBtn').disabled = false;
-  document.getElementById('captchaSubmitBtn').textContent = '✅ Подключиться';
-  document.getElementById('captchaSubmitBtn').onclick = () => verifyCaptcha(token);
-  document.getElementById('captchaError').style.display = 'none';
-}
-
-function onTurnstileError(error) {
-  console.error('Turnstile error:', error);
-  let message = 'Ошибка проверки безопасности. ';
-
-  if (String(error).includes('400020')) {
-    message += 'Проблема с конфигурацией домена. Обновите страницу.';
-  } else if (String(error).includes('600')) {
-    message += 'Попробуйте: 1) Отключить VPN 2) Отключить блокировщики рекламы 3) Использовать другой браузер';
-  } else {
-    message += 'Обновите страницу или попробуйте позже.';
-  }
-
-  document.getElementById('captchaError').textContent = message;
-  document.getElementById('captchaError').style.display = 'block';
-
-  setTimeout(() => {
-    if (window.turnstile && turnstileWidgetId !== null) {
-      window.turnstile.reset(turnstileWidgetId);
-    }
-  }, 5000);
-}
-
-function onTurnstileTimeout() {
-  console.warn('Turnstile timeout');
-  document.getElementById('captchaError').textContent = 'Время вышло. Обновите страницу и попробуйте снова.';
-  document.getElementById('captchaError').style.display = 'block';
-}
-
-async function verifyCaptcha(turnstileToken) {
-  try {
-    console.log('Verifying captcha...');
-    document.getElementById('captchaSubmitBtn').disabled = true;
-    document.getElementById('captchaSubmitBtn').textContent = '⏳ Проверка...';
-
-    const response = await fetch('/api/verify_turnstile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        token: turnstileToken,
-        mid: matchId,
-        authToken: authToken
-      })
-    });
-
-    const result = await response.json();
-    console.log('Captcha verification result:', result);
-
-    if (result.success) {
-      captchaPassed = true;
-      document.getElementById('captchaModal').style.display = 'none';
-      initWebSocket();
-    } else {
-      document.getElementById('captchaError').textContent = 'Ошибка проверки: ' + (result.error || 'Unknown error');
-      document.getElementById('captchaError').style.display = 'block';
-      document.getElementById('captchaSubmitBtn').disabled = false;
-      document.getElementById('captchaSubmitBtn').textContent = '🔄 Попробовать снова';
-    }
-  } catch (err) {
-    console.error('Captcha verification error:', err);
-    document.getElementById('captchaError').textContent = 'Ошибка сети. Проверьте подключение.';
-    document.getElementById('captchaError').style.display = 'block';
-    document.getElementById('captchaSubmitBtn').disabled = false;
-    document.getElementById('captchaSubmitBtn').textContent = '🔄 Попробовать снова';
-  }
-}
-
-// Инициализация: проверяем нужна ли капча
+// Инициализация: сразу подключаемся
 async function initApp() {
   try {
-    console.log('Checking match info...');
-    const response = await fetch(`/api/match_info/${matchId}`);
-    const data = await response.json();
-
-    if (!data.success) {
-      alert('Ошибка загрузки игры: ' + (data.error || 'Unknown'));
-      return;
-    }
-
-    console.log('Match info:', data);
-
-    // ✅ ВРЕМЕННО: Пропускаем капчу на Replit dev-доменах
-    const isReplitDev = location.hostname.includes('replit.dev');
-
-    if (data.is_bot_game || isReplitDev) {
-      // BOT игра ИЛИ Replit dev - сразу подключаемся
-      console.log(isReplitDev ? 'Replit dev domain, skipping captcha' : 'Bot game detected, skipping captcha');
-      captchaPassed = true;
-      initWebSocket();
-    } else {
-      // Обычная игра - показываем капчу
-      console.log('Human game, showing captcha');
-      turnstileSiteKey = data.sitekey;
-      document.getElementById('captchaModal').style.display = 'flex';
-
-      // Если Turnstile уже загружен, инициализируем сразу
-      if (window.turnstile) {
-        initTurnstileWidget();
-      }
-      // Иначе дожидаемся onTurnstileLoad callback
-    }
+    console.log('Initializing WebSocket connection...');
+    initWebSocket();
   } catch (err) {
     console.error('Init error:', err);
     alert('Ошибка загрузки игры. Попробуйте обновить страницу.');
@@ -250,13 +101,6 @@ function initWebSocket() {
 
   ws.onclose = (event) => {
     console.log('WebSocket closed', event.code, event.reason);
-
-    // Если капча не пройдена, не переподключаемся автоматически
-    if (!captchaPassed) {
-      console.error('WebSocket closed before captcha verification');
-      updateStatus('🔐 Требуется проверка безопасности. Обновите страницу.');
-      return;
-    }
 
     // Переподключаемся только если игра не завершена
     if (!isEnded) {

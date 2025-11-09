@@ -9,14 +9,6 @@
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-<!-- Cloudflare Turnstile -->
-  <script>
-    // Определяем callback ДО загрузки скрипта
-    window.onTurnstileLoad = function() {
-      console.log('[Turnstile] API loaded successfully');
-    };
-  </script>
-  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
 </head>
 <body>
 <div class="app">
@@ -73,21 +65,7 @@
     </div>
   </div>
 
-  <!-- Модальное окно Turnstile капчи -->
-  <div id="captchaModal" class="modal" style="display:none;">
-    <div class="modal-content">
-      <h3>🔐 Проверка безопасности</h3>
-      <p style="margin: 20px 0;">Пожалуйста, подтвердите что вы не робот</p>
-      <div id="turnstile-widget" style="display: flex; justify-content: center; align-items: center; margin: 20px 0; min-height: 65px;"></div>
-      <p id="captchaError" style="color: #ff4444; margin: 10px 0; display: none; font-size: 0.95em;"></p>
-      <div class="modal-buttons">
-        <button id="captchaSubmitBtn" class="btn-success" disabled>⏳ Загрузка...</button>
-      </div>
-      <p style="color: #666; font-size: 0.9em; margin-top: 10px;">Это защита от ботов 🤖</p>
-    </div>
   </div>
-
-</div>
 
 <script src="/web/app.js?v=20251106_local"></script>
 

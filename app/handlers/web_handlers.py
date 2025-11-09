@@ -107,67 +107,7 @@ app.mount("/web/static", StaticFiles(directory="app/web/static"), name="web_stat
 # --- Статические и Health-Check роуты ---
 
 
-@app.get("/api/match_info/{mid}")
-async def get_match_info(mid: str):
-    """Возвращает информацию о матче (нужно для frontend перед WebSocket подключением)"""
-    try:
-        from app.core.config import TURNSTILE_SITE_KEY
-        
-        # Загружаем матч из БД
-        game_row = await load_match_from_db(mid)
-        
-        if not game_row:
-            print(f"[API] match_info: Match {mid} not found")
-            return JSONResponse({"error": "Match not found"}, status_code=404)
-        
-        is_bot_game = game_row.get('is_bot_game', False)
-        black_tg_id = game_row.get('black_tg_id')
-        
-        print(f"[API] match_info {mid}: is_bot_game={is_bot_game}, black_tg_id={black_tg_id}")
-        
-        return JSONResponse({
-            "success": True,
-            "is_bot_game": is_bot_game,
-            "sitekey": TURNSTILE_SITE_KEY
-        })
-    except Exception as e:
-        print(f"[API] match_info error: {e}")
-        return JSONResponse({"error": str(e)}, status_code=500)
-
-@app.post("/api/verify_turnstile")
-async def verify_turnstile(request: Request):
-    """Проверяет Cloudflare Turnstile токен и сохраняет результат в Redis"""
-    try:
-        from app.core.config import TURNSTILE_SECRET_KEY
-        import aiohttp
-
-        data = await request.json()
-        turnstile_token = data.get("token")
-        match_id = data.get("mid")
-        auth_token = data.get("authToken")
-
-        if not turnstile_token or not match_id or not auth_token:
-            return JSONResponse({"success": False, "error": "Missing parameters"}, status_code=400)
-
-        # Проверяем токен через Cloudflare API
-        async with aiohttp.ClientSession() as session:
-            verify_url = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-            payload = {
-                "secret": TURNSTILE_SECRET_KEY,
-                "response": turnstile_token,
-                "remoteip": request.client.host if request.client else None
-            }
-
-            async with session.post(verify_url, json=payload) as resp:
-                result = await resp.json()
-
-                if result.get("success"):
-                    # Сохраняем метку что капча пройдена (на 5 минут)
-                    captcha_key = f"captcha_passed:{match_id}:{auth_token}"
-                    await redis_client.setex(captcha_key, 300, "1")
-                    return JSONResponse({"success": True})
-                else:
-                    error_codes = result.get("error-codes", [])
+@app.post("/api/veriodes = result.get("error-codes", [])
                     print(f"[Turnstile] Verification failed: {error_codes}")
                     return JSONResponse({"success": False, "error": "Verification failed", "error-codes": error_codes}, status_code=400)
 
