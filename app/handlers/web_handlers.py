@@ -876,7 +876,7 @@ async def ws_game(ws: WebSocket, mid: str,
                     )
                     if not game_row:
                         continue
-                    
+
                     base_sec = int(game_row['base_sec'] or 300)
                     inc_sec = int(game_row['inc_sec'] or 0)
                 finally:
@@ -908,10 +908,10 @@ async def ws_game(ws: WebSocket, mid: str,
 
                 # Сохраняем предложение в Redis
                 from app.core.game_store import create_rematch_offer, get_user_rematch_offer, update_rematch_offer
-                
+
                 # Проверяем, есть ли уже активное предложение
                 existing_offer_id = await get_user_rematch_offer(requester_id)
-                
+
                 if existing_offer_id:
                     # Обновляем существующее предложение (контр-оффер)
                     success = await update_rematch_offer(existing_offer_id, stake_cents, requester_id)
@@ -941,7 +941,7 @@ async def ws_game(ws: WebSocket, mid: str,
                     "offer_id": offer_id,
                     "stake_cents": stake_cents
                 })
-                
+
                 for s, s_uid in list(match.sockets.items()):
                     if s_uid == opponent_id:
                         try:
@@ -963,7 +963,7 @@ async def ws_game(ws: WebSocket, mid: str,
                 # Получаем предложение из Redis
                 from app.core.game_store import get_rematch_offer, delete_rematch_offer
                 offer = await get_rematch_offer(offer_id)
-                
+
                 if not offer:
                     await ws.send_text(json.dumps({
                         "type": "error",
@@ -988,7 +988,7 @@ async def ws_game(ws: WebSocket, mid: str,
                     )
                     if not game_row:
                         continue
-                    
+
                     base_sec = int(game_row['base_sec'] or 300)
                     inc_sec = int(game_row['inc_sec'] or 0)
                 finally:
@@ -1044,7 +1044,7 @@ async def ws_game(ws: WebSocket, mid: str,
 
                 # Отправляем отказ оппоненту
                 decline_payload = json.dumps({"type": "rematch_declined"})
-                
+
                 for s, s_uid in list(match.sockets.items()):
                     if s_uid == opponent_id:
                         try:

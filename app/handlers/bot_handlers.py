@@ -1015,7 +1015,8 @@ async def cb_invite_stake(c: types.CallbackQuery):
         }
 
         # Сохраняем на 1 час
-        await redis_client.setex(f"invite:{white_token}", 3600, json.dumps(invite_data)) # Используем токен создателя для ключа
+        from app.instances import redis
+        await redis.setex(f"invite:{white_token}", 3600, json.dumps(invite_data)) # Используем токен создателя для ключа
 
         # Формируем ссылку для друга
         bot_username = BOT_USERNAME
@@ -1560,6 +1561,77 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
         print(f"[TG Error] Не смог уведомить Черных ({black_user_id}): {e}")
     # --- (Конец) Код, если соперник найден ---
 
+
+@router.callback_query(F.data.startswith("bot_rematch_instant:"))
+async def handle_bot_rematch_instant(callback: types.CallbackQuery):
+    """Обработчик мгновенного реванша с ботом без выбора ставки"""
+    await callback.answer()
+    
+    user = callback.from_user
+    if not user:
+        await callback.message.answer("Не удалось получить информацию о вас.")
+        return
+
+    user_id_str = str(user.id)
+    user_tg_id = normalize_tg_id(user_id_str)
+
+    # Проверка на бан
+    conn = await db_connect()
+    user_data = None
+    try:
+        user_data = await conn.fetchrow("SELECT is_banned, temp_banned_until FROM users WHERE tg_id = $1", user_tg_id)
+    except Exception as e:
+        print(f"[TG] Ошибка bot_rematch guard: {e}")
+    finally:
+        await db_release(conn)
+
+    if user_data:
+        if user_data['is_banned'] == 1:
+            await callback.message.answer("🚫 Доступ к играм заблокирован **навсегда**.")
+            return
+        if user_data['temp_banned_until']:
+            ban_time = user_data['temp_banned_until']
+            if ban_time and datetime.datetime.now(ban_time.tzinfo) < ban_time:
+                remaining = ban_time - datetime.datetime.now(ban_time.tzinfo)
+                await callback.message.answer(f"🚫 Доступ к играм временно заблокирован.\nОсталось: {str(remaining).split('.')[0]}")
+                return
+
+    # Создаем новую игру с ботом
+    mid = uuid.uuid4().hex[:8]
+    white_token = uuid.uuid4().hex
+    black_token = uuid.uuid4().hex
+
+    white_tg_id = user_tg_id
+    black_tg_id = "BOT"
+
+    conn = await db_connect()
+    try:
+        await conn.execute(
+            """
+            INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            ON CONFLICT (match_id) DO NOTHING
+            """,
+            mid, white_tg_id, black_tg_id, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS, 'startpos', 0, white_token, black_token, True
+        )
+        print(f"[Bot Rematch] Игра {mid} создана: {user_id_str} (Игрок) vs BOT")
+    except Exception as e:
+        print(f"[TG] Ошибка bot_rematch create: {e}")
+        await callback.message.answer(f"⚠️ Ошибка создания игры: {e}")
+        return
+    finally:
+        await db_release(conn)
+
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🤖 Играть с Ботом", url=game_link(mid, token=white_token))]
+    ])
+
+    await callback.message.answer(
+        f"🤖 **Новая игра с ботом создана!**\n\n"
+        f"🎮 Вы играете **белыми**\n"
+        f"🆔 ID партии: <code>{mid}</code>",
+        reply_markup=kb
+    )
 
 @router.message(Command("bot"))
 async def cmd_bot(m: types.Message):
