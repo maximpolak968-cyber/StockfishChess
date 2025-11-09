@@ -1096,23 +1096,25 @@ async def tg_webhook(request: Request):
 async def cleanup_ended_matches():
     MAX_CACHE_SIZE = 100  # Максимум 100 игр в памяти
     while True:
-        await asyncio.sleep(300)  # 5 минут (было 30)
+        await asyncio.sleep(300)  # 5 минут
         try:
             to_remove = []
 
             # 1. Удаляем завершенные игры без подключений
-            for mid, match in ACTIVE_MATCHES_IN_MEMORY.items():
+            items_list = list(ACTIVE_MATCHES_IN_MEMORY.items())
+            for mid, match in items_list:
                 if match.ended and not match.sockets:
                     to_remove.append(mid)
 
             # 2. Если кэш слишком большой, удаляем старые игры
-            if len(ACTIVE_MATCHES_IN_MEMORY) > MAX_CACHE_SIZE:
+            cache_size = len(items_list)
+            if cache_size > MAX_CACHE_SIZE:
                 sorted_matches = sorted(
-                    ACTIVE_MATCHES_IN_MEMORY.items(),
+                    items_list,
                     key=lambda x: x[1].last_move_timestamp
                 )
                 # Удаляем 20% самых старых
-                to_remove.extend([mid for mid, _ in sorted_matches[:MAX_CACHE_SIZE // 5]])
+                to_remove.extend([mid for mid, _ in sorted_matches[:cache_size // 5]])
 
             for mid in to_remove:
                 if mid in ACTIVE_MATCHES_IN_MEMORY:

@@ -272,18 +272,18 @@ body {
 /* Обертка доски */
 .board-wrap {
   width: 100%;
-  max-width: 800px;
+  max-width: 600px;
   margin: 0 auto;
   position: relative;
-  min-height: 300px; /* Минимальная высота для предотвращения коллапса */
+  min-height: 300px;
 }
 
 /* Критические стили для доски */
 #board {
-  width: 95vw;
-  max-width: 100%;
+  width: 100%;
+  max-width: 500px;
   margin: 0 auto;
-  touch-action: none; /* Важно для drag & drop на мобильных */
+  touch-action: none;
 }
 
 /* Убедимся что клетки доски видимы */
@@ -305,51 +305,25 @@ body {
   cursor: grabbing;
 }
 
-/* Планшеты: средний размер */
-@media (min-width: 600px) and (max-width: 1023px) {
+/* Адаптивный размер доски */
+@media (max-width: 600px) {
   #board {
-    width: min(80vw, 500px);
-    max-width: 500px;
+    width: 90vw !important;
+    max-width: 400px !important;
   }
 }
 
-/* Десктоп: оптимальный размер */
-@media (min-width: 1024px) and (max-width: 1439px) {
+@media (min-width: 601px) and (max-width: 900px) {
   #board {
-    width: min(60vw, 550px);
-    max-width: 550px;
+    width: 70vw !important;
+    max-width: 450px !important;
   }
 }
 
-/* Большие мониторы */
-@media (min-width: 1440px) and (max-width: 1919px) {
+@media (min-width: 901px) {
   #board {
-    width: min(50vw, 600px);
-    max-width: 600px;
-  }
-}
-
-/* Очень большие мониторы */
-@media (min-width: 1920px) {
-  #board {
-    width: min(45vw, 650px);
-    max-width: 650px;
-  }
-}
-
-/* Портретная ориентация на мобильных */
-@media (max-width: 600px) and (orientation: portrait) {
-  #board {
-    width: min(92vw, 380px);
-    max-width: 380px;
-  }
-}
-
-/* Ландшафтная ориентация на мобильных */
-@media (max-width: 900px) and (orientation: landscape) {
-  #board {
-    width: min(60vh, 400px);
-    max-width: 400px;
+    width: 500px !important;
+    max-width: 500px !important;
   }
 }
 
@@ -682,116 +656,3 @@ button:disabled {
   }
 }
 
-/* --- Исправленные стили для адаптивности --- */
-
-/* Общие стили для body и .app, чтобы они занимали весь экран и были центрированы */
-body {
-  margin: 0;
-  padding: 10px; /* Добавлен небольшой паддинг по бокам */
-  box-sizing: border-box; /* Учитываем паддинг в общем размере */
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: #fff;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 100vh;
-  overflow-x: hidden; /* Предотвращаем горизонтальную прокрутку */
-}
-
-.app {
-  background: rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(10px);
-  border-radius: 20px;
-  padding: 20px;
-  max-width: min(900px, 95vw); /* Ограничиваем максимальную ширину, но позволяем ей растягиваться до 95% ширины экрана */
-  width: 100%;
-  box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-sizing: border-box; /* Учитываем паддинг и границу в общем размере */
-}
-
-/* Адаптация размеров доски */
-.board-wrap {
-  display: flex;
-  justify-content: center;
-  margin: 20px 0;
-  width: 100%; /* Обертка занимает всю доступную ширину */
-}
-
-#board {
-  width: min(500px, 90vw) !important; /* Доска занимает минимум 500px или 90% ширины экрана */
-  height: min(500px, 90vw) !important; /* Высота синхронизирована с шириной для сохранения пропорций */
-  max-width: 100%; /* Убедимся, что доска не выходит за пределы родителя */
-  margin: 0 auto; /* Центрируем доску */
-}
-
-/* Особые правила для мобильных устройств */
-@media (max-width: 600px) {
-  #board {
-    width: min(400px, 95vw) !important; /* Уменьшаем размер доски на маленьких экранах */
-    height: min(400px, 95vw) !important;
-  }
-}
-
-@media (max-width: 400px) {
-  #board {
-    width: 90vw !important; /* Максимально растягиваем доску на очень маленьких экранах */
-    height: 90vw !important;
-  }
-}
-
-/* Адаптация панелей игрока */
-.panel {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 15px;
-  background: rgba(0, 0, 0, 0.2);
-  border-radius: 10px;
-  margin: 10px 0;
-  transition: all 0.3s ease;
-  flex-wrap: wrap; /* Позволяем элементам переноситься на новую строку */
-  gap: 10px; /* Расстояние между элементами при переносе */
-}
-
-.panel.active-turn {
-  background: rgba(102, 126, 234, 0.3);
-  box-shadow: 0 0 20px rgba(102, 126, 234, 0.5);
-}
-
-.player-name {
-  font-size: 1.2em;
-  font-weight: 600;
-  flex: 1; /* Панель имени занимает доступное пространство */
-  min-width: 150px; /* Минимальная ширина для имени */
-}
-
-.clock {
-  font-size: 1.5em;
-  font-weight: bold;
-  font-family: 'Courier New', monospace;
-  min-width: 100px;
-  text-align: right;
-}
-
-/* Адаптация панелей для мобильных */
-@media (max-width: 600px) {
-  .player-name {
-    font-size: 1em; /* Уменьшаем шрифт имени */
-    min-width: 100%; /* Имя занимает всю ширину */
-    text-align: center; /* Центрируем имя */
-  }
-
-  .clock {
-    font-size: 1.2em; /* Уменьшаем шрифт часов */
-    min-width: 100%; /* Часы занимают всю ширину */
-    text-align: center; /* Центрируем часы */
-  }
-
-  .panel {
-    padding: 10px; /* Уменьшаем паддинг */
-    flex-direction: column; /* Элементы располагаются вертикально */
-    align-items: center; /* Центрируем элементы */
-  }
-}

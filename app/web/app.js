@@ -491,18 +491,6 @@ function handleGameResume(data) {
   return;
 }
 
-function handleDrawOffer(data) {
-  if (confirm('Соперник предлагает ничью. Принять?')) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'draw_accept' }));
-    }
-  } else {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'draw_decline' }));
-    }
-  }
-}
-
 function handleDrawDeclined(data) {
   alert('Соперник отклонил предложение ничьей');
 }
@@ -780,16 +768,18 @@ function stopTimerTick() {
 
 function updateMoveHistory(history) {
   const historyEl = document.getElementById('move-history');
-  if (!historyEl) return;
-
-  // ✅ ИСПРАВЛЕНИЕ: Очищаем только если история изменилась
-  const currentHTML = historyEl.innerHTML;
-  let newHTML = '';
+  if (!historyEl) {
+    console.warn('[Move History] Element not found, skipping update');
+    return;
+  }
 
   if (!Array.isArray(history)) {
     console.error('[Move History] Invalid history format:', history);
     return;
   }
+
+  const currentHTML = historyEl.innerHTML;
+  let newHTML = '';
 
   for (let i = 0; i < history.length; i += 2) {
     const moveNum = Math.floor(i / 2) + 1;
@@ -799,7 +789,6 @@ function updateMoveHistory(history) {
     newHTML += `<div class="move-row"><span>${moveNum}.</span> <span>${whiteMove}</span> <span>${blackMove}</span></div>`;
   }
 
-  // Обновляем только если контент изменился
   if (currentHTML !== newHTML) {
     historyEl.innerHTML = newHTML;
     historyEl.scrollTop = historyEl.scrollHeight;
@@ -809,25 +798,87 @@ function updateMoveHistory(history) {
 // ===========================
 // КНОПКИ УПРАВЛЕНИЯ
 // ===========================
+
+// Кнопка Сдаться
 document.getElementById('resignBtn')?.addEventListener('click', () => {
   if (isEnded) return;
-  // Только игроки могут сдаться
   if (!amPlayer) return;
 
-  if (confirm('Вы уверены что хотите сдаться?')) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'resign' }));
+  const modal = document.getElementById('resignModal');
+  if (modal) {
+    modal.style.display = 'flex';
+  } else {
+    // Fallback если модалка не найдена
+    if (confirm('Вы уверены что хотите сдаться?')) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'resign' }));
+      }
     }
   }
 });
 
+// Подтверждение сдачи
+document.getElementById('resignConfirmBtn')?.addEventListener('click', () => {
+  const modal = document.getElementById('resignModal');
+  if (modal) modal.style.display = 'none';
+  
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'resign' }));
+  }
+});
+
+// Отмена сдачи
+document.getElementById('resignCancelBtn')?.addEventListener('click', () => {
+  const modal = document.getElementById('resignModal');
+  if (modal) modal.style.display = 'none';
+});
+
+// Кнопка Ничья
 document.getElementById('drawBtn')?.addEventListener('click', () => {
   if (isEnded) return;
-  // Только игроки могут предложить ничью
   if (!amPlayer) return;
 
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ type: 'draw_offer' }));
+  }
+});
+
+// Обработка предложения ничьей (показываем модалку)
+function handleDrawOffer(data) {
+  const modal = document.getElementById('drawModal');
+  if (modal) {
+    modal.style.display = 'flex';
+  } else {
+    // Fallback если модалка не найдена
+    if (confirm('Соперник предлагает ничью. Принять?')) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'draw_accept' }));
+      }
+    } else {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'draw_decline' }));
+      }
+    }
+  }
+}
+
+// Принятие ничьей
+document.getElementById('drawAcceptBtn')?.addEventListener('click', () => {
+  const modal = document.getElementById('drawModal');
+  if (modal) modal.style.display = 'none';
+  
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.dumps({ type: 'draw_accept' }));
+  }
+});
+
+// Отклонение ничьей
+document.getElementById('drawDeclineBtn')?.addEventListener('click', () => {
+  const modal = document.getElementById('drawModal');
+  if (modal) modal.style.display = 'none';
+  
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'draw_decline' }));
   }
 });
 
