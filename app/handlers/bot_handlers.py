@@ -1463,21 +1463,23 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
 
     stake_info = f"💰 Ставка: {_to_usd(stake_cents)} (банк: {_to_usd(stake_cents * 2)})" if stake_cents > 0 else "🆓 Бесплатная игра"
 
-    # ✅ НОВОЕ: Кнопки подтверждения вместо прямой ссылки
+    # ✅ Красивое оформление с кнопками подтверждения
     kb_confirm = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ Согласен играть", callback_data=f"match_confirm_{mid}")],
+        [InlineKeyboardButton(text="✅ Согласен", callback_data=f"match_confirm_{mid}")],
         [InlineKeyboardButton(text="❌ Отклонить", callback_data=f"match_decline_{mid}")]
     ])
 
     try:
         if white_msg_to_edit:
             await bot.edit_message_text(
-                f"⚔️ <b>Соперник найден!</b>\n\n"
-                f"👤 Противник: {black_user_name}\n"
-                f"🎨 Ваш цвет: <b>Белые</b>\n"
+                f"⚔️ <b>СОПЕРНИК НАЙДЕН!</b>\n\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"👤 <b>Противник:</b> {black_user_name}\n"
+                f"🎨 <b>Вы играете:</b> Белыми ⚪️\n"
                 f"{stake_info}\n"
-                f"🆔 ID партии: <code>{mid}</code>\n\n"
-                f"⏰ Подтвердите участие в течение 5 минут:",
+                f"🆔 <b>ID партии:</b> <code>{mid}</code>\n"
+                f"━━━━━━━━━━━━━━━━━━\n\n"
+                f"⏰ У вас 5 минут, чтобы принять решение:",
                 chat_id=white_msg_to_edit.chat.id, 
                 message_id=white_msg_to_edit.message_id, 
                 reply_markup=kb_confirm
@@ -1485,12 +1487,14 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
         else:
             await bot.send_message(
                 white_chat_id,
-                f"⚔️ <b>Соперник найден!</b>\n\n"
-                f"👤 Противник: {black_user_name}\n"
-                f"🎨 Ваш цвет: <b>Белые</b>\n"
+                f"⚔️ <b>СОПЕРНИК НАЙДЕН!</b>\n\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"👤 <b>Противник:</b> {black_user_name}\n"
+                f"🎨 <b>Вы играете:</b> Белыми ⚪️\n"
                 f"{stake_info}\n"
-                f"🆔 ID партии: <code>{mid}</code>\n\n"
-                f"⏰ Подтвердите участие в течение 5 минут:",
+                f"🆔 <b>ID партии:</b> <code>{mid}</code>\n"
+                f"━━━━━━━━━━━━━━━━━━\n\n"
+                f"⏰ У вас 5 минут, чтобы принять решение:",
                 reply_markup=kb_confirm
             )
             try:
@@ -1503,12 +1507,14 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
     try:
         if black_msg_to_edit:
             await bot.edit_message_text(
-                f"⚔️ <b>Соперник найден!</b>\n\n"
-                f"👤 Противник: {white_user_name}\n"
-                f"🎨 Ваш цвет: <b>Чёрные</b>\n"
+                f"⚔️ <b>СОПЕРНИК НАЙДЕН!</b>\n\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"👤 <b>Противник:</b> {white_user_name}\n"
+                f"🎨 <b>Вы играете:</b> Чёрными ⚫️\n"
                 f"{stake_info}\n"
-                f"🆔 ID партии: <code>{mid}</code>\n\n"
-                f"⏰ Подтвердите участие в течение 5 минут:",
+                f"🆔 <b>ID партии:</b> <code>{mid}</code>\n"
+                f"━━━━━━━━━━━━━━━━━━\n\n"
+                f"⏰ У вас 5 минут, чтобы принять решение:",
                 chat_id=black_msg_to_edit.chat.id, 
                 message_id=black_msg_to_edit.message_id, 
                 reply_markup=kb_confirm
@@ -1516,12 +1522,14 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
         else:
             await bot.send_message(
                 black_chat_id,
-                f"⚔️ <b>Соперник найден!</b>\n\n"
-                f"👤 Противник: {white_user_name}\n"
-                f"🎨 Ваш цвет: <b>Чёрные</b>\n"
+                f"⚔️ <b>СОПЕРНИК НАЙДЕН!</b>\n\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"👤 <b>Противник:</b> {white_user_name}\n"
+                f"🎨 <b>Вы играете:</b> Чёрными ⚫️\n"
                 f"{stake_info}\n"
-                f"🆔 ID партии: <code>{mid}</code>\n\n"
-                f"⏰ Подтвердите участие в течение 5 минут:",
+                f"🆔 <b>ID партии:</b> <code>{mid}</code>\n"
+                f"━━━━━━━━━━━━━━━━━━\n\n"
+                f"⏰ У вас 5 минут, чтобы принять решение:",
                 reply_markup=kb_confirm
             )
             try:
@@ -2523,8 +2531,9 @@ async def handle_match_confirm(callback: types.CallbackQuery):
 
     # Обновляем сообщение игрока
     await callback.message.edit_text(
-        f"✅ Вы подтвердили участие ({color_text})\n\n"
-        f"⏳ Ожидаем подтверждения соперника...",
+        f"✅ <b>Вы согласились!</b>\n\n"
+        f"🎨 Ваш цвет: {color_text}\n"
+        f"⏳ Ожидаем согласия соперника...",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="❌ Отменить", callback_data=f"match_decline_{match_id}")
         ]])
@@ -2532,26 +2541,30 @@ async def handle_match_confirm(callback: types.CallbackQuery):
 
     # Проверяем, подтвердили ли оба игрока
     if confirm_data["white_confirmed"] and confirm_data["black_confirmed"]:
-        # ✅ ОБА ПОДТВЕРДИЛИ - НАЧИНАЕМ ИГРУ
+        # ✅ ОБА ПОДТВЕРДИЛИ - АВТОМАТИЧЕСКИ ПЕРЕНОСИМ В ИГРУ
         white_token = confirm_data["white_token"]
         black_token = confirm_data["black_token"]
 
         white_link = game_link(match_id, white_token)
         black_link = game_link(match_id, black_token)
 
-        # Отправляем ссылки на игру
+        # Красивое сообщение с автоматическим переходом
         kb_white = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="♟ Играть Белыми", url=white_link)
+            InlineKeyboardButton(text="🎮 Перейти в игру", url=white_link)
         ]])
         kb_black = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="♟ Играть Чёрными", url=black_link)
+            InlineKeyboardButton(text="🎮 Перейти в игру", url=black_link)
         ]])
 
         try:
             await bot.send_message(
                 int(white_id),
-                f"✅ <b>Оба игрока подтвердили участие!</b>\n\n"
-                f"🎮 Игра началась. Удачи!",
+                f"✅ <b>ОБА ИГРОКА СОГЛАСНЫ!</b>\n\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"🎮 Игра началась!\n"
+                f"🎨 Вы играете: <b>Белыми ⚪️</b>\n"
+                f"━━━━━━━━━━━━━━━━━━\n\n"
+                f"♟ Нажмите кнопку ниже, чтобы начать игру:",
                 reply_markup=kb_white
             )
         except Exception as e:
@@ -2560,8 +2573,12 @@ async def handle_match_confirm(callback: types.CallbackQuery):
         try:
             await bot.send_message(
                 int(black_id),
-                f"✅ <b>Оба игрока подтвердили участие!</b>\n\n"
-                f"🎮 Игра началась. Удачи!",
+                f"✅ <b>ОБА ИГРОКА СОГЛАСНЫ!</b>\n\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"🎮 Игра началась!\n"
+                f"🎨 Вы играете: <b>Чёрными ⚫️</b>\n"
+                f"━━━━━━━━━━━━━━━━━━\n\n"
+                f"♟ Нажмите кнопку ниже, чтобы начать игру:",
                 reply_markup=kb_black
             )
         except Exception as e:
