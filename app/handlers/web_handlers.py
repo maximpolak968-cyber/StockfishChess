@@ -104,8 +104,7 @@ def _fen4(s: str) -> str:
     return " ".join(parts[:4]) if len(parts) >= 4 else base
 
 # --- Монтирование статических директорий ---
-app.mount("/static", StaticFiles(directory="static"), name="static")
-app.mount("/web/static", StaticFiles(directory="app/web/static"), name="web_static")
+# Статика теперь монтируется в main.py
 
 # --- Статические и Health-Check роуты ---
 
@@ -131,9 +130,10 @@ async def get_match_info(match_id: str):
             )
 
             if not game:
-                raise HTTPException(status_code=404, detail="Match not found")
+                return {"success": False, "error": "Match not found"}
 
             return {
+                "success": True,
                 "match_id": match_id,
                 "white_tg_id": game['white_tg_id'],
                 "black_tg_id": game['black_tg_id'],
@@ -143,11 +143,9 @@ async def get_match_info(match_id: str):
                 "inc_sec": game['inc_sec'],
                 "is_bot_game": game['is_bot_game']
             }
-    except HTTPException:
-        raise
     except Exception as e:
         print(f"[API] Error in get_match_info: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+        return {"success": False, "error": str(e)}
 
 @app.get("/static/ping")
 async def static_ping(): 
@@ -155,7 +153,7 @@ async def static_ping():
 
 @app.get("/favicon.ico")
 async def favicon():
-    return FileResponse("static/favicon.ico")
+    return FileResponse("app/web/static/favicon.ico")
 
 @app.get("/web/index.html")
 async def web_index():
