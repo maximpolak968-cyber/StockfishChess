@@ -206,7 +206,9 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
 
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🚀 Найти игру", callback_data="cmd_new")],
+            [InlineKeyboardButton(text="🤖 Играть с ботом", callback_data="cmd_bot")],
             [InlineKeyboardButton(text="🤝 Создать игру для друга", callback_data="cmd_invite")],
+            [InlineKeyboardButton(text="💼 Кошелек", callback_data="cmd_wallet")],
             [InlineKeyboardButton(text="🏆 Мой рейтинг", callback_data="cmd_rating")],
             [InlineKeyboardButton(text="🏅 Топ-10 игроков", callback_data="cmd_top")],
             [InlineKeyboardButton(text="💬 Поддержка", callback_data="cmd_support")],
@@ -270,6 +272,16 @@ async def cb_cmd_community(c: types.CallbackQuery):
 async def cb_cmd_tos(c: types.CallbackQuery):
     await c.answer()
     await cmd_tos(c.message)
+
+@router.callback_query(F.data == "cmd_bot")
+async def cb_cmd_bot(c: types.CallbackQuery):
+    await c.answer()
+    await cmd_bot(c.message)
+
+@router.callback_query(F.data == "cmd_wallet")
+async def cb_cmd_wallet(c: types.CallbackQuery):
+    await c.answer()
+    await cmd_wallet(c.message)
 
 # --- Обработчики кнопок админ-панели ---
 @router.callback_query(F.data == "admin_setrating")
