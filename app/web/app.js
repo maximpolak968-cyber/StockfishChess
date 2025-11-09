@@ -55,48 +55,91 @@ async function initApp() {
   }
 }
 
+// Глобальный обработчик ошибок
+window.addEventListener('error', (e) => {
+  console.error('❌ Global error:', e.message, e.filename, e.lineno, e.colno);
+  console.error('Stack:', e.error?.stack);
+});
+
+window.addEventListener('unhandledrejection', (e) => {
+  console.error('❌ Unhandled promise rejection:', e.reason);
+});
+
 // Проверяем загрузку библиотек перед инициализацией
 function checkLibrariesLoaded() {
   console.log('🔍 Checking libraries...', {
     Chess: typeof Chess,
     Chessboard: typeof Chessboard,
-    jQuery: typeof $
+    jQuery: typeof $,
+    readyState: document.readyState
   });
 
-  const maxAttempts = 100; // 10 секунд (100 * 100мс)
+  const maxAttempts = 150; // 15 секунд
   let attempts = 0;
 
   const checkInterval = setInterval(() => {
     attempts++;
     
-    if (typeof Chess !== 'undefined' && typeof Chessboard !== 'undefined' && typeof $ !== 'undefined') {
+    const chessLoaded = typeof Chess !== 'undefined';
+    const chessboardLoaded = typeof Chessboard !== 'undefined';
+    const jqueryLoaded = typeof $ !== 'undefined';
+    
+    if (chessLoaded && chessboardLoaded && jqueryLoaded) {
       clearInterval(checkInterval);
       console.log('✅ All libraries loaded successfully');
-      initApp();
+      
+      // Дополнительная проверка что DOM готов
+      if (document.readyState === 'loading') {
+        console.log('⏳ Waiting for DOM...');
+        document.addEventListener('DOMContentLoaded', () => {
+          console.log('✅ DOM ready');
+          setTimeout(initApp, 100); // Небольшая задержка для надежности
+        });
+      } else {
+        console.log('✅ DOM already ready');
+        setTimeout(initApp, 100);
+      }
     } else {
-      if (attempts % 10 === 0) {
-        console.log(`⏳ Still waiting for libraries... (${attempts}/100)`, {
-          Chess: typeof Chess,
-          Chessboard: typeof Chessboard,
-          jQuery: typeof $
+      if (attempts % 20 === 0) {
+        console.log(`⏳ Still waiting... (${attempts}/150)`, {
+          Chess: chessLoaded,
+          Chessboard: chessboardLoaded,
+          jQuery: jqueryLoaded
         });
       }
       
       if (attempts >= maxAttempts) {
         clearInterval(checkInterval);
-        console.error('❌ Failed to load chess libraries after 10 seconds');
-        alert('Ошибка загрузки библиотек шахмат.\n\nПроверьте:\n1. Интернет-соединение\n2. Попробуйте обновить страницу (F5)\n3. Очистите кэш браузера');
+        console.error('❌ Failed to load libraries after 15 seconds');
+        
+        // Детальная диагностика
+        const missing = [];
+        if (!chessLoaded) missing.push('Chess.js');
+        if (!chessboardLoaded) missing.push('Chessboard.js');
+        if (!jqueryLoaded) missing.push('jQuery');
+        
+        const errorMsg = `Не удалось загрузить: ${missing.join(', ')}\n\n` +
+          `Проверьте:\n` +
+          `1. Интернет-соединение\n` +
+          `2. Доступность CDN (unpkg.com, cdnjs.com)\n` +
+          `3. Попробуйте обновить страницу (Ctrl+F5)`;
+        
+        alert(errorMsg);
+        
+        // Показываем ошибку на странице
+        const statusEl = document.getElementById('status');
+        if (statusEl) {
+          statusEl.textContent = `Ошибка загрузки библиотек: ${missing.join(', ')}`;
+          statusEl.style.color = 'red';
+        }
       }
     }
   }, 100);
 }
 
-// Запускаем проверку и инициализацию
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', checkLibrariesLoaded);
-} else {
-  checkLibrariesLoaded();
-}
+// Запускаем проверку сразу
+console.log('🚀 Starting library check...');
+checkLibrariesLoaded();
 
 // ===========================
 // WEBSOCKET
@@ -276,20 +319,67 @@ function handleSnapshot(data) {
     console.log('🎯 Creating board with config:', {
       draggable: config.draggable,
       orientation: config.orientation,
-      position: config.position?.substring(0, 20) + '...'
+      position: typeof config.position === 'string' ? config.position.substring(0, 30) : config.position
     });
     
-    board = Chessboard('board', config);
-    console.log('✅ Board initialized successfully');
+    // Проверяем что элемент доски доступен и видим
+    const boardEl = document.getElementById('board');
+    console.log('Board element check:', {
+      exists: !!boardEl,
+      visible: boardEl ? window.getComputedStyle(boardEl).display !== 'none' : false,
+      dimensions: boardEl ? `${boardEl.offsetWidth}x${boardEl.offsetHeight}` : 'N/A'
+    });
     
-    // Проверяем что доска реально создалась
-    if (!board) {
-      throw new Error('Board object is null after creation');
+    if (!boardEl) {
+      throw new Error('Board element #board not found');
     }
+    
+    if (boardEl.offsetWidth === 0 || boardEl.offsetHeight === 0) {
+      console.warn('⚠️ Board element has zero dimensions, waiting...');
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    
+    board = Chessboard('board', config);
+    console.log('✅ Board created:', typeof board, board);
+    
+    // Проверяем что доска реально создалась и имеет методы
+    if (!board || typeof board.position !== 'function') {
+      throw new Error('Board object invalid after creation');
+    }
+    
+    // Тестовый вызов метода
+    try {
+      const pos = board.position();
+      console.log('✅ Board position() works:', typeof pos);
+    } catch (e) {
+      throw new Error('Board methods not working: ' + e.message);
+    }
+    
   } catch (e) {
     console.error('❌ Error creating chessboard:', e);
     console.error('Stack trace:', e.stack);
-    alert('Ошибка создания доски: ' + e.message + '\n\nОбновите страницу (F5)');
+    console.error('Config used:', config);
+    
+    const errorMsg = `Ошибка создания доски: ${e.message}\n\n` +
+      `Попробуйте:\n` +
+      `1. Обновить страницу (Ctrl+F5)\n` +
+      `2. Очистить кэш браузера\n` +
+      `3. Использовать другой браузер`;
+    
+    alert(errorMsg);
+    
+    // Показываем ошибку на странице
+    const statusEl = document.getElementById('status');
+    if (statusEl) {
+      statusEl.textContent = `Ошибка: ${e.message}`;
+      statusEl.style.color = 'red';
+    }
+    
+    // Закрываем WebSocket чтобы не спамить сервер
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.close(1000, 'Board creation failed');
+    }
+    
     return;
   }
 
