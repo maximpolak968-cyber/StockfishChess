@@ -84,6 +84,14 @@ async def init_db():
         """)
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_white_token ON games(white_token)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_black_token ON games(black_token)")
+        
+        # Индексы для частых запросов
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_result ON games(result) WHERE result IS NULL")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_players ON games(white_id, black_id)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_banned ON users(is_banned) WHERE is_banned = 1")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_tx(tg_id, created_at DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_match ON game_moves(match_id, move_number)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_analysis_queue_status ON analysis_queue(status) WHERE status = 'pending'")
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS results (
@@ -274,29 +282,6 @@ async def _run_db_migration():
             print("[DB Migration] ... 🆔 Добавляю 'match_id' в games")
             await conn.execute("ALTER TABLE games ADD COLUMN match_id TEXT UNIQUE")
             await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_match_id ON games(match_id)")
-
-        # ✅ Миграция white_id -> white_tg_id, black_id -> black_tg_id
-        if await column_exists('games', 'white_id') and not await column_exists('games', 'white_tg_id'):
-            print("[DB Migration] ... 🔄 Переименовываю white_id -> white_tg_id")
-            # Сначала изменим тип на BIGINT, потом переименуем
-            await conn.execute("ALTER TABLE games ALTER COLUMN white_id TYPE BIGINT USING white_id::bigint")
-            await conn.execute("ALTER TABLE games RENAME COLUMN white_id TO white_tg_id")
-
-        if await column_exists('games', 'black_id') and not await column_exists('games', 'black_tg_id'):
-            print("[DB Migration] ... 🔄 Переименовываю black_id -> black_tg_id")
-            await conn.execute("ALTER TABLE games ALTER COLUMN black_id TYPE BIGINT USING black_id::bigint")
-            await conn.execute("ALTER TABLE games RENAME COLUMN black_id TO black_tg_id")
-
-        # ✅ Миграция для results таблицы
-        if await column_exists('results', 'white_id') and not await column_exists('results', 'white_tg_id'):
-            print("[DB Migration] ... 🔄 Переименовываю results.white_id -> white_tg_id")
-            await conn.execute("ALTER TABLE results ALTER COLUMN white_id TYPE BIGINT USING white_id::bigint")
-            await conn.execute("ALTER TABLE results RENAME COLUMN white_id TO white_tg_id")
-
-        if await column_exists('results', 'black_id') and not await column_exists('results', 'black_tg_id'):
-            print("[DB Migration] ... 🔄 Переименовываю results.black_id -> black_tg_id")
-            await conn.execute("ALTER TABLE results ALTER COLUMN black_id TYPE BIGINT USING black_id::bigint")
-            await conn.execute("ALTER TABLE results RENAME COLUMN black_id TO black_tg_id")
 
         print("[DB Migration] Миграция завершена.")
     except Exception as e:

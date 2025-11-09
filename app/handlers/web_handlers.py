@@ -236,19 +236,19 @@ async def ws_game(ws: WebSocket, mid: str,
             async with conn.transaction():
                 # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N', .fetchone() -> .fetchrow()
                 game_row_auth = await conn.fetchrow(
-                    "SELECT white_tg_id, black_tg_id, white_token FROM games WHERE (white_token = $1 OR black_token = $2) AND match_id = $3",
+                    "SELECT white_id, black_id, white_token FROM games WHERE (white_token = $1 OR black_token = $2) AND match_id = $3",
                     token, token, mid
                 )
 
                 if game_row_auth:
                     is_white_token = (game_row_auth['white_token'] == token)
                     if is_white_token:
-                        uid = game_row_auth['white_tg_id']
+                        uid = game_row_auth['white_id']
                         my_color = 'w'
                         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
                         await conn.execute("UPDATE games SET white_token = NULL WHERE match_id = $1", mid)
                     else:
-                        uid = game_row_auth['black_tg_id']
+                        uid = game_row_auth['black_id']
                         my_color = 'b'
                         # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
                         await conn.execute("UPDATE games SET black_token = NULL WHERE match_id = $1", mid)
@@ -931,3 +931,25 @@ async def debug_webhook_reset(request: Request):
         return JSONResponse({"ok": True, "reset": True, "info": info.model_dump()})
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)})
+
+# Cleanup завершенных игр из памяти (каждые 30 минут)
+async def cleanup_ended_matches():
+    while True:
+        await asyncio.sleep(1800)  # 30 минут
+        try:
+            to_remove = []
+            for mid, match in ACTIVE_MATCHES_IN_MEMORY.items():
+                if match.ended and not match.sockets:
+                    to_remove.append(mid)
+            for mid in to_remove:
+                del ACTIVE_MATCHES_IN_MEMORY[mid]
+                print(f"[Cleanup] Удалена завершенная игра {mid} из памяти")
+        except Exception as e:
+            print(f"[Cleanup] Ошибка: {e}")
+
+# Запуск задачи очистки при старте приложения
+async def start_background_tasks():
+    asyncio.create_task(cleanup_ended_matches())
+
+# Добавление обработчика запуска задач при старте FastAPI
+app.add_event_handler("startup", start_background_tasks)

@@ -21,10 +21,10 @@ STOCKFISH_PATH = "./stockfish"
 ADMIN_API_TOKEN: str = os.getenv("ADMIN_API_TOKEN", "").strip()
 
 # ========= Cloudflare Turnstile =========
-TURNSTILE_SITE_KEY: str = "0x4AAAAAAB_eJ7jk8gnqGJFM"
+TURNSTILE_SITE_KEY: str = os.getenv("TURNSTILE_SITE_KEY", "")
 TURNSTILE_SECRET_KEY: str = os.getenv("TURNSTILE_SECRET_KEY", "")
-if not TURNSTILE_SECRET_KEY:
-    raise ValueError("TURNSTILE_SECRET_KEY не задан в переменных окружения!")
+if not TURNSTILE_SITE_KEY or not TURNSTILE_SECRET_KEY:
+    raise ValueError("TURNSTILE_SITE_KEY и TURNSTILE_SECRET_KEY должны быть установлены!")
 
 # ========= Античит / Пороговые константы =========
 # --- 🔎 Параметры Анализа (Anti-Cheat Smart System v4 - BALANCED) ---

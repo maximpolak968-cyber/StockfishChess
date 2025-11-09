@@ -42,10 +42,10 @@ async def save_game_state(mid: str, match_data: Dict[str, Any]):
     """Сохраняет текущее состояние игры (FEN, PGN, время) в Redis."""
     try:
         key = f"{KEY_MATCH_PREFIX}{mid}"
-        # Конвертируем в JSON
-        # ❗️ ИЗМЕНЕНИЕ: Добавляем 'ex=3600' (1 час)
-        # Это гарантирует, что "мертвые" игры сами удалятся из Redis
-        await redis.set(key, json.dumps(match_data), ex=3600)
+        # Используем pipeline для батчинга
+        pipe = redis.pipeline()
+        pipe.set(key, json.dumps(match_data), ex=3600)
+        await pipe.execute()
     except Exception as e:
         print(f"❗️ Ошибка сохранения в Redis (save_game_state): {e}")
 

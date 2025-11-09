@@ -114,10 +114,10 @@ async def wallet_locked_deduct(tg_id:str, amount_cents:int, match_id:str, commen
 
             locked = int(row['locked_cents'])
             if locked < amount_cents:
-                print(f"!!! [WALLET CRITICAL] locked_underflow для {tg_id} в матче {match_id}. Locked: {locked}, Need: {amount_cents}")
-                locked = 0
-            else:
-                locked -= amount_cents
+                error_msg = f"Недостаточно заблокированных средств. Locked: {locked}, Need: {amount_cents}"
+                print(f"!!! [WALLET CRITICAL] {error_msg} для {tg_id} в матче {match_id}")
+                raise RuntimeError(error_msg)
+            locked -= amount_cents
 
             await conn.execute("UPDATE users SET locked_cents=$1 WHERE tg_id=$2", locked, tg_id_int)
 

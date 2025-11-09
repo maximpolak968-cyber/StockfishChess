@@ -1,12 +1,22 @@
 import uvicorn
 import asyncio
 import os
+import signal
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from aiogram import types
 from aiogram.types import BotCommand, BotCommandScopeChat, BotCommandScopeAllPrivateChats
+
+shutdown_event = asyncio.Event()
+
+def signal_handler(sig, frame):
+    print(f"\n[Shutdown] Получен сигнал {sig}, останавливаюсь...")
+    shutdown_event.set()
+
+signal.signal(signal.SIGINT, signal_handler)
+signal.signal(signal.SIGTERM, signal_handler)
 
 # 1. Главные объекты
 from app.instances import app, bot, dp, router as tg_router, FSMStates, redis
@@ -103,6 +113,10 @@ async def lifespan(app_instance: FastAPI):
         asyncio.create_task(analysis_worker_pool(bot_instance=bot))
     else:
         print(f"[Analyzer] '{STOCKFISH_PATH}' не найден, анализатор не запущен.")
+
+    # Cleanup завершенных игр
+    from app.handlers.web_handlers import cleanup_ended_matches
+    asyncio.create_task(cleanup_ended_matches())
 
     yield
 
