@@ -533,15 +533,13 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
 
                 # Создаём клавиатуру только с кнопкой поиска новой игры
                 kb_white = InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text="🔍 Найти игру", callback_data="cmd_new")]
-                ], [
-                    InlineKeyboardButton(text="🤖 Играть с ботом", callback_data="cmd_bot")
+                    [InlineKeyboardButton(text="🔍 Найти игру", callback_data="cmd_new")],
+                    [InlineKeyboardButton(text="🤖 Играть с ботом", callback_data="cmd_bot")]
                 ]) if BOT_USERNAME else None
 
                 kb_black = InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text="🔍 Найти игру", callback_data="cmd_new")]
-                ], [
-                    InlineKeyboardButton(text="🤖 Играть с ботом", callback_data="cmd_bot")
+                    [InlineKeyboardButton(text="🔍 Найти игру", callback_data="cmd_new")],
+                    [InlineKeyboardButton(text="🤖 Играть с ботом", callback_data="cmd_bot")]
                 ]) if BOT_USERNAME else None
 
                 # Уведомление для Белых
