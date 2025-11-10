@@ -662,18 +662,22 @@ function connect() {
       const drawBtn = document.getElementById('drawBtn');
       drawBtn.disabled = false;
       drawBtn.textContent = '🤝 Ничья';
+      return;
+    }
 
-    } else if (data.type === 'match_confirmed') {
+    if (msg.type === 'match_confirmed') {
       console.log('[Match Confirm] Игра подтверждена, переходим к новой игре');
-      const redirectUrl = data.redirect_url;
+      const redirectUrl = msg.redirect_url;
       if (redirectUrl) {
         showStatus('✅ Игра подтверждена! Переход к новой игре...', 2000);
         setTimeout(() => {
           window.location.href = redirectUrl;
         }, 2000);
       }
+      return;
+    }
 
-    } else if (msg.type === 'bot_rematch_created') {
+    if (msg.type === 'bot_rematch_created') {
       console.log('[Bot Rematch] Новая игра с ботом создана');
       const gameLink = msg.game_link;
       if (gameLink) {
