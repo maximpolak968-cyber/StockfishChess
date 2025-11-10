@@ -686,6 +686,7 @@ function connect() {
           window.location.href = gameLink;
         }, 1000);
       }
+    }
 
     // Реванш удален - игроки используют /new для новой игры
   };
