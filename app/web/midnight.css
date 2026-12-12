@@ -225,7 +225,7 @@ button:disabled { cursor: default; }
 .search input::placeholder { color: #77768A; }
 .badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--loss); color: var(--deep); font-size: 11px; font-weight: 800; }
 .li.tap { width: 100%; text-align: left; }
-.li .tag { font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 7px; background: var(--pill); color: var(--muted); }
+.li .tag, .tour-card .tag, .tour-info .tag { font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 7px; background: var(--pill); color: var(--muted); }
 .li .tag.bad { background: rgba(255,156,143,.16); color: var(--loss); }
 .sheet.tall { max-height: calc(100vh - 16px - var(--safe-top) - var(--safe-bottom)); overflow: auto; }
 .sheet .head { display: flex; align-items: center; gap: 12px; }
@@ -250,6 +250,34 @@ button:disabled { cursor: default; }
 .sheet .label .mini-btn { margin-left: 8px; vertical-align: middle; }
 .li.ac b { font-size: 13px; }
 .li.ac small + small { margin-top: 2px; color: var(--loss); }
+/* Турниры */
+.tour-list { margin: 8px 16px 0; display: flex; flex-direction: column; gap: 10px; }
+.tour-list:empty::after { content: attr(data-empty); padding: 28px 8px; text-align: center; font-size: 13px; color: var(--muted); }
+.tour-card { text-align: left; border-radius: 22px; background: var(--panel); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.tour-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .tour-top b { font-size: 16px; }
+.tour-meta { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
+.tour-bottom { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; } .tour-bottom b { font-size: 15px; }
+.tag.live { background: rgba(169,167,255,.18); color: var(--win); } .tag.done { opacity: .7; }
+#tourAction { margin-top: 0; }
+.tour-info { margin: 10px 16px 0; font-size: 13px; line-height: 1.5; } .tour-note { text-align: center; margin: 0; }
+a.cta { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.row-admin { display: grid; grid-auto-flow: column; gap: 10px; margin-top: 4px; } .danger-text { color: var(--loss); }
+.bracket { display: flex; gap: 10px; overflow-x: auto; padding: 4px 16px 16px; scroll-snap-type: x proximity; }
+.b-round { flex: 0 0 168px; display: flex; flex-direction: column; scroll-snap-align: start; }
+.b-round .label { margin: 0 0 8px; }
+.b-col { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 10px; }
+.b-match { border-radius: 14px; background: var(--panel); padding: 6px 10px; font-size: 13px; }
+.b-match.playing { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.b-side { display: flex; gap: 6px; align-items: center; padding: 3px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b-side.win { font-weight: 800; } .b-side.lose { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(180,179,194,.4); }
+.b-side.bye { color: var(--muted); } .b-side .seed { width: 16px; font-size: 11px; color: var(--label); }
+.b-match small { display: block; font-size: 11px; color: var(--muted); }
+.sheet .field { width: 100%; height: 52px; margin-top: 12px; border-radius: var(--r-m); border: 0; background: var(--panel); color: var(--text); padding: 0 16px; font: inherit; }
+.sheet .field.err { outline: 2px solid var(--loss); }
+.sheet .seg { margin: 6px 0 0; }
+.sheet .amount { margin: 6px 0 0; }
+.check { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .cta.danger { background: var(--loss); color: var(--deep); }
 .mini-btn { height: 30px; padding: 0 10px; border-radius: 10px; background: var(--card-hi); font-size: 12px; font-weight: 700; color: var(--text); flex-shrink: 0; }
 .sheet textarea { width: 100%; margin-top: 10px; min-height: 64px; border: 0; border-radius: 14px; background: var(--pill); color: var(--text); padding: 12px 14px; font: 500 14px Manrope, sans-serif; resize: none; outline: none; }

@@ -291,6 +291,59 @@ async def init_db():
             )
         """)
 
+        # Турниры (олимпийская система, платный вход) — app/core/tournaments.py
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS tournaments (
+                id SERIAL PRIMARY KEY,
+                title TEXT NOT NULL,
+                tc TEXT NOT NULL,
+                base_sec INTEGER NOT NULL,
+                inc_sec INTEGER NOT NULL DEFAULT 0,
+                entry_cents INTEGER NOT NULL,
+                max_players INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'registration',
+                round INTEGER NOT NULL DEFAULT 0,
+                prize_pool_cents INTEGER NOT NULL DEFAULT 0,
+                fee_cents INTEGER NOT NULL DEFAULT 0,
+                winner_tg_id TEXT,
+                start_at TIMESTAMPTZ NOT NULL,
+                started_at TIMESTAMPTZ,
+                finished_at TIMESTAMPTZ,
+                created_by TEXT,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS tournament_players (
+                tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+                tg_id TEXT NOT NULL,
+                seed INTEGER,
+                status TEXT NOT NULL DEFAULT 'registered',
+                out_round INTEGER,
+                place INTEGER,
+                prize_cents INTEGER NOT NULL DEFAULT 0,
+                joined_at TIMESTAMPTZ DEFAULT NOW(),
+                PRIMARY KEY (tournament_id, tg_id)
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS tournament_matches (
+                id SERIAL PRIMARY KEY,
+                tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+                round INTEGER NOT NULL,
+                slot INTEGER NOT NULL,
+                player_a TEXT,
+                player_b TEXT,
+                match_id TEXT,
+                status TEXT NOT NULL DEFAULT 'pending',
+                winner_tg_id TEXT,
+                games_played INTEGER NOT NULL DEFAULT 0,
+                note TEXT,
+                game_started_at TIMESTAMPTZ,
+                UNIQUE (tournament_id, round, slot)
+            )
+        """)
+
         # Обученная ML-модель античита (одна строка на модель)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS ml_models (
@@ -326,6 +379,7 @@ async def init_db():
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_bot ON games(is_bot_game) WHERE is_bot_game = TRUE")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_anticheat_events_tg ON anticheat_events(tg_id, created_at DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_tournament_matches_match ON tournament_matches(match_id)")
 
         print("[Database] Инициализация таблиц (init_db) завершена.")
     except Exception as e:
@@ -415,6 +469,10 @@ async def _run_db_migration():
             if not await column_exists('game_moves', col):
                 print(f"[DB Migration] ... ♟ Добавляю '{col}' в game_moves")
                 await conn.execute(f"ALTER TABLE game_moves ADD COLUMN {col} {ddl}")
+        if not await column_exists('games', 'tournament_id'):
+            print("[DB Migration] ... 🏆 Добавляю 'tournament_id' в games")
+            await conn.execute("ALTER TABLE games ADD COLUMN tournament_id INTEGER")
+
         if not await column_exists('users', 'last_stall_at'):
             print("[DB Migration] ... ⏱ Добавляю 'last_stall_at' в users")
             await conn.execute("ALTER TABLE users ADD COLUMN last_stall_at TIMESTAMPTZ")

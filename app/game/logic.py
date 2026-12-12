@@ -682,6 +682,13 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                         print(f"[Notify Error Black]: {e}")
             except Exception as e:
                 print(f"[Notify Error General]: {e}")
+
+        # 8. Турнир: результат партии двигает сетку
+        try:
+            from app.core import tournaments
+            await tournaments.on_game_finished(match.id, result)
+        except Exception as e:
+            print(f"[Tournament] Ошибка обработки результата {match.id}: {e}")
     finally:
         # ✅ КРИТИЧНО: Освобождаем блокировку в любом случае
         try:

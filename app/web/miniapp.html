@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/web/midnight.css?v=6">
+<link rel="stylesheet" href="/web/midnight.css?v=9">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -156,6 +156,16 @@
     <div class="bottom"><button class="cta" id="setApply">Поставить на доску</button></div>
   </section>
 
+  <!-- Турниры -->
+  <section class="screen" data-screen="tournaments" hidden>
+    <div class="tour-list" id="tourList" data-empty="Турниров пока нет — следите за анонсами в боте"></div>
+  </section>
+  <section class="screen" data-screen="tournament" hidden>
+    <div id="tourHead"></div>
+    <div class="bottom tight" id="tourAction"></div>
+    <div id="tourBody"></div>
+  </section>
+
   <!-- 10 Админ (только ADMIN_TG_ID; сервер проверяет каждый запрос) -->
   <section class="screen" data-screen="admin" hidden>
     <div class="stats" id="admStats"></div>
@@ -171,7 +181,7 @@
       <input id="admSearch" placeholder="ID или имя" autocomplete="off" aria-label="Поиск игрока">
     </label>
     <div class="list grow" id="admList"></div>
-    <div class="bottom tight row"><button class="cta ghost" id="admReanalyze">Пере-анализ</button><button class="cta ghost" id="admMl">ML-античит</button></div>
+    <div class="bottom tight row"><button class="cta ghost" id="admReanalyze">Пере-анализ</button><button class="cta ghost" id="admMl">ML-античит</button><button class="cta ghost" id="admTour">Турнир</button></div>
   </section>
 
   <!-- Нет подписи Telegram -->
@@ -196,6 +206,7 @@
   <button class="d-item" data-mode="0"><span class="tile-ic gold">&#9819;</span><span>Рейтинговая партия</span><small>ELO</small></button>
   <button class="d-item" data-mode="1"><span class="tile-ic blue">&#9822;</span><span>С ботом Stockfish</span><small>без ставок</small></button>
   <button class="d-item" data-mode="2"><span class="tile-ic red">&#9823;&#xFE0E;</span><span>Вызов другу</span><small>в чат</small></button>
+  <button class="d-item" data-go="tournaments"><span class="tile-ic gold">&#9813;</span><span>Турниры</span><small>призы</small></button>
   <div class="label">КЛУБ</div>
   <button class="d-item" data-go="top"><span class="tile-ic violet">&#9818;</span><span>Рейтинг игроков</span><small></small></button>
   <button class="d-item" data-go="wallet"><span class="tile-ic green">&#9820;</span><span>Кошелёк</span><small id="drawBal2"></small></button>
@@ -213,6 +224,6 @@
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 
-<script src="/web/miniapp.js?v=6"></script>
+<script src="/web/miniapp.js?v=9"></script>
 </body>
 </html>

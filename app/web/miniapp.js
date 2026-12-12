@@ -40,7 +40,9 @@
     }
   }
   const ERRORS = {
-    not_admin: 'Нет доступа', already_reported: 'Вы уже жаловались на эту партию', too_many_reports: 'Не больше 5 жалоб в сутки',
+    not_admin: 'Нет доступа', registration_closed: 'Регистрация закрыта', already_registered: 'Вы уже в турнире', tournament_full: 'Мест нет',
+    not_registered: 'Вы не записаны', not_enough_players: 'Мало участников — турнир отменён', need_title: 'Нужно название', bad_entry: 'Взнос от $0.50 до $1000',
+    bad_size: 'Размер 8, 16 или 32', bad_start: 'Старт — от 5 минут до недели', not_registration: 'Турнир уже начался', not_active: 'Турнир уже закрыт', rate_limited: 'Слишком часто, подождите немного', already_reported: 'Вы уже жаловались на эту партию', too_many_reports: 'Не больше 5 жалоб в сутки',
     not_your_game: 'Можно жаловаться только на свои партии', bot_game: 'На партии с ботом жаловаться нельзя',
     need_details: 'Опишите, что произошло', bad_reason: 'Выберите причину', no_sklearn: 'На сервере нет scikit-learn', bad_elo: 'ELO от 100 до 3500', bad_amount: 'Неверная сумма', user_not_found: 'Игрок не найден',
     network: 'Нет связи с сервером', insufficient_funds: 'Не хватает средств на балансе', bad_stake: 'Ставка от $0.50',
@@ -61,7 +63,7 @@
   const state = { me: null, screen: 'lobby', mode: 0, opt: [1, 1, 1], stake: [0, 0, 0], customStake: [0, 0, 0] };
 
   // ---------------------------------------------------------------- навигация
-  const TITLES = { lobby: '', search: '', top: 'Рейтинг игроков', wallet: 'Кошелёк', profile: 'Профиль', style: 'Оформление фигур', admin: 'Админ', outside: 'Шахматы' };
+  const TITLES = { lobby: '', search: '', top: 'Рейтинг игроков', wallet: 'Кошелёк', profile: 'Профиль', style: 'Оформление фигур', admin: 'Админ', tournaments: 'Турниры', tournament: 'Турнир', outside: 'Шахматы' };
   const LOADERS = {};
   function go(screen) {
     if (screen !== 'search') stopPolling();
@@ -335,7 +337,9 @@
   // ---------------------------------------------------------------- 08 кошелёк
   let walMode = 'deposit', walMsg = null;
   const TX_KIND = { deposit: ['Пополнение', '♜'], withdraw: ['Вывод', '♝'], stake_lock: ['Ставка в партии', '♟︎'],
-    stake_release: ['Возврат ставки', '♝'], stake_loss: ['Проигрыш ставки', '♞'], game_win: ['Выигрыш', '♚'] };
+    stake_release: ['Возврат ставки', '♝'], stake_loss: ['Проигрыш ставки', '♞'], game_win: ['Выигрыш', '♚'],
+    tournament_lock: ['Взнос в турнир', '🏆'], tournament_refund: ['Возврат взноса', '🏆'], tournament_entry: ['Взнос списан (был заморожен)', '🏆'],
+    tournament_prize: ['Приз турнира', '🏆'] };
   const TX_STATUS = { pending: 'ждёт подтверждения', completed: '', rejected: 'отклонено', failed: 'ошибка', cancelled: 'отменено' };
   LOADERS.wallet = async () => {
     renderWallet();
@@ -345,7 +349,8 @@
     $('walHistory').dataset.empty = 'Операций пока нет';
     $('walHistory').innerHTML = tx.items.map((t) => {
       const k = TX_KIND[t.kind] || [t.kind, '♙'];
-      const plus = ['deposit', 'stake_release', 'game_win'].includes(t.kind);
+      const plus = ['deposit', 'stake_release', 'game_win', 'tournament_refund', 'tournament_prize', 'admin_credit'].includes(t.kind);
+      if (t.kind === 'tournament_entry') return `<div class="li"><span class="glyph">🏆</span><span class="grow">${esc(TX_KIND.tournament_entry[0])}<small>${esc(t.at ? new Date(t.at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')}</small></span><span class="val">${usd(t.amount_cents)}</span></div>`;
       const when = t.at ? new Date(t.at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
       const st = TX_STATUS[t.status] !== undefined ? TX_STATUS[t.status] : t.status;
       return `<div class="li"><span class="glyph">${k[1]}</span><span class="grow">${esc(k[0])}<small>${esc(when)}${st ? ' · ' + esc(st) : ''}</small></span>` +
@@ -490,6 +495,125 @@
     });
   }
   $('profReport').addEventListener('click', () => { haptic('select'); reportSheet(); });
+
+  // ---------------------------------------------------------------- турниры
+  const TOUR_STATUS = { registration: ['Регистрация', ''], running: ['Идёт', 'live'], finished: ['Завершён', 'done'], cancelled: ['Отменён', 'done'] };
+  const fmtStart = (iso) => {
+    const d = new Date(iso), mins = Math.round((d - Date.now()) / 60000);
+    if (mins > 0 && mins < 60) return `через ${mins} мин`;
+    return d.toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  };
+  LOADERS.tournaments = async () => {
+    const r = await api('/api/app/tournaments');
+    if (!r.ok) { toast(errText(r)); return; }
+    $('tourList').innerHTML = r.items.map((t) => {
+      const st = TOUR_STATUS[t.status] || [t.status, ''];
+      const sub = t.status === 'registration' ? `старт ${esc(fmtStart(t.start_at))}` :
+        t.status === 'finished' && t.winner ? `победитель ${esc(t.winner)}` : st[0].toLowerCase();
+      return `<button class="tour-card" data-tour="${t.id}"><div class="tour-top"><b>${esc(t.title)}</b><span class="tag ${st[1]}">${st[0]}</span></div>` +
+        `<div class="tour-meta"><span>${esc(t.tc_name)}</span><span>взнос ${usd(t.entry_cents)}</span><span>${t.players}/${t.max_players}</span></div>` +
+        `<div class="tour-bottom">${t.status === 'cancelled' ? '<span class="muted-s">взносы возвращены</span>' : `<span>Фонд <b>${usd(t.prize_pool_cents)}</b></span>`}<span class="muted-s">${sub}${t.joined ? ' · вы участвуете' : ''}</span></div></button>`;
+    }).join('');
+  };
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-tour]'); if (!c) return;
+    haptic('select'); state.tour = +c.dataset.tour; go('tournament');
+  });
+  let tourTimer = null;
+  LOADERS.tournament = async () => {
+    clearTimeout(tourTimer);
+    if (!state.tour) { go('tournaments'); return; }
+    const r = await api(`/api/app/tournaments/${state.tour}`);
+    if (state.screen !== 'tournament') return;
+    if (!r.ok) { toast(errText(r)); go('tournaments'); return; }
+    renderTour(r);
+    if (r.tournament.status === 'registration' || r.tournament.status === 'running')
+      tourTimer = setTimeout(() => { if (state.screen === 'tournament') LOADERS.tournament(); }, 10000);
+  };
+  function renderTour(d) {
+    const t = d.tournament, st = TOUR_STATUS[t.status] || [t.status, ''];
+    $('topTitle').textContent = t.title;
+    const p = d.prizes || {};
+    $('tourHead').innerHTML = `<div class="stats"><div><b>${usd(t.prize_pool_cents)}</b><span>призовой фонд</span></div>` +
+      `<div><b>${t.players}/${t.max_players}</b><span>участников</span></div><div><b>${usd(t.entry_cents)}</b><span>взнос</span></div></div>` +
+      `<div class="tour-info"><span class="tag ${st[1]}">${st[0]}</span> ${esc(t.tc_name)} · олимпийская система · ` +
+      (t.status === 'registration' ? `старт ${esc(fmtStart(t.start_at))}` : t.status === 'running' ? `${d.rounds.length ? esc(d.rounds[d.rounds.length - 1].name.toLowerCase()) : ''}` : '') +
+      `<br><span class="muted-s">Призы: 1-е ${usd(p[1] || 0)}, 2-е ${usd(p[2] || 0)}${p[3] ? `, 3–4-е по ${usd(p[3])}` : ''}. Ничья — переигровка, неявка 5 минут — поражение.</span></div>`;
+    let act = '';
+    if (d.my_game) act = `<a class="cta" id="tourPlay" href="${esc(d.my_game.url)}">♟ Ваша партия: ${esc(d.my_game.round)} · ${esc(d.my_game.opponent)}</a>`;
+    else if (t.status === 'registration' && t.joined) act = `<button class="cta ghost" id="tourLeave">Выйти из турнира (взнос вернётся)</button>`;
+    else if (t.status === 'registration') act = `<button class="cta" id="tourJoin"${t.players >= t.max_players ? ' disabled' : ''}>${t.players >= t.max_players ? 'Мест нет' : `Записаться за ${usd(t.entry_cents)}`}</button>`;
+    else if (t.status === 'running' && t.joined) {
+      const me = d.players.find((x) => state.me && x.id === state.me.id);
+      act = me && me.status === 'eliminated' ? '<p class="muted-s tour-note">Вы выбыли. Можно следить за сеткой.</p>' : '<p class="muted-s tour-note">Ждём окончания партий круга — ссылка на следующую партию появится здесь и придёт в бот.</p>';
+    }
+    if (state.me && state.me.is_admin && (t.status === 'registration' || t.status === 'running'))
+      act += `<div class="btns row-admin">${t.status === 'registration' ? '<button class="cta ghost" id="tourStart">Начать сейчас</button>' : ''}<button class="cta ghost danger-text" id="tourCancel">Отменить турнир</button></div>`;
+    $('tourAction').innerHTML = act;
+    if (t.status === 'registration' || !d.rounds.length) {
+      $('tourBody').innerHTML = `<div class="label">УЧАСТНИКИ</div><div class="list" data-empty="Пока никто не записался">` +
+        d.players.map((x, i) => `<div class="li"><span class="place">${i + 1}</span><span class="grow">${esc(x.name)}</span><span class="muted-s">${x.elo}</span></div>`).join('') + '</div>';
+    } else {
+      $('tourBody').innerHTML = `<div class="bracket">` + d.rounds.map((r) => `<div class="b-round"><div class="label">${esc(r.name.toUpperCase())}</div><div class="b-col">` +
+        r.matches.map((m) => {
+          const side = (s) => s ? `<div class="b-side ${m.winner === s.id ? 'win' : m.winner ? 'lose' : ''}"><span class="seed">${s.seed || ''}</span>${esc(s.name)}</div>` : '<div class="b-side bye">—</div>';
+          const info = m.status === 'playing' ? `идёт${m.games ? ' · партия ' + (m.games + 1) : ''}` : (m.note || '');
+          return `<div class="b-match ${m.status}">${side(m.a)}${side(m.b)}${info ? `<small>${esc(info)}</small>` : ''}</div>`;
+        }).join('') + '</div></div>').join('') + '</div>' +
+        (t.status === 'finished' ? `<div class="label">ПРИЗЁРЫ</div><div class="list">` + d.players.filter((x) => x.place).sort((a, b) => a.place - b.place)
+          .map((x) => `<div class="li"><span class="place">${x.place === 1 ? '🏆' : x.place}</span><span class="grow">${esc(x.name)}</span><b class="pos">${usd(x.prize_cents)}</b></div>`).join('') + '</div>' : '');
+    }
+    const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+    on('tourJoin', () => tourAct('join', `Взнос ${usd(t.entry_cents)} заморожен. До старта можно выйти — деньги вернутся.`));
+    on('tourLeave', () => tourAct('leave', 'Вы вышли из турнира, взнос вернулся на баланс'));
+    on('tourStart', () => tourAct('admin/start', 'Турнир запущен'));
+    on('tourCancel', () => sheet(`<h3>Отменить «${esc(t.title)}»?</h3><p>Всем участникам вернутся взносы. Отменить отмену нельзя.</p>` +
+      `<div class="btns"><button class="cta ghost" id="tcNo">Назад</button><button class="cta danger" id="tcYes">Отменить турнир</button></div>`, (el) => {
+      el.querySelector('#tcNo').onclick = closeSheet;
+      el.querySelector('#tcYes').onclick = () => { closeSheet(); tourAct('admin/cancel', 'Турнир отменён, взносы возвращены'); };
+    }));
+    const play = document.getElementById('tourPlay');
+    if (play) play.onclick = () => haptic('ok');
+  }
+  async function tourAct(kind, okText) {
+    const path = kind.startsWith('admin/') ? `/api/app/admin/tournaments/${state.tour}/${kind.slice(6)}` : `/api/app/tournaments/${state.tour}/${kind}`;
+    const r = await api(path, {});
+    if (!r.ok) { haptic('error'); toast(errText(r)); return; }
+    haptic('ok'); toast(okText); loadMe(); LOADERS.tournament();
+  }
+
+  // создание турнира (админ)
+  const TOUR_TC_LIST = [['bullet_1_0', '1+0'], ['blitz_3_0', '3+0'], ['blitz_3_2', '3+2'], ['blitz_5_0', '5+0'], ['rapid_10_0', '10+0']];
+  function tourCreateSheet() {
+    const f = { tc: 'blitz_3_0', size: 16, start: 30 };
+    const seg = (name, opts, cur) => `<div class="seg" data-f="${name}">` + opts.map(([v, l]) => `<button data-v="${v}" aria-selected="${String(v) === String(cur)}">${l}</button>`).join('') + '</div>';
+    sheet(`<h3>Новый турнир</h3>` +
+      `<input class="field" id="tcTitle" maxlength="60" placeholder="Название, например «Вечерний блиц»">` +
+      `<div class="label">КОНТРОЛЬ ВРЕМЕНИ</div>${seg('tc', TOUR_TC_LIST, f.tc)}` +
+      `<div class="label">МЕСТ</div>${seg('size', [[8, '8'], [16, '16'], [32, '32']], f.size)}` +
+      `<div class="label">СТАРТ ЧЕРЕЗ</div>${seg('start', [[10, '10 мин'], [30, '30 мин'], [60, '1 ч'], [180, '3 ч'], [1440, 'сутки']], f.start)}` +
+      `<div class="label">ВЗНОС</div><label class="amount"><span>$</span><input id="tcFee" inputmode="decimal" value="1" aria-label="Взнос"></label>` +
+      `<label class="check"><input type="checkbox" id="tcAnnounce" checked> Сообщить всем игрокам в боте</label>` +
+      `<div class="btns"><button class="cta ghost" id="tcBack">Отмена</button><button class="cta" id="tcOk">Создать</button></div>`, (el) => {
+      el.classList.add('tall');
+      el.querySelectorAll('.seg[data-f]').forEach((s) => { s.onclick = (e) => {
+        const b = e.target.closest('button'); if (!b) return;
+        f[s.dataset.f] = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v; haptic('select');
+        s.querySelectorAll('button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+      }; });
+      el.querySelector('#tcBack').onclick = closeSheet;
+      el.querySelector('#tcOk').onclick = async () => {
+        const title = el.querySelector('#tcTitle').value.trim(), fee = toCents(el.querySelector('#tcFee').value);
+        if (!title) { el.querySelector('#tcTitle').classList.add('err'); haptic('error'); return; }
+        if (!(fee >= 50)) { el.querySelector('.amount').classList.add('err'); haptic('error'); return; }
+        const r = await api('/api/app/admin/tournaments', { title, tc: f.tc, entry_cents: fee, max_players: f.size, start_in_min: f.start,
+          announce: el.querySelector('#tcAnnounce').checked });
+        if (!r.ok) { toast(errText(r)); return; }
+        haptic('ok'); closeSheet(); toast('Турнир создан'); state.tour = r.id; go('tournament');
+      };
+    });
+  }
+  $('admTour').addEventListener('click', () => { haptic('select'); tourCreateSheet(); });
 
   // ---------------------------------------------------------------- 06 оформление
   const SETS = [
@@ -869,6 +993,9 @@
     // Экран из ссылки: t.me/бот?startapp=wallet или кнопка бота …/app#admin
     const target = startParam || location.hash.slice(1);
     if (target === 'report') { go('profile'); reportSheet(); return; }
+    if (target === 'tournaments') { go('tournaments'); return; }
+    const tm = /^tournament-(\d+)$/.exec(target || '');
+    if (tm) { state.tour = +tm[1]; go('tournament'); return; }
     const deep = { top: 'top', wallet: 'wallet', profile: 'profile', style: 'style', bot: 'lobby:1', invite: 'lobby:2',
       admin: me.is_admin ? 'admin' : '' }[target];
     if (deep && state.screen === 'lobby') { const [sc, m] = deep.split(':'); if (m) setMode(+m); go(sc); }

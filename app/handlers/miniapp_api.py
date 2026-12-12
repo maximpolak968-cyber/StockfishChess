@@ -26,7 +26,7 @@ from app.core.wallet import get_balance
 from app.core.game_store import load_waiting_pool, save_waiting_pool
 from app.game.state import get_rating_pool
 from app.handlers import bot_handlers as bh
-from app.core import admin_ops, reports
+from app.core import admin_ops, reports, tournaments
 from app.core.ml_anticheat import detector as ml_detector
 
 INIT_DATA_MAX_AGE_SEC = 24 * 3600
@@ -414,6 +414,33 @@ async def api_report(body: ReportIn, u: TgUser = Depends(current_user)):
     return _out(res, 409 if res.get("error") in ("already_reported", "too_many_reports") else 400)
 
 
+# ---------------------------------------------------------------- турниры
+
+@app.get("/api/app/tournaments")
+async def api_tournaments(u: TgUser = Depends(current_user)):
+    return await tournaments.listing(u.id)
+
+
+@app.get("/api/app/tournaments/{tid}")
+async def api_tournament(tid: int, u: TgUser = Depends(current_user)):
+    return _out(await tournaments.detail(tid, u.id))
+
+
+@app.post("/api/app/tournaments/{tid}/join")
+async def api_tournament_join(tid: int, u: TgUser = Depends(current_user)):
+    if await ban_reason(u.id):
+        return fail("banned", 403)
+    res = await tournaments.register(tid, u.id)
+    if res.get("ok"):
+        print(f"[Tournament] {u.id} записался в турнир {tid}")
+    return _out(res, 409)
+
+
+@app.post("/api/app/tournaments/{tid}/leave")
+async def api_tournament_leave(tid: int, u: TgUser = Depends(current_user)):
+    return _out(await tournaments.unregister(tid, u.id), 409)
+
+
 # Доступ только для ADMIN_TG_ID; проверяется на каждом запросе по подписи Telegram.
 
 async def admin_user(u: TgUser = Depends(current_user)) -> TgUser:
@@ -549,6 +576,36 @@ async def api_admin_ml_train(a: TgUser = Depends(admin_user)):
     asyncio.create_task(ml_detector.train())
     print(f"[Admin] {a.id} запустил обучение ML-модели (Mini App)")
     return {"ok": True, "started": True}
+
+
+class TournamentIn(BaseModel):
+    title: str
+    tc: str
+    entry_cents: int
+    max_players: int
+    start_in_min: int
+    announce: bool = False
+
+
+@app.post("/api/app/admin/tournaments")
+async def api_admin_tournament_create(body: TournamentIn, a: TgUser = Depends(admin_user)):
+    res = await tournaments.create(a.id, body.title, body.tc, body.entry_cents, body.max_players, body.start_in_min, body.announce)
+    if res.get("ok"):
+        print(f"[Admin] {a.id} создал турнир {res['id']} «{body.title}» (Mini App)")
+    return _out(res)
+
+
+@app.post("/api/app/admin/tournaments/{tid}/start")
+async def api_admin_tournament_start(tid: int, a: TgUser = Depends(admin_user)):
+    return _out(await tournaments.start(tid), 409)
+
+
+@app.post("/api/app/admin/tournaments/{tid}/cancel")
+async def api_admin_tournament_cancel(tid: int, a: TgUser = Depends(admin_user)):
+    res = await tournaments.cancel(tid)
+    if res.get("ok"):
+        print(f"[Admin] {a.id} отменил турнир {tid} (Mini App)")
+    return _out(res, 409)
 
 
 @app.get("/api/app/admin/wallet")
