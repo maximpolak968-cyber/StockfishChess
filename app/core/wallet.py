@@ -164,13 +164,11 @@ async def wallet_unlock(tg_id:str, amount_cents:int, match_id:str, comment:str="
                 raise RuntimeError("user_not_found")
 
             bal=int(row['balance_cents']); locked=int(row['locked_cents'])
-            if locked<amount_cents: 
-                # ❗️ ВАЖНО: Это критическая ошибка, которой не должно быть
+            if locked<amount_cents:
+                # Заморожено меньше, чем возвращаем: деньги из воздуха не создаём
                 print(f"!!! [WALLET CRITICAL] locked_underflow для {tg_id} в матче {match_id}. Locked: {locked}, Need: {amount_cents}")
-                # Мы все равно возвращаем деньги, чтобы не злить игрока, но сообщаем об ошибке
-                locked = 0 
-            else:
-                locked -= amount_cents
+                raise RuntimeError("locked_underflow")
+            locked -= amount_cents
 
             bal += amount_cents
             await conn.execute("UPDATE users SET balance_cents=$1, locked_cents=$2 WHERE tg_id=$3", bal, locked, tg_id)
@@ -206,3 +204,44 @@ async def create_tx(tg_id:str, kind:str, amount_cents:int, status:str='pending',
         await db_release(conn)
 
     return txid
+
+async def settle_match(match_id: str, white: str, black: str, result: str, stake: int, fee: int) -> bool:
+    """Расчёт ставок партии одной транзакцией: всё или ничего, и только один раз (games.settled).
+    Победа: победителю — своя ставка, выигрыш (банк − комиссия − своя ставка) — на проверку (escrow),
+    ставка проигравшего списывается, комиссия — в house_ledger. Ничья: обоим — их ставки.
+    Возвращает True, если рассчитали сейчас."""
+    from app.core import escrow, trust
+    conn = await db_connect()
+    try:
+        async with conn.transaction():
+            g = await conn.fetchrow("SELECT settled FROM games WHERE match_id = $1 FOR UPDATE", match_id)
+            if not g or int(g["settled"] or 0):
+                return False
+            users = {r["tg_id"]: r for r in await conn.fetch(
+                "SELECT tg_id, locked_cents FROM users WHERE tg_id = ANY($1::text[]) ORDER BY tg_id FOR UPDATE", [white, black])}
+            for uid in (white, black):
+                if uid not in users or int(users[uid]["locked_cents"]) < stake:
+                    raise RuntimeError(f"locked_underflow:{uid}")
+
+            async def tx(uid, kind, cents, comment):
+                await conn.execute(
+                    "INSERT INTO wallet_tx (id, tg_id, kind, amount_cents, status, match_id, comment) VALUES ($1, $2, $3, $4, 'completed', $5, $6)",
+                    uuid.uuid4().hex, uid, kind, cents, match_id, comment)
+
+            if result in ("white", "black"):
+                win, lose = (white, black) if result == "white" else (black, white)
+                await conn.execute("UPDATE users SET locked_cents = locked_cents - $1, balance_cents = balance_cents + $1 WHERE tg_id = $2", stake, win)
+                await tx(win, "stake_release", stake, "stake_release_winner")
+                await conn.execute("UPDATE users SET locked_cents = locked_cents - $1 WHERE tg_id = $2", stake, lose)
+                await tx(lose, "stake_loss", stake, f"loss {match_id}")
+                await escrow.hold_in(conn, match_id, win, lose, stake, stake - fee)
+                await escrow.ledger(conn, "game_fee", fee, match_id)
+            else:
+                for uid in (white, black):
+                    await conn.execute("UPDATE users SET locked_cents = locked_cents - $1, balance_cents = balance_cents + $1 WHERE tg_id = $2", stake, uid)
+                    await tx(uid, "stake_release", stake, "stake_release_draw")
+            await conn.execute("UPDATE games SET settled = 1 WHERE match_id = $1", match_id)
+            await trust.add_wagered(conn, [white, black], stake)
+    finally:
+        await db_release(conn)
+    return True

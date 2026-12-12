@@ -65,7 +65,7 @@
     wrong_league: 'Турнир другой лиги — ваш уровень не подходит', calibration_required: 'На деньги — после 10 калибровочных партий без ставки', bad_level: 'Выберите уровень бота от 1 до 8', stake_limit: 'Ставка больше лимита вашего уровня', need_badge: 'Только для игроков с галочкой ✔',
     wager_required: 'Сначала отыграйте пополнение', withdraw_tx_limit: 'Больше лимита за один вывод', deposit_day_limit: 'Дневной лимит пополнений исчерпан',
     self_limit: 'Сработал ваш личный лимит пополнений', phone_taken: 'Номер уже привязан к другому аккаунту', payment_unavailable: 'Оплата сейчас недоступна, попробуйте позже', too_many_invoices: 'Слишком много неоплаченных счетов — подождите час',
-    max_deposit: 'Не больше $1000 за раз', daily_limit: 'Достигнут дневной лимит вывода', payout_failed: 'Перевод не прошёл — смотрите причину в заявке', registration_closed: 'Регистрация закрыта', already_registered: 'Вы уже в турнире', tournament_full: 'Мест нет',
+    max_deposit: 'Не больше $1000 за раз', daily_limit: 'Достигнут дневной лимит вывода', payout_failed: 'Перевод не прошёл — смотрите причину в заявке', already_paid: 'Перевод уже прошёл — заявка отмечена выплаченной', cannot_verify: 'Crypto Pay не ответил: нельзя проверить, ушёл ли перевод. Повторите позже', registration_closed: 'Регистрация закрыта', already_registered: 'Вы уже в турнире', tournament_full: 'Мест нет',
     not_registered: 'Вы не записаны', not_enough_players: 'Мало участников — турнир отменён', need_title: 'Нужно название', bad_entry: 'Взнос от $0.50 до $1000',
     bad_size: 'Размер 8, 16 или 32', bad_start: 'Старт — от 5 минут до недели', not_registration: 'Турнир уже начался', not_active: 'Турнир уже закрыт', rate_limited: 'Слишком часто, подождите немного', already_reported: 'Вы уже жаловались на эту партию', too_many_reports: 'Не больше 5 жалоб в сутки',
     not_your_game: 'Можно жаловаться только на свои партии', bot_game: 'На партии с ботом жаловаться нельзя',
@@ -1007,15 +1007,24 @@
     const [h, c] = await Promise.all([api('/api/app/admin/holds'), api('/api/app/admin/collusion')]);
     if (!h.ok) { closeSheet(); toast(errText(h)); return; }
     const review = h.items.filter((x) => x.status === 'review'), waiting = h.items.filter((x) => x.status === 'held');
-    const holdRow = (x) => `<div class="hold"><div class="hold-top"><b>${esc(x.winner.name)}</b> выиграл у <b>${esc(x.loser.name)}</b><span class="val">+${usd(x.amount_cents)}</span></div>` +
-      `<small>ставка ${usd(x.stake_cents)} · партия ${esc(x.match_id)}</small>` +
+    const tour = (x) => x.kind === 'tournament';
+    const holdRow = (x) => `<div class="hold"><div class="hold-top"><b>${esc(x.winner.name)}</b> ${tour(x) ? '— приз турнира' : `выиграл у <b>${esc(x.loser.name)}</b>`}<span class="val">+${usd(x.amount_cents)}</span></div>` +
+      `<small>${tour(x) ? `турнир №${esc(String(x.tournament_id))}` : `ставка ${usd(x.stake_cents)} · партия ${esc(x.match_id)}`}</small>` +
       (x.reasons.length ? `<ul>${x.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : '') +
-      (x.status === 'review' ? `<div class="btns"><button class="cta ghost" data-hold="${esc(x.match_id)}" data-act="refund">Вернуть проигравшему</button>` +
+      (x.status === 'review' ? `<div class="btns"><button class="cta ghost" data-hold="${esc(x.match_id)}" data-act="refund" data-tour="${tour(x) ? 1 : ''}">${tour(x) ? 'Не выплачивать' : 'Вернуть проигравшему'}</button>` +
         `<button class="cta" data-hold="${esc(x.match_id)}" data-act="pay">Выплатить</button></div>` : '') + `</div>`;
     const pairs = (c.ok ? c.items : []).map((p) => `<div class="hold"><div class="hold-top"><b>${esc(p.winner.name)}</b> ← <b>${esc(p.loser.name)}</b><span class="muted-s">${p.games} партий</span></div>` +
       `<ul>${p.flags.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>`).join('');
-    sheet(`<h3>Выплаты</h3>` +
-      `<p class="muted-s">Выигрыш в партии на деньги приходит после проверки партии. Здесь — те, где проверка нашла причины.</p>` +
+    const m = h.money || {};
+    const moneyBox = h.money ? `<div class="rows">` +
+      `<div><span>Должны игрокам (балансы, заморожено, на проверке)</span><b>${usd(m.owed)}</b></div>` +
+      `<div><span>— из них на проверке</span><b>${usd(m.held)}</b></div>` +
+      `<div><span>Заработано комиссией за 30 дней</span><b>${usd(m.fees_30d)}</b></div>` +
+      `<div><span>Заработано комиссией всего</span><b>${usd(m.fees)}</b></div>` +
+      (m.withheld ? `<div><span>Невыплаченные призы нарушителей</span><b>${usd(m.withheld)}</b></div>` : '') +
+      `</div><p class="muted-s">В кассе @CryptoBot должно быть не меньше, чем «должны игрокам».</p>` : '';
+    sheet(`<h3>Выплаты</h3>` + moneyBox +
+      `<p class="muted-s">Выигрыш в партии на деньги и приз турнира приходят после проверки партий. Здесь — те, где проверка нашла причины.</p>` +
       `<div class="label">НА РУЧНОЙ ПРОВЕРКЕ · ${review.length}</div>${review.map(holdRow).join('') || '<p class="muted-s">Нет</p>'}` +
       `<div class="label">ЖДУТ АВТОПРОВЕРКИ · ${waiting.length}</div>${waiting.map(holdRow).join('') || '<p class="muted-s">Нет</p>'}` +
       `<div class="label">ВОЗМОЖНЫЙ СГОВОР ЗА 30 ДНЕЙ</div>${pairs || '<p class="muted-s">Подозрительных пар нет</p>'}` +
@@ -1024,10 +1033,10 @@
       el.querySelector('#hdClose').onclick = closeSheet;
       el.querySelectorAll('[data-hold]').forEach((b) => { b.onclick = async () => {
         const pay = b.dataset.act === 'pay';
-        if (!confirm(pay ? 'Выплатить выигрыш победителю?' : 'Не выплачивать выигрыш и вернуть ставку проигравшему?')) return;
+        if (!confirm(pay ? 'Выплатить?' : b.dataset.tour ? 'Не выплачивать приз турнира?' : 'Не выплачивать выигрыш и вернуть ставку проигравшему?')) return;
         const r = await api(`/api/app/admin/holds/${encodeURIComponent(b.dataset.hold)}`, { action: b.dataset.act });
         if (!r.ok) { toast(r.error === 'already_decided' ? 'Уже решено' : errText(r)); return; }
-        haptic('ok'); toast(pay ? 'Выигрыш выплачен' : 'Ставка возвращена проигравшему'); holdsSheet();
+        haptic('ok'); toast(pay ? 'Выплачено' : b.dataset.tour ? 'Приз не выплачен' : 'Ставка возвращена проигравшему'); holdsSheet();
       }; });
     });
   }

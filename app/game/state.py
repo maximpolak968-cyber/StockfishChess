@@ -90,6 +90,13 @@ class Match:
             # ❗️ НОВОЕ: Загружаем общее время "blur"
             match.total_blur_duration['w'] = float(store_data.get('total_blur_w', 0.0))
             match.total_blur_duration['b'] = float(store_data.get('total_blur_b', 0.0))
+
+            # Сервер перезапускался во время партии: время простоя не списываем с часов игрока, который ходит
+            from app.core.game_store import SERVER_STARTED_AT
+            if match.last_move_timestamp and match.last_move_timestamp < SERVER_STARTED_AT:
+                shift = time.time() - match.last_move_timestamp
+                match.last_move_timestamp += shift
+                match.turn_started_at = (match.turn_started_at or 0) + shift
         else:
             # Новая игра, FEN и время по умолчанию
             match.last_move_timestamp = time.time()

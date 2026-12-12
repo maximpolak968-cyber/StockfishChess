@@ -452,7 +452,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                 else:
                     print(f"[AntiCheat L2] Матч {match.id} короткий ({move_count} ходов, {reason_suffix}). CPL-анализ пропущен.")
 
-        # 3. Рассчитываем ставки (Wallet)
+        # 3. Рассчитываем ставки (Wallet) — одной транзакцией (app/core/wallet.py settle_match)
         conn_wlt = await db_connect()
         try:
             # ✅ БЛОКИРУЕМ строку для предотвращения race condition
@@ -473,36 +473,19 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                     fee = 1  # Минимальная комиссия 1 цент
                 winner_payout = total_pot - fee - stake  # Чистый выигрыш
 
-                if result == "white":
-                    # 1. Разблокируем ставку белых (возврат своей ставки)
-                    await wallet_unlock(match.white_tg, stake, match.id, "stake_release_winner")
-                    # 2. Выигрыш (банк минус комиссия минус своя ставка) — сначала на проверке (app/core/escrow.py)
-                    from app.core import escrow
-                    await escrow.hold(match.id, match.white_tg, match.black_tg, stake, winner_payout)
-                    # 3. Ставка черных сгорает - вычитаем из locked_cents напрямую
-                    await wallet_locked_deduct(match.black_tg, stake, match.id, f"loss {match.id}")
-
-                elif result == "black":
-                    # 1. Разблокируем ставку черных (возврат своей ставки)
-                    await wallet_unlock(match.black_tg, stake, match.id, "stake_release_winner")
-                    # 2. Выигрыш — сначала на проверке (app/core/escrow.py)
-                    from app.core import escrow
-                    await escrow.hold(match.id, match.black_tg, match.white_tg, stake, winner_payout)
-                    # 3. Ставка белых сгорает - вычитаем из locked_cents напрямую
-                    await wallet_locked_deduct(match.white_tg, stake, match.id, f"loss {match.id}")
-
-                else:
-                    # Ничья - возвращаем обоим их ставки без комиссии
-                    await wallet_unlock(match.white_tg, stake, match.id, "stake_release_draw")
-                    await wallet_unlock(match.black_tg, stake, match.id, "stake_release_draw")
-
-                # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-                await conn_wlt.execute("UPDATE games SET settled=1 WHERE match_id=$1", match.id)
-                from app.core import trust
-                await trust.add_wagered(conn_wlt, [match.white_tg, match.black_tg], stake)
-                print(f"[WALLET] Матч {match.id} рассчитан. stake={stake}, fee={fee}, result={result}")
+                from app.core.wallet import settle_match
+                if await settle_match(match.id, match.white_tg, match.black_tg, result, stake, fee):
+                    print(f"[WALLET] Матч {match.id} рассчитан. stake={stake}, fee={fee}, result={result}")
         except Exception as e:
-            print(f"[WALLET] Ошибка выплаты по матчу {match.id}: {e}")
+            print(f"[WALLET] !!! Ошибка расчёта по матчу {match.id}: {e}")
+            try:
+                from app.core.config import ADMIN_TG_ID
+                if ADMIN_TG_ID and bot_instance:
+                    await bot_instance.send_message(int(ADMIN_TG_ID),
+                        f"⚠️ <b>Ставки партии {match.id} не рассчитаны</b>: {e}\nДеньги остались замороженными — проверьте игроков "
+                        f"{match.white_tg} и {match.black_tg} в админке.")
+            except Exception:
+                pass
         finally:
             await db_release(conn_wlt)
 

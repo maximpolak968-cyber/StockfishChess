@@ -885,7 +885,8 @@ async def _resolve_wallet_cb(c: types.CallbackQuery, prefix: str, approve: bool)
     res = await admin_ops.resolve_wallet_tx(txid, approve)
     if not res["ok"]:
         msg = {"not_found": "Заявка не найдена", "not_pending": f"Заявка уже обработана ({res.get('current')})",
-               "user_not_found": "Игрок не найден"}.get(res["error"], res["error"])
+               "user_not_found": "Игрок не найден", "already_paid": "Перевод уже прошёл — заявка отмечена выплаченной",
+               "cannot_verify": "Crypto Pay не ответил: нельзя проверить, ушёл ли перевод. Повторите позже"}.get(res["error"], res["error"])
         await c.answer(msg, show_alert=True); return
     mark = {("deposit", True): "✅ Одобрено и зачислено", ("deposit", False): "❌ Отклонено",
             ("withdraw", True): "✅ Выплачено", ("withdraw", False): "❌ Отклонено, сумма возвращена"}[(res["kind"], approve)]

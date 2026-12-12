@@ -1,6 +1,10 @@
 import json
 import asyncio
+import time
 from typing import Optional, Dict, Any
+
+# Время запуска процесса: всё, что случилось до него, — простой сервера, его не списываем с часов игроков
+SERVER_STARTED_AT = time.time()
 # ❗️ НОВОЕ: Импортируем наш redis клиент
 from app.instances import redis
 
@@ -48,13 +52,24 @@ async def save_game_state(mid: str, match_data: Dict[str, Any]):
             pipe = redis.pipeline()
             pipe.set(key, json.dumps(match_data), ex=3600)
             await pipe.execute()
-            return
+            break
         except Exception as e:
             if attempt < max_retries - 1:
                 print(f"❗️ Redis retry {attempt + 1}/{max_retries}: {e}")
                 await asyncio.sleep(0.1 * (attempt + 1))
             else:
                 print(f"❗️ Ошибка сохранения в Redis после {max_retries} попыток: {e}")
+    # Копия в Postgres: Redis может потерять данные (перезапуск, бесплатный тариф), партия не должна начинаться заново
+    try:
+        from app.core.database import db_connect, db_release
+        conn = await db_connect()
+        try:
+            await conn.execute("UPDATE games SET live_state = $1, fen = $2 WHERE match_id = $3 AND result IS NULL",
+                               json.dumps(match_data), match_data.get("fen") or "startpos", mid)
+        finally:
+            await db_release(conn)
+    except Exception as e:
+        print(f"❗️ Ошибка сохранения копии партии {mid} в БД: {e}")
 
 async def load_game_state(mid: str) -> Optional[Dict[str, Any]]:
     """Загружает состояние игры из Redis."""
@@ -63,10 +78,22 @@ async def load_game_state(mid: str) -> Optional[Dict[str, Any]]:
         json_data = await redis.get(key)
         if json_data:
             return json.loads(json_data)
-        return None
     except Exception as e:
         print(f"❗️ Ошибка чтения из Redis (load_game_state): {e}")
-        return None
+    # В Redis нет — берём копию из Postgres
+    try:
+        from app.core.database import db_connect, db_release
+        conn = await db_connect()
+        try:
+            raw = await conn.fetchval("SELECT live_state FROM games WHERE match_id = $1 AND result IS NULL", mid)
+        finally:
+            await db_release(conn)
+        if raw:
+            print(f"[GameStore] Партия {mid} восстановлена из копии в БД")
+            return json.loads(raw) if isinstance(raw, str) else dict(raw)
+    except Exception as e:
+        print(f"❗️ Ошибка чтения копии партии {mid} из БД: {e}")
+    return None
 
 async def delete_game_state(mid: str):
     """Удаляет игру из Redis (когда она завершена)."""

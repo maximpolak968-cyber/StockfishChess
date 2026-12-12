@@ -343,7 +343,41 @@ async def payout(txid: str, retry: bool = False) -> str:
     return "completed"
 
 
+async def transfer_done(txid: str) -> Optional[dict]:
+    """Прошёл ли перевод по этой заявке (spend_id = id заявки). Бросает исключение, если Crypto Pay не ответил."""
+    res = await call("getTransfers", spend_id=txid, count=1)
+    items = res.get("items", res) if isinstance(res, dict) else res
+    return next((t for t in (items or []) if str(t.get("spend_id")) == txid and t.get("status") == "completed"), None)
+
+
 async def reject_withdraw(txid: str) -> bool:
+    """Отклонить вывод и вернуть сумму на баланс. Если перевод в @CryptoBot на самом деле уже прошёл
+    (например, связь оборвалась после отправки), заявка помечается выплаченной — иначе игрок получил бы деньги дважды."""
+    conn = await db_connect()
+    try:
+        prov = await conn.fetchval("SELECT provider FROM wallet_tx WHERE id = $1", txid)
+    finally:
+        await db_release(conn)
+    if prov == PROVIDER and enabled():
+        try:
+            tr = await transfer_done(txid)
+        except Exception as e:
+            print(f"[CryptoPay] Не удалось проверить перевод {txid} перед отклонением: {e}")
+            raise CryptoPayError("CANNOT_VERIFY")
+        if tr:
+            conn = await db_connect()
+            try:
+                async with conn.transaction():
+                    t = await conn.fetchrow("SELECT tg_id, amount_cents, status FROM wallet_tx WHERE id = $1 FOR UPDATE", txid)
+                    if t and t["status"] in ("pending", "processing"):
+                        await conn.execute("UPDATE users SET locked_cents = GREATEST(0, locked_cents - $1) WHERE tg_id = $2",
+                                           int(t["amount_cents"]), t["tg_id"])
+                        await conn.execute("UPDATE wallet_tx SET status = 'completed', meta = COALESCE(meta, '{}'::jsonb) || $1::jsonb WHERE id = $2",
+                                           json.dumps({"transfer_id": tr.get("transfer_id"), "found_on_reject": True}), txid)
+            finally:
+                await db_release(conn)
+            print(f"[CryptoPay] Вывод {txid}: перевод уже прошёл — помечен выплаченным, а не отклонён")
+            raise CryptoPayError("ALREADY_PAID")
     conn = await db_connect()
     try:
         async with conn.transaction():

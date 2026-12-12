@@ -40,27 +40,51 @@ async def ensure_schema(conn):
         amount_cents INTEGER NOT NULL, tx_id TEXT, status TEXT NOT NULL DEFAULT 'held', reasons JSONB,
         created_at TIMESTAMPTZ DEFAULT NOW(), decided_at TIMESTAMPTZ, decided_by TEXT)""")
     await conn.execute("CREATE INDEX IF NOT EXISTS payout_holds_status ON payout_holds (status)")
+    # призы турниров тоже проходят проверку: у них нет проигравшего
+    await conn.execute("ALTER TABLE payout_holds ALTER COLUMN loser DROP NOT NULL")
+    await conn.execute("ALTER TABLE payout_holds ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'game'")
+    await conn.execute("ALTER TABLE payout_holds ADD COLUMN IF NOT EXISTS tournament_id INTEGER")
+    await conn.execute("ALTER TABLE payout_holds ADD COLUMN IF NOT EXISTS fee_cents INTEGER NOT NULL DEFAULT 0")
+    # доход приложения: комиссии партий и турниров (и возвраты комиссии)
+    await conn.execute("""CREATE TABLE IF NOT EXISTS house_ledger (
+        id BIGSERIAL PRIMARY KEY, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, ref TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW())""")
+    # копия состояния идущей партии (если Redis потеряет данные)
+    await conn.execute("ALTER TABLE games ADD COLUMN IF NOT EXISTS live_state JSONB")
+
+
+async def ledger(conn, kind: str, cents: int, ref: str):
+    if cents:
+        await conn.execute("INSERT INTO house_ledger (kind, amount_cents, ref) VALUES ($1, $2, $3)", kind, int(cents), str(ref))
 
 
 # ---------------------------------------------------------------- удержание
 
-async def hold(match_id: str, winner: str, loser: str, stake_cents: int, amount_cents: int):
-    """Вместо зачисления выигрыша — запись «на проверке» и строка в истории кошелька со статусом pending."""
+async def hold_in(conn, match_id: str, winner: str, loser: str, stake_cents: int, amount_cents: int,
+                  kind: str = "game", tournament_id: Optional[int] = None, comment: Optional[str] = None):
+    """Внутри уже открытой транзакции: выигрыш (или приз) — «на проверке», в истории кошелька — строка со статусом pending."""
     import uuid
     txid = uuid.uuid4().hex
+    fee = int(stake_cents) - int(amount_cents) if kind == "game" else 0
+    done = await conn.fetchval(
+        "INSERT INTO payout_holds (match_id, winner, loser, stake_cents, amount_cents, tx_id, kind, tournament_id, fee_cents) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (match_id) DO NOTHING RETURNING match_id",
+        match_id, winner, loser, int(stake_cents), int(amount_cents), txid, kind, tournament_id, fee)
+    if done:
+        await conn.execute(
+            "INSERT INTO wallet_tx (id, tg_id, kind, amount_cents, status, comment, match_id) VALUES ($1, $2, $3, $4, 'pending', $5, $6)",
+            txid, winner, "game_win" if kind == "game" else "tournament_prize", int(amount_cents),
+            comment or f"win {match_id} — на проверке", match_id if kind == "game" else f"tour{tournament_id}")
+        print(f"[Escrow] {match_id}: {amount_cents}c игрока {winner} на проверке")
+
+
+async def hold(match_id: str, winner: str, loser: str, stake_cents: int, amount_cents: int):
     conn = await db_connect()
     try:
         async with conn.transaction():
-            done = await conn.fetchval(
-                "INSERT INTO payout_holds (match_id, winner, loser, stake_cents, amount_cents, tx_id) VALUES ($1, $2, $3, $4, $5, $6) "
-                "ON CONFLICT (match_id) DO NOTHING RETURNING match_id", match_id, winner, loser, int(stake_cents), int(amount_cents), txid)
-            if done:
-                await conn.execute(
-                    "INSERT INTO wallet_tx (id, tg_id, kind, amount_cents, status, comment, match_id) VALUES ($1, $2, 'game_win', $3, 'pending', $4, $5)",
-                    txid, winner, int(amount_cents), f"win {match_id} — на проверке", match_id)
+            await hold_in(conn, match_id, winner, loser, stake_cents, amount_cents)
     finally:
         await db_release(conn)
-    print(f"[Escrow] {match_id}: выигрыш {amount_cents}c игрока {winner} на проверке")
 
 
 async def held_cents(uid: str) -> int:
@@ -74,15 +98,22 @@ async def held_cents(uid: str) -> int:
 
 async def _pay(conn, h, by: Optional[str]):
     await conn.execute("UPDATE users SET balance_cents = balance_cents + $1 WHERE tg_id = $2", int(h["amount_cents"]), h["winner"])
-    await conn.execute("UPDATE wallet_tx SET status = 'completed', comment = $2 WHERE id = $1", h["tx_id"], f"win {h['match_id']}")
+    await conn.execute("UPDATE wallet_tx SET status = 'completed' WHERE id = $1", h["tx_id"])
     await conn.execute("UPDATE payout_holds SET status = 'released', decided_at = NOW(), decided_by = $2 WHERE match_id = $1",
                        h["match_id"], by)
 
 
 async def _refund(conn, h, by: Optional[str]):
-    """Выигрыш не выплачивается; проигравшему возвращается вся его ставка (комиссию тоже возвращаем)."""
+    """Выигрыш не выплачивается; проигравшему возвращается вся его ставка (комиссию тоже возвращаем).
+    Приз турнира: не выплачивается и остаётся у приложения (админ может распорядиться им вручную)."""
     import uuid
-    await conn.execute("UPDATE wallet_tx SET status = 'cancelled', comment = $2 WHERE id = $1", h["tx_id"], f"win {h['match_id']} — отменён")
+    await conn.execute("UPDATE wallet_tx SET status = 'cancelled' WHERE id = $1", h["tx_id"])
+    if h["kind"] == "tournament":
+        await ledger(conn, "prize_withheld", int(h["amount_cents"]), h["match_id"])
+        await conn.execute("UPDATE payout_holds SET status = 'refunded', decided_at = NOW(), decided_by = $2 WHERE match_id = $1",
+                           h["match_id"], by)
+        return
+    await ledger(conn, "fee_refund", -int(h["fee_cents"] or 0), h["match_id"])
     await conn.execute("UPDATE users SET balance_cents = balance_cents + $1 WHERE tg_id = $2", int(h["stake_cents"]), h["loser"])
     await conn.execute(
         "INSERT INTO wallet_tx (id, tg_id, kind, amount_cents, status, comment, match_id) VALUES ($1, $2, 'stake_refund', $3, 'completed', $4, $5)",
@@ -116,6 +147,10 @@ async def _tell_players(h, action: str):
     try:
         from app.instances import bot
         amount, stake = int(h["amount_cents"]) / 100, int(h["stake_cents"]) / 100
+        if h["kind"] == "tournament":
+            await bot.send_message(int(h["winner"]), f"✅ Приз турнира проверен: +${amount:.2f} зачислено на баланс." if action == "pay"
+                                   else "❌ Приз турнира не выплачен: проверка нашла нарушение правил.")
+            return
         if action == "pay":
             await bot.send_message(int(h["winner"]), f"✅ Партия проверена: выигрыш +${amount:.2f} зачислен на баланс.")
         else:
@@ -211,8 +246,26 @@ async def _reasons(conn, h) -> List[str]:
         out.append("античит в этой партии: " + ((det.get("reasons") or ["подозрительно точная игра"])[0]))
     if u and int(u["suspicion_score"] or 0) >= rules.REVIEW_SCORE:
         out.append(f"высокий счёт подозрений у победителя ({u['suspicion_score']})")
+    if h["kind"] == "tournament":   # античит по всем партиям игрока в этом турнире
+        n = await conn.fetchval(
+            """SELECT COUNT(*) FROM anticheat_events e JOIN games g ON g.match_id = e.match_id
+               WHERE g.tournament_id = $1 AND e.tg_id = $2 AND e.level >= 2""", h["tournament_id"], h["winner"])
+        if n:
+            out.append(f"античит: подозрительно точная игра в {n} партиях турнира")
+        return out
     out += await pair_flags(conn, h["winner"], h["loser"])
     return out
+
+
+async def _analysis_pending(conn, h) -> bool:
+    """Ещё идёт разбор Stockfish партии (или партий турнира) победителя."""
+    if h["kind"] == "tournament":
+        return bool(await conn.fetchval(
+            """SELECT 1 FROM analysis_queue q JOIN games g ON g.match_id = q.match_id
+               WHERE g.tournament_id = $1 AND $2 IN (g.white_tg_id, g.black_tg_id) AND q.status IN ('pending', 'processing') LIMIT 1""",
+            h["tournament_id"], h["winner"]))
+    return bool(await conn.fetchval(
+        "SELECT 1 FROM analysis_queue WHERE match_id = $1 AND status IN ('pending', 'processing')", h["match_id"]))
 
 
 async def review_due():
@@ -220,13 +273,13 @@ async def review_due():
     conn = await db_connect()
     try:
         rows = await conn.fetch(
-            """SELECT h.*, q.status AS aq, EXTRACT(EPOCH FROM (NOW() - h.created_at)) / 60 AS age_min
-               FROM payout_holds h LEFT JOIN analysis_queue q ON q.match_id = h.match_id
-               WHERE h.status = 'held' ORDER BY h.created_at LIMIT 50""")
+            """SELECT h.*, EXTRACT(EPOCH FROM (NOW() - h.created_at)) / 60 AS age_min
+               FROM payout_holds h WHERE h.status = 'held' ORDER BY h.created_at LIMIT 50""")
+        waiting = {h["match_id"] for h in rows if float(h["age_min"]) < HOLD_MAX_MIN and await _analysis_pending(conn, h)}
     finally:
         await db_release(conn)
     for h in rows:
-        if h["aq"] in ("pending", "processing") and float(h["age_min"]) < HOLD_MAX_MIN:
+        if h["match_id"] in waiting:
             continue   # ждём разбор Stockfish
         conn = await db_connect()
         paid = False
@@ -248,7 +301,8 @@ async def review_due():
             print(f"[Escrow] {h['match_id']}: проверено, выигрыш зачислен {h['winner']}")
             try:
                 from app.instances import bot
-                await bot.send_message(int(h["winner"]), f"✅ Партия проверена: выигрыш +${int(h['amount_cents']) / 100:.2f} зачислен на баланс.")
+                what = "Приз турнира проверен" if h["kind"] == "tournament" else "Партия проверена: выигрыш"
+                await bot.send_message(int(h["winner"]), f"✅ {what} +${int(h['amount_cents']) / 100:.2f} зачислен на баланс.")
             except Exception:
                 pass
         else:
@@ -262,9 +316,12 @@ async def _tell_admin(h, reasons):
         from app.instances import bot
         if ADMIN_TG_ID:
             await bot.send_message(int(ADMIN_TG_ID),
-                f"💰🔎 <b>Выигрыш на ручной проверке</b>\nПартия {h['match_id']}: победитель {h['winner']}, ставка ${int(h['stake_cents']) / 100:.2f}\n"
+                (f"💰🔎 <b>Приз турнира на ручной проверке</b>\nТурнир {h['tournament_id']}: игрок {h['winner']}, приз ${int(h['amount_cents']) / 100:.2f}\n"
+                 if h["kind"] == "tournament" else
+                 f"💰🔎 <b>Выигрыш на ручной проверке</b>\nПартия {h['match_id']}: победитель {h['winner']}, ставка ${int(h['stake_cents']) / 100:.2f}\n")
                 + "\n".join("• " + r for r in reasons) + "\n\nРешение — в админке, «Выплаты».")
-        await bot.send_message(int(h["winner"]), "🔎 Выигрыш за партию на дополнительной проверке у администратора. Обычно это занимает до суток.")
+        await bot.send_message(int(h["winner"]), ("🔎 Приз турнира" if h["kind"] == "tournament" else "🔎 Выигрыш за партию")
+                               + " на дополнительной проверке у администратора. Обычно это занимает до суток.")
     except Exception as e:
         print(f"[Escrow] Уведомление: {e}")
 
@@ -276,15 +333,27 @@ async def list_review() -> dict:
             """SELECT h.*, uw.username AS wn, ul.username AS ln FROM payout_holds h
                LEFT JOIN users uw ON uw.tg_id = h.winner LEFT JOIN users ul ON ul.tg_id = h.loser
                WHERE h.status IN ('review', 'held') ORDER BY h.status DESC, h.created_at""")
+        m = await conn.fetchrow(
+            """SELECT (SELECT COALESCE(SUM(balance_cents), 0) FROM users) AS balances,
+                      (SELECT COALESCE(SUM(locked_cents), 0) FROM users) AS locked,
+                      (SELECT COALESCE(SUM(amount_cents), 0) FROM payout_holds WHERE status IN ('held', 'review')) AS held,
+                      (SELECT COALESCE(SUM(amount_cents), 0) FROM house_ledger WHERE kind IN ('game_fee', 'fee_refund', 'tournament_fee', 'tournament_fee_refund')) AS fees,
+                      (SELECT COALESCE(SUM(amount_cents), 0) FROM house_ledger WHERE kind IN ('game_fee', 'fee_refund', 'tournament_fee', 'tournament_fee_refund')
+                         AND created_at > NOW() - INTERVAL '30 days') AS fees_30d,
+                      (SELECT COALESCE(SUM(amount_cents), 0) FROM house_ledger WHERE kind = 'prize_withheld') AS withheld""")
     finally:
         await db_release(conn)
+    money = {k: int(m[k]) for k in m.keys()}
+    money["owed"] = money["balances"] + money["locked"] + money["held"]   # столько приложение должно игрокам
     def item(r):
         rs = r["reasons"]
         rs = json.loads(rs) if isinstance(rs, str) else (rs or [])
         return {"match_id": r["match_id"], "status": r["status"], "amount_cents": int(r["amount_cents"]), "stake_cents": int(r["stake_cents"]),
-                "winner": {"id": r["winner"], "name": r["wn"] or r["winner"]}, "loser": {"id": r["loser"], "name": r["ln"] or r["loser"]},
+                "winner": {"id": r["winner"], "name": r["wn"] or r["winner"]},
+                "loser": {"id": r["loser"], "name": r["ln"] or r["loser"]} if r["loser"] else None,
+                "kind": r["kind"], "tournament_id": r["tournament_id"],
                 "reasons": rs, "at": r["created_at"].isoformat() if r["created_at"] else None}
-    return {"ok": True, "items": [item(r) for r in rows]}
+    return {"ok": True, "items": [item(r) for r in rows], "money": money}
 
 
 async def loop():
