@@ -149,28 +149,6 @@ async def init_db():
                 is_bot_game BOOLEAN DEFAULT FALSE
             )
         """)
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_white_token ON games(white_token)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_black_token ON games(black_token)")
-
-        # Индексы для частых запросов
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_result ON games(result) WHERE result IS NULL")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_players ON games(white_tg_id, black_tg_id)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_banned ON users(is_banned) WHERE is_banned = 1")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_tx(tg_id, created_at DESC)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_match ON game_moves(match_id, move_number)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_analysis_queue_status ON analysis_queue(status) WHERE status = 'pending'")
-        
-        # ✅ КРИТИЧНЫЕ ИНДЕКСЫ для производительности
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_elo ON users(elo DESC)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_timestamp ON games(ts_start DESC)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_tg_id ON game_moves(tg_id, match_id)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_wallet_tx_status ON wallet_tx(status) WHERE status = 'pending'")
-        
-        # ✅ НОВЫЕ ИНДЕКСЫ для оптимизации античита
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_cpl ON game_moves(cpl) WHERE cpl IS NOT NULL")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_suspicion ON users(suspicion_score DESC) WHERE is_banned = 0")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_bot ON games(is_bot_game) WHERE is_bot_game = TRUE")
-
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS results (
                 match_id TEXT PRIMARY KEY,
@@ -278,6 +256,29 @@ async def init_db():
             )
         """)
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_player_profiles_updated ON player_profiles(last_updated)")
+
+        # Индексы создаются после всех таблиц: на пустой базе wallet_tx, game_moves и analysis_queue ещё не существуют выше
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_white_token ON games(white_token)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_black_token ON games(black_token)")
+
+        # Индексы для частых запросов
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_result ON games(result) WHERE result IS NULL")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_players ON games(white_tg_id, black_tg_id)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_banned ON users(is_banned) WHERE is_banned = 1")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_tx(tg_id, created_at DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_match ON game_moves(match_id, move_number)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_analysis_queue_status ON analysis_queue(status) WHERE status = 'pending'")
+        
+        # ✅ КРИТИЧНЫЕ ИНДЕКСЫ для производительности
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_elo ON users(elo DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_timestamp ON games(ts_start DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_tg_id ON game_moves(tg_id, match_id)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_wallet_tx_status ON wallet_tx(status) WHERE status = 'pending'")
+        
+        # ✅ НОВЫЕ ИНДЕКСЫ для оптимизации античита
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_cpl ON game_moves(cpl) WHERE cpl IS NOT NULL")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_suspicion ON users(suspicion_score DESC) WHERE is_banned = 0")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_bot ON games(is_bot_game) WHERE is_bot_game = TRUE")
 
         print("[Database] Инициализация таблиц (init_db) завершена.")
     except Exception as e:
