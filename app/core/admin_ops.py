@@ -4,6 +4,7 @@
 Каждая функция возвращает словарь: {"ok": True, ...} или {"ok": False, "error": код}.
 Проверка, что вызывающий — админ, делается снаружи (бот: _is_admin, Mini App: admin_user).
 """
+import json
 import uuid
 from typing import Optional
 
@@ -307,16 +308,19 @@ async def pending_wallet(limit: int = 50) -> dict:
     conn = await db_connect()
     try:
         rows = await conn.fetch(
-            """SELECT t.id, t.tg_id, t.kind, t.amount_cents, t.created_at, u.username, u.balance_cents
+            """SELECT t.id, t.tg_id, t.kind, t.amount_cents, t.created_at, t.status, t.provider, t.meta, u.username, u.balance_cents
                FROM wallet_tx t LEFT JOIN users u ON u.tg_id = t.tg_id
-               WHERE t.status = 'pending' AND t.kind IN ('deposit','withdraw')
+               WHERE t.kind IN ('deposit','withdraw') AND (
+                     (t.status = 'pending' AND COALESCE(t.provider, '') = '')                 -- ручные заявки
+                  OR (t.kind = 'withdraw' AND t.provider IS NOT NULL AND t.status IN ('pending', 'processing')))  -- выводы на проверке
                ORDER BY t.created_at ASC LIMIT $1""", limit)
     finally:
         await db_release(conn)
     return {"ok": True, "items": [{
         "id": r["id"], "user_id": r["tg_id"], "name": r["username"] or f"ID {r['tg_id']}", "kind": r["kind"],
         "amount_cents": int(r["amount_cents"]), "at": _iso(r["created_at"]),
-        "balance_cents": int(r["balance_cents"] or 0),
+        "balance_cents": int(r["balance_cents"] or 0), "provider": r["provider"], "status": r["status"],
+        "error": (json.loads(r["meta"]) if isinstance(r["meta"], str) else (r["meta"] or {})).get("error"),
     } for r in rows]}
 
 
@@ -325,7 +329,27 @@ async def resolve_wallet_tx(txid: str, approve: bool) -> dict:
     Пополнение: одобрить — зачислить на баланс; отклонить — просто закрыть заявку.
     Вывод (сумма заморожена при заявке): одобрить — выплачено, заморозка снимается;
     отклонить — сумма возвращается из замороженных на баланс.
+    Вывод через Crypto Pay: одобрить — перевести в @CryptoBot (повтор безопасен), отклонить — вернуть на баланс.
     """
+    from app.core import cryptopay
+    conn = await db_connect()
+    try:
+        prov = await conn.fetchrow("SELECT provider, kind, tg_id, amount_cents, status FROM wallet_tx WHERE id = $1", txid)
+    finally:
+        await db_release(conn)
+    if prov and prov["provider"] == cryptopay.PROVIDER and prov["kind"] == "withdraw":
+        if prov["status"] not in ("pending", "processing"):
+            return {"ok": False, "error": "not_pending", "current": prov["status"]}
+        if approve:
+            if not cryptopay.enabled():
+                return {"ok": False, "error": "payment_unavailable"}
+            st = await cryptopay.payout(txid, retry=True)
+            if st != "completed":
+                return {"ok": False, "error": "payout_failed", "status": st}
+        elif not await cryptopay.reject_withdraw(txid):
+            return {"ok": False, "error": "not_pending"}
+        return {"ok": True, "kind": "withdraw", "user_id": prov["tg_id"], "cents": int(prov["amount_cents"]),
+                "status": "completed" if approve else "rejected"}
     conn = await db_connect()
     try:
         async with conn.transaction():

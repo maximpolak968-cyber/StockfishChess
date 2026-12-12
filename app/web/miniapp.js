@@ -40,7 +40,8 @@
     }
   }
   const ERRORS = {
-    not_admin: 'Нет доступа', registration_closed: 'Регистрация закрыта', already_registered: 'Вы уже в турнире', tournament_full: 'Мест нет',
+    not_admin: 'Нет доступа', payment_unavailable: 'Оплата сейчас недоступна, попробуйте позже', too_many_invoices: 'Слишком много неоплаченных счетов — подождите час',
+    max_deposit: 'Не больше $1000 за раз', daily_limit: 'Достигнут дневной лимит вывода', payout_failed: 'Перевод не прошёл — смотрите причину в заявке', registration_closed: 'Регистрация закрыта', already_registered: 'Вы уже в турнире', tournament_full: 'Мест нет',
     not_registered: 'Вы не записаны', not_enough_players: 'Мало участников — турнир отменён', need_title: 'Нужно название', bad_entry: 'Взнос от $0.50 до $1000',
     bad_size: 'Размер 8, 16 или 32', bad_start: 'Старт — от 5 минут до недели', not_registration: 'Турнир уже начался', not_active: 'Турнир уже закрыт', rate_limited: 'Слишком часто, подождите немного', already_reported: 'Вы уже жаловались на эту партию', too_many_reports: 'Не больше 5 жалоб в сутки',
     not_your_game: 'Можно жаловаться только на свои партии', bot_game: 'На партии с ботом жаловаться нельзя',
@@ -340,7 +341,7 @@
     stake_release: ['Возврат ставки', '♝'], stake_loss: ['Проигрыш ставки', '♞'], game_win: ['Выигрыш', '♚'],
     tournament_lock: ['Взнос в турнир', '🏆'], tournament_refund: ['Возврат взноса', '🏆'], tournament_entry: ['Взнос списан (был заморожен)', '🏆'],
     tournament_prize: ['Приз турнира', '🏆'] };
-  const TX_STATUS = { pending: 'ждёт подтверждения', completed: '', rejected: 'отклонено', failed: 'ошибка', cancelled: 'отменено' };
+  const TX_STATUS = { pending: 'ждёт оплаты или проверки', processing: 'выплачивается', approved: '', completed: '', rejected: 'отклонено', failed: 'ошибка', cancelled: 'отменено' };
   LOADERS.wallet = async () => {
     renderWallet();
     const [me, tx] = await Promise.all([loadMe(), api('/api/app/tx')]);
@@ -377,7 +378,10 @@
     if ($('walAmount').value && cents < min) err = `Минимум — ${usd(min)}`;
     if (walMode === 'withdraw' && cents > bal) err = 'Больше, чем доступно';
     const ok = !err && cents >= min;
-    const hint = walMsg || err || (walMode === 'deposit' ? 'Бот пришлёт счёт к оплате в чат' : 'Сумма замораживается, администратор свяжется для выплаты');
+    const crypto = state.me && state.me.crypto;
+    const hint = walMsg || err || (walMode === 'deposit'
+      ? (crypto ? 'Оплата в @CryptoBot: USDT, TON или BTC. Баланс пополнится сам' : 'Бот пришлёт счёт к оплате в чат')
+      : (crypto ? 'Выплата в USDT на ваш @CryptoBot. Небольшие суммы — сразу' : 'Сумма замораживается, администратор свяжется для выплаты'));
     $('walHint').textContent = hint;
     $('walHint').className = 'hint' + (walMsg ? ' ok' : err ? ' err' : '');
     $('walAmountBox').classList.toggle('err', !!err);
@@ -401,10 +405,34 @@
     const r = await api('/api/app/' + walMode, { cents });
     if (!r.ok) { toast(errText(r)); haptic('error'); validateWallet(); return; }
     haptic('ok');
-    walMsg = walMode === 'deposit' ? 'Заявка создана — счёт придёт в чат с ботом' : 'Заявка на вывод принята, сумма заморожена';
+    if (walMode === 'deposit' && r.pay_url) {
+      walMsg = 'Счёт открыт в @CryptoBot. Оплатите — баланс пополнится сам';
+      openPayLink(r.pay_url); watchDeposit(r.txid);
+    } else if (walMode === 'deposit') walMsg = 'Заявка создана — счёт придёт в чат с ботом';
+    else if (r.status === 'completed') walMsg = `Отправлено ${usd(cents)} на ваш @CryptoBot`;
+    else if (r.status === 'review') walMsg = 'Вывод на проверке у администратора, сумма заморожена';
+    else walMsg = 'Заявка на вывод принята, сумма заморожена';
     $('walAmount').value = '';
-    LOADERS.wallet();
+    loadMe(); LOADERS.wallet();
   });
+  function openPayLink(url) {
+    if (tg && url.startsWith('https://t.me/') && tg.openTelegramLink) tg.openTelegramLink(url);
+    else if (tg && tg.openLink) tg.openLink(url); else window.open(url, '_blank');
+  }
+  // Ждём оплату счёта: вебхук или сверка зачислят баланс, приложение покажет это само
+  let depWatch = null;
+  function watchDeposit(txid) {
+    clearInterval(depWatch);
+    const until = Date.now() + 15 * 60 * 1000;
+    depWatch = setInterval(async () => {
+      if (Date.now() > until) { clearInterval(depWatch); return; }
+      const s = await api(`/api/app/deposit/${txid}`);
+      if (!s.ok || s.status === 'pending') return;
+      clearInterval(depWatch);
+      if (s.status === 'completed') { haptic('ok'); toast(`Баланс пополнен на ${usd(s.cents)}`); walMsg = null; await loadMe(); if (state.screen === 'wallet') LOADERS.wallet(); }
+      else if (s.status === 'cancelled') { walMsg = 'Счёт истёк — создайте новый'; if (state.screen === 'wallet') validateWallet(); }
+    }, 4000);
+  }
 
   // ---------------------------------------------------------------- 09 профиль
   const TOGGLES = [['haptics', 'Вибрация', 'отклик Telegram на ход и выбор'], ['autoQueen', 'Автоферзь', 'превращение пешки без выбора фигуры']];
@@ -685,12 +713,24 @@
     if (!r.ok) { toast(errText(r)); return; }
     adm.items = r.items;
     $('admList').dataset.empty = ADM_EMPTY[tab];
+    if (tab === 'wallet') loadCryptoBox();
     $('admList').innerHTML = r.items.map(tab === 'wallet' ? walletRow : tab === 'reports' ? reportRow : playerRow).join('');
+  }
+  async function loadCryptoBox() {
+    const c = await api('/api/app/admin/cryptopay');
+    if (!c.ok || adm.tab !== 'wallet') return;
+    const box = !c.enabled ? 'Crypto Pay не подключён — пополнения и выводы идут ручными заявками'
+      : c.error ? `Crypto Pay: ошибка (${c.error})`
+      : `Касса @CryptoBot${c.testnet ? ' (тестовая сеть)' : ''}: ` + ((c.balances || []).map((b) => `${b.available} ${b.asset}`).join(' · ') || 'пусто') +
+        ` · автовывод до ${usd(c.auto_max_cents)}`;
+    const el = document.createElement('div'); el.className = 'li crypto-box'; el.innerHTML = `<span class="grow"><small>${esc(box)}</small></span>`;
+    $('admList').prepend(el);
   }
   function walletRow(t, i) {
     const dep = t.kind === 'deposit';
+    const how = t.provider ? (t.status === 'processing' ? ' · @CryptoBot, выплачивается' : ' · @CryptoBot, на проверке') : '';
     return `<button class="li tap" data-i="${i}"><span class="glyph">${dep ? '♜' : '♝'}</span>` +
-      `<span class="grow">${esc(t.name)}<small>${dep ? 'Пополнение' : 'Вывод'} · ${esc(fmtWhen(t.at))}</small></span>` +
+      `<span class="grow">${esc(t.name)}<small>${dep ? 'Пополнение' : 'Вывод'}${how} · ${esc(fmtWhen(t.at))}</small>${t.error ? `<small class="neg">${esc(t.error)}</small>` : ''}</span>` +
       `<span class="val ${dep ? 'pos' : 'neg'}">${dep ? '+' : '−'}${usd(t.amount_cents)}</span></button>`;
   }
   function playerRow(p, i) {
@@ -719,8 +759,10 @@
     const dep = t.kind === 'deposit';
     sheet(`<h3>${dep ? 'Пополнение' : 'Вывод'} ${usd(t.amount_cents)}</h3>` +
       `<p>${esc(t.name)} · <span class="muted-s">${esc(t.user_id)}</span><br>${esc(fmtWhen(t.at))} · баланс ${usd(t.balance_cents)}</p>` +
-      `<p>${dep ? 'Одобрите, когда оплата получена: сумма зачислится на баланс игрока.' : 'Сумма уже заморожена. «Выплачено» — после перевода игроку; «Отклонить» вернёт её на баланс.'}</p>` +
-      `<div class="btns"><button class="cta ghost" id="wxNo">Отклонить</button><button class="cta" id="wxOk">${dep ? 'Зачислить' : 'Выплачено'}</button></div>` +
+      `<p>${dep ? 'Одобрите, когда оплата получена: сумма зачислится на баланс игрока.' : t.provider
+        ? `Сумма заморожена. «Перевести» отправит её в USDT на @CryptoBot игрока${t.error ? ` (прошлая попытка: ${esc(t.error)})` : ''}; «Отклонить» вернёт на баланс.`
+        : 'Сумма уже заморожена. «Выплачено» — после перевода игроку; «Отклонить» вернёт её на баланс.'}</p>` +
+      `<div class="btns"><button class="cta ghost" id="wxNo">Отклонить</button><button class="cta" id="wxOk">${dep ? 'Зачислить' : t.provider ? 'Перевести в @CryptoBot' : 'Выплачено'}</button></div>` +
       `<div class="btns one"><button class="cta ghost" id="wxUser">Досье игрока</button></div>`, (el) => {
       const act = async (approve) => {
         el.querySelectorAll('.cta').forEach((b) => { b.disabled = true; });

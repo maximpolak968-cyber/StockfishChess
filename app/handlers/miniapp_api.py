@@ -159,6 +159,7 @@ async def api_me(u: TgUser = Depends(current_user)):
         "balance_cents": bal, "locked_cents": locked,
         "games": games, "wins": wins, "draws": draws, "losses": games - wins - draws,
         "win_streak": streak, "rating_pool": get_rating_pool(elo),
+        "crypto": __import__("app.core.cryptopay", fromlist=["x"]).enabled(),
         "limits": {"min_deposit_cents": MIN_DEPOSIT_CENTS, "min_withdraw_cents": MIN_WITHDRAW_CENTS,
                    "min_stake_cents": MIN_STAKE_CENTS, "commission_bps": COMMISSION_BPS},
         "ban": await ban_reason(u.id),
@@ -213,6 +214,22 @@ class AmountIn(BaseModel):
 async def api_deposit(body: AmountIn, u: TgUser = Depends(current_user)):
     res = await bh.create_deposit_request(u.id, body.cents)
     return res if res["ok"] else fail(res["error"], **{k: v for k, v in res.items() if k not in ("ok", "error")})
+
+
+@app.get("/api/app/deposit/{txid}")
+async def api_deposit_status(txid: str, u: TgUser = Depends(current_user)):
+    from app.core import cryptopay
+    return _out(await cryptopay.deposit_status(u.id, txid))
+
+
+@app.post("/api/cryptopay/webhook")
+async def cryptopay_webhook(request: Request):
+    """Вебхук Crypto Pay: принимается только с верной подписью."""
+    from app.core import cryptopay
+    body = await request.body()
+    if not await cryptopay.handle_webhook(body, request.headers.get("crypto-pay-api-signature")):
+        return JSONResponse({"ok": False}, status_code=401)
+    return {"ok": True}
 
 
 @app.post("/api/app/withdraw")
@@ -613,6 +630,12 @@ async def api_admin_tournament_cancel(tid: int, a: TgUser = Depends(admin_user))
     if res.get("ok"):
         print(f"[Admin] {a.id} отменил турнир {tid} (Mini App)")
     return _out(res, 409)
+
+
+@app.get("/api/app/admin/cryptopay")
+async def api_admin_cryptopay(a: TgUser = Depends(admin_user)):
+    from app.core import cryptopay
+    return await cryptopay.admin_status()
 
 
 @app.get("/api/app/admin/wallet")

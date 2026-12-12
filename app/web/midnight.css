@@ -278,6 +278,7 @@ a.cta { display: flex; align-items: center; justify-content: center; text-decora
 .sheet .amount { margin: 6px 0 0; }
 .check { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; }
 .check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.li.crypto-box small { white-space: normal; color: var(--muted); }
 .cta.danger { background: var(--loss); color: var(--deep); }
 .mini-btn { height: 30px; padding: 0 10px; border-radius: 10px; background: var(--card-hi); font-size: 12px; font-weight: 700; color: var(--text); flex-shrink: 0; }
 .sheet textarea { width: 100%; margin-top: 10px; min-height: 64px; border: 0; border-radius: 14px; background: var(--pill); color: var(--text); padding: 12px 14px; font: 500 14px Manrope, sans-serif; resize: none; outline: none; }

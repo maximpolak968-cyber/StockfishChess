@@ -469,6 +469,13 @@ async def _run_db_migration():
             if not await column_exists('game_moves', col):
                 print(f"[DB Migration] ... ♟ Добавляю '{col}' в game_moves")
                 await conn.execute(f"ALTER TABLE game_moves ADD COLUMN {col} {ddl}")
+        # Платёжный провайдер (Crypto Pay): ссылка на счёт или перевод и подробности
+        for col, ddl in (('provider', 'TEXT'), ('provider_ref', 'TEXT'), ('meta', 'JSONB')):
+            if not await column_exists('wallet_tx', col):
+                print(f"[DB Migration] ... 💳 Добавляю '{col}' в wallet_tx")
+                await conn.execute(f"ALTER TABLE wallet_tx ADD COLUMN {col} {ddl}")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_wallet_tx_provider ON wallet_tx(provider, status) WHERE provider IS NOT NULL")
+
         if not await column_exists('games', 'tournament_id'):
             print("[DB Migration] ... 🏆 Добавляю 'tournament_id' в games")
             await conn.execute("ALTER TABLE games ADD COLUMN tournament_id INTEGER")

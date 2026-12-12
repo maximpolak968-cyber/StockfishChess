@@ -37,6 +37,11 @@ def play_keyboard(text: str = "♟ Играть", screen: str = "") -> InlineKey
     return InlineKeyboardMarkup(inline_keyboard=[[open_button(text, app_url(screen))]])
 
 
+# Ссылки, которые бот может показывать как есть: оплата и выплаты в @CryptoBot
+KEEP_URL_PREFIXES = ("https://t.me/CryptoBot", "https://t.me/CryptoTestnetBot", "https://t.me/send?",
+                     "https://pay.crypt.bot", "https://testnet-pay.crypt.bot")
+
+
 def rewrite_markup(markup) -> Optional[InlineKeyboardMarkup]:
     if not isinstance(markup, InlineKeyboardMarkup):
         return markup
@@ -49,6 +54,8 @@ def rewrite_markup(markup) -> Optional[InlineKeyboardMarkup]:
                 new_row.append(b)
             elif b.url and PUBLIC_BASE and b.url.startswith(PUBLIC_BASE):
                 new_row.append(open_button(b.text, b.url))
+            elif b.url and b.url.startswith(KEEP_URL_PREFIXES):
+                new_row.append(b)
             elif b.callback_data and b.callback_data.startswith(KEEP_CALLBACK_PREFIXES):
                 new_row.append(b)
             elif b.callback_data and b.callback_data.startswith(ADMIN_CALLBACK_PREFIXES):

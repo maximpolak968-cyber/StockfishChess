@@ -136,4 +136,13 @@ RATE_LIMIT_BAN_SECONDS = 60
 MIN_DEPOSIT_CENTS = int(os.getenv("MIN_DEPOSIT_CENTS", "500"))
 MIN_WITHDRAW_CENTS = int(os.getenv("MIN_WITHDRAW_CENTS", "1000"))
 COMMISSION_BPS = int(os.getenv("COMMISSION_BPS", "1000"))
+MAX_DEPOSIT_CENTS = int(os.getenv("MAX_DEPOSIT_CENTS", "100000"))            # $1000 за один счёт
+
+# --- Crypto Pay (@CryptoBot): без токена пополнение и вывод работают через ручные заявки ---
+CRYPTO_PAY_TOKEN: str = os.getenv("CRYPTO_PAY_TOKEN", "").strip()
+CRYPTO_PAY_TESTNET: bool = os.getenv("CRYPTO_PAY_TESTNET", "0") == "1"      # 1 — тестовая сеть @CryptoTestnetBot
+CRYPTO_ACCEPTED_ASSETS: str = os.getenv("CRYPTO_ACCEPTED_ASSETS", "USDT,TON,BTC")
+CRYPTO_WITHDRAW_ASSET: str = os.getenv("CRYPTO_WITHDRAW_ASSET", "USDT")
+WITHDRAW_AUTO_MAX_CENTS = int(os.getenv("WITHDRAW_AUTO_MAX_CENTS", "2000"))   # больше — только после подтверждения админа
+WITHDRAW_DAILY_MAX_CENTS = int(os.getenv("WITHDRAW_DAILY_MAX_CENTS", "20000"))  # не больше $200 в сутки на игрока
 DEFAULT_STAKE_CENTS = int(os.getenv("DEFAULT_STAKE_CENTS", "0"))

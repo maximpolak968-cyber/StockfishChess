@@ -7,7 +7,7 @@ from app.core.rate_limiter import RateLimiter
 global_limiter = RateLimiter(max_requests=300, window_seconds=60)
 move_limiter = RateLimiter(max_requests=30, window_seconds=10)
 
-_EXEMPT = ("/webhook/", "/web/", "/health", "/favicon.ico")
+_EXEMPT = ("/webhook/", "/web/", "/health", "/favicon.ico", "/api/cryptopay/")
 
 
 def client_ip(request: Request) -> str:

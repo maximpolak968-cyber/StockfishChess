@@ -136,6 +136,10 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Telegram] Не удалось обновить описание бота: {e}")
 
+    # Crypto Pay: сверка неоплаченных счетов (если вебхук не дошёл, пока сервер спал)
+    from app.core.cryptopay import poll_loop as cryptopay_loop
+    asyncio.create_task(cryptopay_loop())
+
     # Турниры: старт по расписанию и неявки
     from app.core.tournaments import scheduler_loop as tournament_loop
     asyncio.create_task(tournament_loop())

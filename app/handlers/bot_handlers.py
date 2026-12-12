@@ -687,7 +687,10 @@ async def cb_wallet_start_deposit(m: types.Message, state: FSMContext):
     await state.set_state(FSMStates.waiting_for_deposit_amount)
 
 async def create_deposit_request(user_id: str, cents: int) -> dict:
-    """Ядро заявки на пополнение (бот и Mini App)."""
+    """Ядро заявки на пополнение (бот и Mini App). С Crypto Pay — сразу счёт на оплату."""
+    from app.core import cryptopay
+    if cryptopay.enabled():
+        return await cryptopay.create_deposit(user_id, cents)
     if cents < MIN_DEPOSIT_CENTS:
         return {"ok": False, "error": "min_deposit", "min_cents": MIN_DEPOSIT_CENTS}
     txid = await create_tx(user_id, "deposit", cents, status="pending", comment="payment_pending")
@@ -726,6 +729,13 @@ async def on_deposit_amount(m: types.Message, state: FSMContext):
 
     await state.clear()
     res = await create_deposit_request(str(m.from_user.id), cents)
+    if not res.get("ok"):
+        await m.answer("Не удалось создать счёт. Попробуйте в приложении: «Кошелёк» → «Пополнить».")
+        return
+    if res.get("pay_url"):
+        await m.answer(f"💳 Счёт на {_to_usd(cents)} готов. Оплатите в @CryptoBot (USDT, TON или BTC) — баланс пополнится автоматически.",
+                       reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="💳 Оплатить", url=res["pay_url"])]]))
+        return
     await m.answer(
         f"✅ Заявка на пополнение создана.\n"
         f"ID: <code>{res['txid']}</code>\n"
@@ -742,7 +752,11 @@ async def cb_wallet_start_withdraw(m: types.Message, state: FSMContext):
     await state.set_state(FSMStates.waiting_for_withdraw_amount)
 
 async def create_withdraw_request(user_id: str, cents: int) -> dict:
-    """Ядро заявки на вывод (бот и Mini App): замораживает сумму и уведомляет админа."""
+    """Ядро заявки на вывод (бот и Mini App): замораживает сумму и уведомляет админа.
+    С Crypto Pay — автоматический перевод в @CryptoBot в пределах лимитов."""
+    from app.core import cryptopay
+    if cryptopay.enabled():
+        return await cryptopay.request_withdraw(user_id, cents)
     if cents < MIN_WITHDRAW_CENTS:
         return {"ok": False, "error": "min_withdraw", "min_cents": MIN_WITHDRAW_CENTS}
     bal, _ = await get_balance(user_id)
