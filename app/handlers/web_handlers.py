@@ -470,6 +470,12 @@ async def ws_game(ws: WebSocket, mid: str,
                         return True
                     if not (match.white_tg and match.black_tg):
                         return False
+                    # Деньги — только между откалиброванными игроками близкой силы (касается и вызова другу)
+                    from app.core.rating import stake_block
+                    why = await stake_block(match.white_tg, match.black_tg)
+                    if why:
+                        match.stake_block_reason = why
+                        return False
 
                     # Матч мог быть заново загружен из БД (рестарт, вытеснение из кэша):
                     # флаги в памяти сброшены, но блокировка в wallet_tx уже есть.
@@ -530,7 +536,8 @@ async def ws_game(ws: WebSocket, mid: str,
         # иначе проигравший мог бы уйти в минус, а победитель получить деньги «из воздуха».
         stakes_ok = await _try_lock_stakes()
         if not stakes_ok and not match.ended:
-            await _abort_match(match, reason="insufficient_funds", bot_instance=bot, matches_dict=ACTIVE_MATCHES_IN_MEMORY)
+            await _abort_match(match, reason=("stake_" + match.stake_block_reason) if getattr(match, "stake_block_reason", None)
+                               else "insufficient_funds", bot_instance=bot, matches_dict=ACTIVE_MATCHES_IN_MEMORY)
 
         # ✅ КРИТИЧНО: Запускаем game_loop ТОЛЬКО ОДИН РАЗ
         should_start_game = False
@@ -1034,6 +1041,13 @@ async def ws_game(ws: WebSocket, mid: str,
                 if stake_cents > 0:
                     from app.core import trust
                     other = match.white_tg if uid == match.black_tg else match.black_tg
+                    from app.core.rating import stake_block, STAKE_ELO_DIFF_WAIT
+                    why = await stake_block(uid, other)
+                    if why:
+                        await ws.send_text(json.dumps({"type": "error", "message":
+                            "На деньги нельзя: один из вас ещё на калибровке" if why == "calibration"
+                            else f"На деньги нельзя: разница рейтинга больше {STAKE_ELO_DIFF_WAIT} ELO. Сыграйте без ставки"}))
+                        continue
                     top = min(await trust.max_stake(uid), await trust.max_stake(other))
                     if stake_cents > top:
                         await ws.send_text(json.dumps({"type": "error", "message": f"Максимальная ставка для вас двоих — ${top / 100:.2f}"}))

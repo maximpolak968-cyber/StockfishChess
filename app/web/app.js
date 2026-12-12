@@ -643,7 +643,9 @@ function connect() {
         timeout:'время вышло', abandoned:'покинул игру', game_over:'игра окончена',
         aborted:'отменена, ставки возвращены'
       };
-      const pretty = reasonMap[msg.reason] || 'завершена';
+      let pretty = reasonMap[msg.reason] || 'завершена';
+      if (msg.detail === 'stake_calibration') pretty = 'отменена: на деньги можно играть после 10 калибровочных партий';
+      if (msg.detail === 'stake_level_gap') pretty = 'отменена: на деньги — только с соперником близкого рейтинга';
 
       // Формируем текст результата с выигрышем/проигрышем
       let resultText = `Игра окончена: ${pretty}`;

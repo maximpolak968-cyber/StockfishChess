@@ -1484,6 +1484,10 @@ def _entry_level(e: dict) -> int:
 
 
 def _can_pair(a: dict, b: dict, now: float) -> bool:
+    if int(a.get("stake_cents") or 0) > 0:   # на деньги — только близкая сила, диапазон не расширяется до «любого»
+        from app.core.rating import stake_elo_limit
+        wait = max(now - float(a.get("joined_at") or now), now - float(b.get("joined_at") or now))
+        return abs(int(a.get("elo") or 1000) - int(b.get("elo") or 1000)) <= stake_elo_limit(wait)
     rng = max(search_range(now - float(a.get("joined_at") or now)), search_range(now - float(b.get("joined_at") or now)))
     return abs(_entry_level(a) - _entry_level(b)) <= rng
 
@@ -1508,6 +1512,11 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
     bucket = f"{time_control_key}_{stake_cents}" + ("_v" if has_badge else "")
     stake_info = "🆓 Бесплатная игра" if stake_cents == 0 else f"💰 Ставка: ${stake_cents / 100:.2f}"
     lvl = level_of(user_rating)
+    if stake_cents > 0:
+        from app.core.rating import calibration_left
+        if await calibration_left(user_id_str):
+            await message.answer("💵 Игры на деньги открываются после 10 калибровочных партий без ставки.")
+            return
 
     async with _MM_LOCK:
         waiting_pools = await load_waiting_pool()

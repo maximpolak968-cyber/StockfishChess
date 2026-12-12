@@ -275,6 +275,10 @@ async def _check_stake(uid: str, stake: int):
         return fail("bad_stake", min_cents=MIN_STAKE_CENTS)
     if stake > 0:
         from app.core import trust
+        from app.core.rating import calibration_left, PLACEMENT_GAMES
+        left = await calibration_left(uid)
+        if left:
+            return fail("calibration_required", played=PLACEMENT_GAMES - left, of=PLACEMENT_GAMES)
         top = await trust.max_stake(uid)
         if stake > top:
             return fail("stake_limit", max_cents=top)
@@ -350,6 +354,12 @@ async def _status(u: TgUser) -> dict:
         lvl = level_of(int(data.get("elo") or 1000))
         wait = max(0, int(_time.time() - float(data.get("joined_at") or _time.time())))
         rng = bh.search_range(wait)
+        if int(data.get("stake_cents") or 0) > 0:
+            from app.core.rating import stake_elo_limit
+            e, lim = int(data.get("elo") or 1000), stake_elo_limit(wait)
+            return {"ok": True, "state": "queued", "pool": key, "waiting_total": waiting,
+                    "stake_cents": data.get("stake_cents", 0), "tc": data.get("time_control_key"),
+                    "search": {"level": lvl, "elo_from": e - lim, "elo_to": e + lim, "money": True, "wait": wait}}
         return {"ok": True, "state": "queued", "pool": key, "waiting_total": waiting,
                 "stake_cents": data.get("stake_cents", 0), "tc": data.get("time_control_key"),
                 "search": {"level": lvl, "from": max(1, lvl - rng), "to": min(10, lvl + rng), "any": rng >= 9, "wait": wait}}

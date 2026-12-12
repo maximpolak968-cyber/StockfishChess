@@ -150,6 +150,42 @@ async def apply_game(match_id: str, white: str, black: str, result: str, plies: 
     return {"ok": True, "white": out[white], "black": out[black], "notes": notes}
 
 
+# ---------------------------------------------------------------- игры на деньги
+# Деньги — только между игроками близкой силы и только после калибровки, чтобы профи не обыгрывал новичков.
+STAKE_ELO_DIFF = 150        # обычная допустимая разница ELO в игре на ставку
+STAKE_ELO_DIFF_WAIT = 250   # после минуты ожидания в поиске — не больше этого, дальше не расширяется
+STAKE_WAIT_SEC = 60
+
+
+def stake_elo_limit(wait_sec: float) -> int:
+    return STAKE_ELO_DIFF if wait_sec < STAKE_WAIT_SEC else STAKE_ELO_DIFF_WAIT
+
+
+async def calibration_left(uid: str) -> int:
+    conn = await db_connect()
+    try:
+        return int(await conn.fetchval("SELECT COALESCE(placement_left, 0) FROM users WHERE tg_id = $1", str(uid)) or 0)
+    finally:
+        await db_release(conn)
+
+
+async def stake_block(a: str, b: str) -> Optional[str]:
+    """Почему этим двоим нельзя играть на деньги: 'calibration', 'level_gap' — или None, если можно."""
+    conn = await db_connect()
+    try:
+        rows = {r["tg_id"]: r for r in await conn.fetch(
+            "SELECT tg_id, elo, COALESCE(placement_left, 0) AS pl FROM users WHERE tg_id = ANY($1::text[])", [str(a), str(b)])}
+    finally:
+        await db_release(conn)
+    if str(a) not in rows or str(b) not in rows:
+        return "calibration"
+    if rows[str(a)]["pl"] > 0 or rows[str(b)]["pl"] > 0:
+        return "calibration"
+    if abs(int(rows[str(a)]["elo"]) - int(rows[str(b)]["elo"])) > STAKE_ELO_DIFF_WAIT:
+        return "level_gap"
+    return None
+
+
 # ---------------------------------------------------------------- метки для интерфейса
 
 async def marks(uids) -> Dict[str, dict]:

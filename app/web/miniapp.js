@@ -61,7 +61,7 @@
     : (p.elo != null || p.rating != null) ? lvIcon(levelOf(Number(p.elo != null ? p.elo : p.rating))) : '';
   const myBadge = () => state.me && state.me.trust ? state.me.trust.badge : null;
   const ERRORS = {
-    not_admin: 'Нет доступа', bad_level: 'Выберите уровень бота от 1 до 8', stake_limit: 'Ставка больше лимита вашего уровня', need_badge: 'Только для игроков с галочкой ✔',
+    not_admin: 'Нет доступа', calibration_required: 'На деньги — после 10 калибровочных партий без ставки', bad_level: 'Выберите уровень бота от 1 до 8', stake_limit: 'Ставка больше лимита вашего уровня', need_badge: 'Только для игроков с галочкой ✔',
     wager_required: 'Сначала отыграйте пополнение', withdraw_tx_limit: 'Больше лимита за один вывод', deposit_day_limit: 'Дневной лимит пополнений исчерпан',
     self_limit: 'Сработал ваш личный лимит пополнений', phone_taken: 'Номер уже привязан к другому аккаунту', payment_unavailable: 'Оплата сейчас недоступна, попробуйте позже', too_many_invoices: 'Слишком много неоплаченных счетов — подождите час',
     max_deposit: 'Не больше $1000 за раз', daily_limit: 'Достигнут дневной лимит вывода', payout_failed: 'Перевод не прошёл — смотрите причину в заявке', registration_closed: 'Регистрация закрыта', already_registered: 'Вы уже в турнире', tournament_full: 'Мест нет',
@@ -300,7 +300,8 @@
       const tc = (RANKED.find((o) => o[0] === r.tc) || [, r.tc])[1];
       const sr = r.search;
       $('searchSub').innerHTML = `${esc(tc)} · ${r.stake_cents ? 'ставка ' + usd(r.stake_cents) : 'без ставки'}` +
-        (sr ? `<br>${sr.any ? 'ищем соперника любого уровня' : `ищем уровень ${sr.from}–${sr.to}`} ${lvIcon(sr.level)}` : '');
+        (sr ? (sr.money ? `<br>на деньги — только близкая сила: ELO ${sr.elo_from}–${sr.elo_to}`
+          : `<br>${sr.any ? 'ищем соперника любого уровня' : `ищем уровень ${sr.from}–${sr.to}`} ${lvIcon(sr.level)}`) : '');
       $('searchPool').textContent = `В поиске: ${r.waiting_total || 1}`;
       $('searchNote').textContent = r.stake_cents
         ? `Ставка ${usd(r.stake_cents)} спишется только после того, как оба игрока подтвердят партию.`
