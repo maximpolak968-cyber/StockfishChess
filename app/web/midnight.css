@@ -251,5 +251,18 @@ button:disabled { cursor: default; }
 .mini-btn { height: 30px; padding: 0 10px; border-radius: 10px; background: var(--card-hi); font-size: 12px; font-weight: 700; color: var(--text); flex-shrink: 0; }
 .sheet textarea { width: 100%; margin-top: 10px; min-height: 64px; border: 0; border-radius: 14px; background: var(--pill); color: var(--text); padding: 12px 14px; font: 500 14px Manrope, sans-serif; resize: none; outline: none; }
 
+/* Широкий экран (Telegram Desktop на весь экран): меню закреплено слева */
+.d-item[aria-current] { background: #3A3A57; }
+@media (min-width: 1000px) {
+  body { padding-left: 336px; }
+  .drawer, .drawer[hidden] { display: flex !important; left: 16px; top: calc(16px + var(--safe-top)); bottom: calc(16px + var(--safe-bottom));
+    width: 304px; box-shadow: none; animation: none; z-index: 5; }
+  .drawer .d-item { animation: none; }
+  .scrim { display: none !important; }
+  #menuBtn { visibility: hidden; }
+  .shell { max-width: 560px; }
+  .sheet-wrap { padding-left: 336px; }
+}
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media (max-height: 700px) { .carousel { height: 220px; } .peek { height: 176px; } .hero-piece { font-size: 120px; } .radar { width: 220px; height: 220px; } }

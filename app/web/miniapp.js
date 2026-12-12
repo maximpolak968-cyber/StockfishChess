@@ -9,7 +9,7 @@
 
   // ---------------------------------------------------------------- настройки (общие со страницей партии)
   const PREFS_KEY = 'chess_prefs';
-  const prefs = Object.assign({ haptics: true, autoQueen: true, pieceSet: 'classic' }, safeJson(localStorage.getItem(PREFS_KEY)));
+  const prefs = Object.assign({ haptics: true, autoQueen: true, pieceSet: 'classic', fullscreen: true }, safeJson(localStorage.getItem(PREFS_KEY)));
   function safeJson(s) { try { return JSON.parse(s) || {}; } catch (e) { return {}; } }
   function savePrefs() {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -67,6 +67,7 @@
     if (screen !== 'search') stopPolling();
     state.screen = screen;
     document.querySelectorAll('.screen').forEach((s) => { s.hidden = s.dataset.screen !== screen; });
+    document.querySelectorAll('.d-item[data-go]').forEach((d) => d.toggleAttribute('aria-current', d.dataset.go === screen));
     $('topTitle').textContent = screen === 'lobby' ? MODES[state.mode].title : (TITLES[screen] || '');
     closeDrawer();
     if (tg && tg.BackButton) { screen === 'lobby' || screen === 'outside' ? tg.BackButton.hide() : tg.BackButton.show(); }
@@ -416,7 +417,8 @@
     const wr = me && me.games ? Math.round((me.wins / me.games) * 100) + '%' : '—';
     $('profStats').innerHTML = `<div><b>${me ? me.games : '—'}</b><span>партий</span></div><div><b>${wr}</b><span>побед</span></div>` +
       `<div><b>${me ? me.win_streak : '—'}</b><span>серия побед</span></div>`;
-    $('profToggles').innerHTML = TOGGLES.map((t) =>
+    const toggles = canFullscreen() ? TOGGLES.concat([['fullscreen', 'Полный экран', 'на компьютере открывать игру на весь экран']]) : TOGGLES;
+    $('profToggles').innerHTML = toggles.map((t) =>
       `<button class="switch-row" role="switch" data-k="${t[0]}" aria-checked="${!!prefs[t[0]]}"><span><b>${t[1]}</b><small>${t[2]}</small></span><span class="sw"></span></button>`).join('');
     $('profSet').textContent = SETS.find((s) => s.id === prefs.pieceSet).name;
     const bot = me && me.bot_username;
@@ -426,6 +428,7 @@
   $('profToggles').addEventListener('click', (e) => {
     const r = e.target.closest('.switch-row'); if (!r) return;
     prefs[r.dataset.k] = !prefs[r.dataset.k]; savePrefs(); haptic('select'); renderProfile();
+    if (r.dataset.k === 'fullscreen') applyFullscreen();
   });
   $('profLinks').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || !state.me) return;
@@ -801,17 +804,31 @@
     });
   }
 
+  // ---------------------------------------------------------------- полный экран на компьютере
+  // Telegram Desktop и macOS открывают Mini App маленьким «телефонным» окном; полный экран — Bot API 8.0+.
+  const DESKTOP = tg && ['tdesktop', 'macos', 'unigram'].includes(tg.platform);
+  const canFullscreen = () => !!(DESKTOP && tg.requestFullscreen && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0'));
+  function applyFullscreen() {
+    if (!canFullscreen()) return;
+    try {
+      if (prefs.fullscreen && !tg.isFullscreen) tg.requestFullscreen();
+      else if (!prefs.fullscreen && tg.isFullscreen) tg.exitFullscreen();
+    } catch (e) { /* клиент отказал */ }
+  }
+
   // ---------------------------------------------------------------- старт
   async function boot() {
     if (tg) {
       tg.ready();
       tg.expand();
+      applyFullscreen();
+      try { tg.onEvent('fullscreenFailed', (e) => { if (e && e.error === 'UNSUPPORTED') return; console.warn('fullscreen', e); }); } catch (e) { /* нет */ }
       try { tg.setHeaderColor('#211F2F'); tg.setBackgroundColor('#211F2F'); tg.setBottomBarColor && tg.setBottomBarColor('#211F2F'); } catch (e) { /* старый клиент */ }
       try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) { /* нет */ }
       tg.BackButton.onClick(() => { if (!$('sheetWrap').hidden) closeSheet(); else if (state.screen === 'search') $('searchCancel').click(); else go('lobby'); });
       if (tg.CloudStorage) {
         tg.CloudStorage.getItem(PREFS_KEY, (err, val) => {
-          if (!err && val) { Object.assign(prefs, safeJson(val)); localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); }
+          if (!err && val) { Object.assign(prefs, safeJson(val)); localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); applyFullscreen(); }
         });
       }
     }

@@ -294,8 +294,10 @@ function fitBoard() {
   const gap = 8 * 4;
 
   const freeH = Math.max(120, Math.floor(window.innerHeight - (hHeader + hTop + hStatus + hBottom + hControls + pad + gap + 8 + 2)));
-  const maxW = Math.floor(window.innerWidth * 0.92);
+  const maxW = Math.min(Math.floor(window.innerWidth * 0.92), 880);
   const size = Math.min(freeH, maxW);
+  // На широком экране панели игроков и кнопки тянутся по ширине доски
+  app.style.maxWidth = Math.max(560, size + 40) + 'px';
 
   const el = document.getElementById('board');
   el.style.width = size + 'px';

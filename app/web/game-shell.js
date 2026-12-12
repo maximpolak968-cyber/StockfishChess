@@ -25,6 +25,14 @@
   if (tg) {
     tg.ready();
     tg.expand();
+    // Полный экран на компьютере (настройка «Полный экран» в профиле, по умолчанию включена)
+    try {
+      const p = JSON.parse(localStorage.getItem('chess_prefs') || '{}');
+      if (p.fullscreen !== false && ['tdesktop', 'macos', 'unigram'].includes(tg.platform) && tg.requestFullscreen &&
+          tg.isVersionAtLeast && tg.isVersionAtLeast('8.0') && !tg.isFullscreen) tg.requestFullscreen();
+    } catch (e) { /* клиент отказал */ }
+    try { ['fullscreenChanged', 'viewportChanged', 'safeAreaChanged', 'contentSafeAreaChanged'].forEach((ev) =>
+      tg.onEvent(ev, () => window.dispatchEvent(new Event('resize')))); } catch (e) { /* старый клиент */ }
     try { tg.setHeaderColor('#13111F'); tg.setBackgroundColor('#13111F'); } catch (e) { /* старый клиент */ }
     try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) { /* нет */ }
     if (inTelegram) {
