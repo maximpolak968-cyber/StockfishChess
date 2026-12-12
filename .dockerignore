@@ -1,0 +1,7 @@
+.git
+.venv
+__pycache__/
+*.pyc
+attached_assets/
+stockfish
+test_system.py

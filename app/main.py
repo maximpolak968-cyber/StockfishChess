@@ -150,7 +150,8 @@ async def lifespan(app: FastAPI):
 
     # Stockfish-анализ
     if os.path.exists(STOCKFISH_PATH):
-        os.chmod(STOCKFISH_PATH, 0o755)
+        if not os.access(STOCKFISH_PATH, os.X_OK):
+            os.chmod(STOCKFISH_PATH, 0o755)
         from app.core.analysis import analysis_worker_pool
         asyncio.create_task(analysis_worker_pool(bot_instance=bot))
     else:
@@ -216,7 +217,7 @@ def run():
     uvicorn.run(
         "app.main:app",
         host="0.0.0.0",
-        port=5000,            # порт 5000 для Replit webview
+        port=int(os.getenv("PORT", "5000")),  # Render задаёт PORT; Replit — 5000
         ws_ping_interval=5.0,
         ws_ping_timeout=10.0,
         reload=False  # Отключено для стабильности

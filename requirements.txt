@@ -1,0 +1,13 @@
+# Версии из uv.lock (на них проект работал на Replit)
+aiogram==3.22.0
+asyncpg==0.30.0
+chess==1.11.1
+python-chess==1.999
+fastapi==0.121.1
+pydantic==2.11.10
+python-multipart==0.0.20
+redis==7.0.1
+uvicorn[standard]==0.38.0
+websockets==15.0.1
+nest-asyncio==1.6.0
+aiosqlite==0.21.0

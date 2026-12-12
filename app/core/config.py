@@ -6,11 +6,14 @@ BOT_TOKEN: str = os.getenv("BOT_TOKEN", "")
 if not BOT_TOKEN:
     raise ValueError("BOT_TOKEN не задан в переменных окружения!")
 
-PUBLIC_BASE: str = os.getenv("PUBLIC_BASE", "")
+# На Render адрес сервиса приходит сам в RENDER_EXTERNAL_URL
+PUBLIC_BASE: str = (os.getenv("PUBLIC_BASE", "") or os.getenv("RENDER_EXTERNAL_URL", "")).rstrip("/")
 if not PUBLIC_BASE:
     raise ValueError("PUBLIC_BASE не задан! Установите через Secrets.")
 
-WEBHOOK_SECRET: str = os.getenv("WEBHOOK_SECRET", "")
+WEBHOOK_SECRET: str = os.getenv("WEBHOOK_SECRET", "").strip()
+# Секрет стоит в пути вебхука: делаем его безопасным для URL (base64 → base64url)
+WEBHOOK_SECRET = WEBHOOK_SECRET.replace("+", "-").replace("/", "_").rstrip("=")
 if not WEBHOOK_SECRET or WEBHOOK_SECRET == "secret123":
     raise ValueError("WEBHOOK_SECRET не задан или использует дефолтное значение! Установите уникальный ключ.")
 
@@ -36,7 +39,7 @@ REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379")
 # Replit обычно предоставляет его в переменной 'DATABASE_URL'
 DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/chessdb")
 
-STOCKFISH_PATH = "./stockfish"
+STOCKFISH_PATH: str = os.getenv("STOCKFISH_PATH", "./stockfish")
 ADMIN_API_TOKEN: str = os.getenv("ADMIN_API_TOKEN", "").strip()
 
 # ========= Cloudflare Turnstile =========
