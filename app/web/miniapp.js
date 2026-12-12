@@ -732,6 +732,8 @@
       `<div class="label">КОНТРОЛЬ ВРЕМЕНИ</div>${seg('tc', TOUR_TC_LIST, f.tc)}` +
       `<div class="label">МЕСТ</div>${seg('size', [[8, '8'], [16, '16'], [32, '32']], f.size)}` +
       `<div class="label">СТАРТ ЧЕРЕЗ</div>${seg('start', [[10, '10 мин'], [30, '30 мин'], [60, '1 ч'], [180, '3 ч'], [1440, 'сутки']], f.start)}` +
+      `<div class="label">ИЛИ ТОЧНАЯ ДАТА И ВРЕМЯ</div><input class="field" type="datetime-local" id="tcAt" aria-label="Дата и время старта">` +
+      `<div class="hint" id="tcAtHint">по времени вашего телефона</div>` +
       `<div class="label">ВЗНОС</div><label class="amount"><span>$</span><input id="tcFee" inputmode="decimal" value="1" aria-label="Взнос"></label>` +
       `<label class="check"><input type="checkbox" id="tcAnnounce" checked> Сообщить всем игрокам в боте</label>` +
       `<label class="check"><input type="checkbox" id="tcVerified"> Только для игроков с галочкой ✔</label>` +
@@ -743,12 +745,26 @@
         s.querySelectorAll('button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
       }; });
       el.querySelector('#tcBack').onclick = closeSheet;
+      const atIn = el.querySelector('#tcAt'), pad = (n) => String(n).padStart(2, '0'), loc = (d) =>
+        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      atIn.min = loc(new Date(Date.now() + 5 * 60000)); atIn.max = loc(new Date(Date.now() + 90 * 86400000));
+      atIn.oninput = () => {   // выбрана точная дата — кнопки «через N минут» не действуют
+        atIn.classList.remove('err');
+        const d = atIn.value ? new Date(atIn.value) : null;
+        $('tcAtHint').textContent = d ? 'Старт ' + d.toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'по времени вашего телефона';
+        el.querySelectorAll('.seg[data-f="start"] button').forEach((x) => x.setAttribute('aria-selected', d ? 'false' : String(+x.dataset.v === f.start)));
+      };
+      el.querySelector('.seg[data-f="start"]').addEventListener('click', () => { atIn.value = ''; $('tcAtHint').textContent = 'по времени вашего телефона'; });
       el.querySelector('#tcOk').onclick = async () => {
         const title = el.querySelector('#tcTitle').value.trim(), fee = toCents(el.querySelector('#tcFee').value);
         if (!title) { el.querySelector('#tcTitle').classList.add('err'); haptic('error'); return; }
         if (!(fee >= 50)) { el.querySelector('.amount').classList.add('err'); haptic('error'); return; }
+        const atv = el.querySelector('#tcAt').value, at = atv ? new Date(atv) : null;
+        if (at && !(at - Date.now() >= 5 * 60000 && at - Date.now() <= 90 * 86400000)) {
+          el.querySelector('#tcAt').classList.add('err'); $('tcAtHint').textContent = 'Не раньше чем через 5 минут и не позже чем через 90 дней'; haptic('error'); return;
+        }
         const r = await api('/api/app/admin/tournaments', { title, tc: f.tc, entry_cents: fee, max_players: f.size, start_in_min: f.start,
-          announce: el.querySelector('#tcAnnounce').checked, verified_only: el.querySelector('#tcVerified').checked, league: f.league });
+          announce: el.querySelector('#tcAnnounce').checked, verified_only: el.querySelector('#tcVerified').checked, league: f.league, start_at: at ? at.toISOString() : null });
         if (!r.ok) { toast(errText(r)); return; }
         haptic('ok'); closeSheet(); toast('Турнир создан'); state.tour = r.id; go('tournament');
       };

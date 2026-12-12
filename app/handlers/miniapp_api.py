@@ -661,12 +661,13 @@ class TournamentIn(BaseModel):
     announce: bool = False
     verified_only: bool = False
     league: Optional[str] = None
+    start_at: Optional[str] = None   # точная дата и время старта, ISO в UTC
 
 
 @app.post("/api/app/admin/tournaments")
 async def api_admin_tournament_create(body: TournamentIn, a: TgUser = Depends(admin_user)):
     res = await tournaments.create(a.id, body.title, body.tc, body.entry_cents, body.max_players, body.start_in_min, body.announce,
-                                   body.verified_only, body.league)
+                                   body.verified_only, body.league, body.start_at)
     if res.get("ok"):
         print(f"[Admin] {a.id} создал турнир {res['id']} «{body.title}» (Mini App)")
     return _out(res)

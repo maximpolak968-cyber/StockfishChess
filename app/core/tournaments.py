@@ -102,7 +102,9 @@ async def _tx(conn, uid, kind, cents, comment, tid):
 # ---------------------------------------------------------------- лиги
 # Турнир проходит в одной лиге: записаться можно, только если текущий уровень в её пределах.
 LEAGUES = {"novice": ("Новички", 1, 4), "amateur": ("Любители", 5, 7), "pro": ("Профи", 8, 10)}
-TOUR_MIN_GAMES = 20   # для платного турнира — история хотя бы из 20 партий с людьми
+TOUR_MIN_GAMES = 20
+MAX_START_DAYS = 90   # турнир можно назначить не раньше чем через 5 минут и не позже чем через 90 дней
+MSK = timezone(timedelta(hours=3))   # для платного турнира — история хотя бы из 20 партий с людьми
 
 
 def league_info(code: Optional[str]) -> Optional[dict]:
@@ -115,7 +117,8 @@ def league_info(code: Optional[str]) -> Optional[dict]:
 # ---------------------------------------------------------------- админ
 
 async def create(admin_id: str, title: str, tc: str, entry_cents: int, max_players: int,
-                 start_in_min: int, announce: bool = False, verified_only: bool = False, league: Optional[str] = None) -> dict:
+                 start_in_min: int, announce: bool = False, verified_only: bool = False, league: Optional[str] = None,
+                 start_at_iso: Optional[str] = None) -> dict:
     title = (title or "").strip()[:60]
     if not title:
         return {"ok": False, "error": "need_title"}
@@ -125,12 +128,21 @@ async def create(admin_id: str, title: str, tc: str, entry_cents: int, max_playe
         return {"ok": False, "error": "bad_entry"}
     if int(max_players) not in SIZES:
         return {"ok": False, "error": "bad_size"}
-    if not (5 <= int(start_in_min) <= 7 * 24 * 60):
+    if start_at_iso:   # точная дата и время (из приложения приходит в UTC)
+        try:
+            start_at = datetime.fromisoformat(str(start_at_iso).replace("Z", "+00:00"))
+            if start_at.tzinfo is None:
+                start_at = start_at.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return {"ok": False, "error": "bad_start"}
+        start_in_min = int((start_at - datetime.now(timezone.utc)).total_seconds() // 60)
+    if not (5 <= int(start_in_min) <= MAX_START_DAYS * 24 * 60):
         return {"ok": False, "error": "bad_start"}
     if league not in LEAGUES:
         return {"ok": False, "error": "bad_league"}
     base, inc, _ = TOUR_TC[tc]
-    start_at = datetime.now(timezone.utc) + timedelta(minutes=int(start_in_min))
+    if not start_at_iso:
+        start_at = datetime.now(timezone.utc) + timedelta(minutes=int(start_in_min))
     conn = await db_connect()
     try:
         tid = await conn.fetchval(
@@ -654,7 +666,7 @@ async def _announce(tid: int):
     lg = league_info(t.get("league"))
     text = (f"🏆 Новый турнир «{t['title']}»" + (f" · лига {lg['name']} ({lg['from']}–{lg['to']} уровень)" if lg else "") +
             f"\n{TOUR_TC[t['tc']][2]} · олимпийская система · до {t['max_players']} игроков\n"
-            f"Взнос {int(t['entry_cents']) / 100:.2f}$, призы из фонда взносов. Старт {t['start_at']:%d.%m %H:%M} UTC.")
+            f"Взнос {int(t['entry_cents']) / 100:.2f}$, призы из фонда взносов. Старт {t['start_at'].astimezone(MSK):%d.%m в %H:%M} по Москве.")
     for uid in users:
         await _notify(uid, text, kb)
         await asyncio.sleep(0.05)
