@@ -208,8 +208,23 @@
   });
 
   function askCustomStake() {
-    const bal = state.me ? state.me.balance_cents : 0;
-    sheet(`<h3>Своя ставка</h3><p>От $0.50 до ${usd(bal)}</p>
+    const me = state.me || {}, bal = me.balance_cents || 0;
+    const min = (me.limits && me.limits.min_stake_cents) || 50;
+    const cap = me.trust && me.trust.limits && me.trust.limits.stake_max != null ? me.trust.limits.stake_max : Infinity;
+    const max = Math.min(bal, cap);
+    const close = (el) => { el.querySelector('[data-close]').onclick = closeSheet; const g = el.querySelector('[data-go]'); if (g) g.addEventListener('click', closeSheet); };
+    if (me.calibration) {   // на деньги — только после калибровки
+      haptic('warning');
+      return sheet(`<h3>Сначала калибровка</h3><p>На деньги можно играть после 10 партий без ставки. Сыграно ${me.calibration.played} из ${me.calibration.of}.</p>
+        <div class="btns"><button class="cta" data-close>Понятно</button></div>`, close);
+    }
+    if (bal < min) {        // на балансе меньше минимальной ставки — сначала пополнить
+      haptic('warning');
+      return sheet(`<h3>Пополните баланс</h3><p>Минимальная ставка ${usd(min)}, на балансе ${usd(bal)}.</p>
+        <div class="btns"><button class="cta ghost" data-close>Отмена</button><button class="cta" data-go="wallet">Пополнить</button></div>`, close);
+    }
+    const note = cap < bal ? `<br><small>лимит вашего уровня — ${usd(cap)}</small>` : '';
+    sheet(`<h3>Своя ставка</h3><p>От ${usd(min)} до ${usd(max)}${note}</p>
       <label class="amount" id="csBox"><span>$</span><input id="csInput" inputmode="decimal" autocomplete="off" aria-label="Ставка"></label>
       <div class="hint" id="csHint"></div>
       <div class="btns"><button class="cta ghost" data-close>Отмена</button><button class="cta" id="csOk">Готово</button></div>`, (el) => {
@@ -218,8 +233,9 @@
       $('csOk').onclick = () => {
         const c = Math.round(parseFloat(inp.value.replace(',', '.')) * 100);
         let err = '';
-        if (!(c >= 50)) err = 'Минимум $0.50';
+        if (!(c >= min)) err = `Минимум ${usd(min)}`;
         else if (c > bal) err = 'Больше, чем на балансе';
+        else if (c > cap) err = `Лимит вашего уровня — ${usd(cap)}`;
         if (err) { $('csHint').textContent = err; $('csHint').className = 'hint err'; $('csBox').classList.add('err'); haptic('error'); return; }
         state.customStake[state.mode] = c; state.stake[state.mode] = STAKES.length - 1;
         closeSheet(); renderLobby();
