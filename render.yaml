@@ -1,0 +1,44 @@
+# Render Blueprint: веб-сервис (бот + Mini App), PostgreSQL и Redis (Key Value).
+# Render → New → Blueprint → выбрать этот репозиторий.
+services:
+  - type: web
+    name: chess
+    runtime: docker
+    plan: starter          # free засыпает через 15 минут без запросов и рвёт партии
+    region: frankfurt
+    numInstances: 1        # партии хранятся в памяти процесса: только один экземпляр
+    healthCheckPath: /app
+    envVars:
+      - key: BOT_TOKEN
+        sync: false        # спросит при создании
+      - key: BOT_USERNAME
+        sync: false
+      - key: ADMIN_TG_ID
+        sync: false
+      - key: WEBHOOK_SECRET
+        generateValue: true
+      - key: ADMIN_API_TOKEN
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: chess-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: chess-redis
+          property: connectionString
+
+  - type: keyvalue
+    name: chess-redis
+    plan: free
+    region: frankfurt
+    maxmemoryPolicy: noeviction   # очередь поиска и состояния партий нельзя вытеснять
+    ipAllowList: []               # доступ только из внутренней сети Render
+
+databases:
+  - name: chess-db
+    plan: basic-256mb      # бесплатная база удаляется через 30 дней — для балансов не годится
+    region: frankfurt
+    databaseName: chess
+    user: chess

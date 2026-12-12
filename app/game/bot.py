@@ -6,7 +6,7 @@ import subprocess
 import chess
 from typing import Optional
 
-STOCKFISH_PATH = "./stockfish"
+from app.core.config import STOCKFISH_PATH
 BOT_SKILL_LEVEL = 10  # Уровень бота (0-20, где 20 - максимальный)
 BOT_DEPTH = 15  # Глубина поиска
 

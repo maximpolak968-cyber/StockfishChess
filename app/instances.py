@@ -8,6 +8,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 import redis.asyncio as aioredis
 import ssl
+import os
 
 # Импорт токена из конфига
 from app.core.config import BOT_TOKEN, REDIS_URL
@@ -25,7 +26,10 @@ ssl_context.check_hostname = False
 ssl_context.verify_mode = ssl.CERT_NONE
 
 # Определяем, нужен ли SSL (если URL начинается с rediss://)
-redis_url = REDIS_URL.replace('redis://', 'rediss://') if not REDIS_URL.startswith('rediss://') else REDIS_URL
+# TLS нужен для Upstash (rediss:// или домен upstash.io); Render Key Value во внутренней сети — без TLS
+redis_url = REDIS_URL
+if redis_url.startswith('redis://') and ('upstash.io' in redis_url or os.getenv('REDIS_TLS') == '1'):
+    redis_url = 'rediss://' + redis_url[len('redis://'):]
 
 # Создаем Redis клиент с правильными параметрами для Upstash
 if redis_url.startswith('rediss://'):
