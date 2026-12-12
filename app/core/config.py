@@ -28,7 +28,9 @@ BOT_USERNAME: Optional[str] = os.getenv("BOT_USERNAME")
 if not BOT_USERNAME:
     print("⚠️ WARNING: BOT_USERNAME не установлен. Deep links не будут работать.")
 
-ADMIN_TG_ID: Optional[str] = os.getenv("ADMIN_TG_ID", "").strip()
+ADMIN_TG_ID: Optional[str] = os.getenv("ADMIN_TG_ID", "").strip()   # владелец: ему приходят все уведомления
+# Все админы: владелец + ADMINS через запятую. У всех права админа и золотая галочка.
+ADMIN_IDS = frozenset(x for x in [ADMIN_TG_ID] + [s.strip() for s in os.getenv("ADMINS", "").split(",")] if x and x.isdigit())
 if not ADMIN_TG_ID:
     print("⚠️ WARNING: ADMIN_TG_ID не установлен. Админские команды не работают.")
 

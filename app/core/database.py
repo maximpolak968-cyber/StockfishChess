@@ -488,6 +488,8 @@ async def _run_db_migration():
         await conn.execute("ALTER TABLE users ALTER COLUMN created_at SET DEFAULT NOW()")
         await conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_hash ON users(phone_hash) WHERE phone_hash IS NOT NULL")
         await conn.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value JSONB)")
+        if not await column_exists('games', 'bot_level'):
+            await conn.execute("ALTER TABLE games ADD COLUMN bot_level INTEGER")
         if not await column_exists('tournaments', 'verified_only'):
             await conn.execute("ALTER TABLE tournaments ADD COLUMN verified_only BOOLEAN DEFAULT FALSE")
 

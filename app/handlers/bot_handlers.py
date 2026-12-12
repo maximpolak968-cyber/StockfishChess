@@ -161,11 +161,8 @@ def play_keyboard_for(screen: str):
 
 def _is_admin(user_id) -> bool:
     """(Для админ-команд) Проверяет, является ли user_id админом."""
-    if not ADMIN_TG_ID:
-        return False
-    user_id_str = str(user_id).strip()
-    admin_id_str = str(ADMIN_TG_ID).strip()
-    return user_id_str == admin_id_str
+    from app.core.config import ADMIN_IDS
+    return str(user_id).strip() in ADMIN_IDS
 
 # --- Основные Хэндлеры Команд ---
 
@@ -1477,7 +1474,10 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
     rating_pool = get_rating_pool(user_rating)
 
     # ✅ ИЗМЕНЕНО: Создаем комбинированный pool_key: "rating_pool_time_stake"
-    pool_key = f"{rating_pool}_{time_control_key}_{stake_cents}" + ("_v" if verified_only else "")  # отдельная очередь подтверждённых
+    # Игроки с галочкой (синей или золотой) ищут соперника только среди игроков с галочкой, без галочки — только без
+    from app.core import trust
+    has_badge = (await trust.badges([user_id_str])).get(str(user_id_str)) is not None
+    pool_key = f"{rating_pool}_{time_control_key}_{stake_cents}" + ("_v" if has_badge else "")
 
     waiting_pools = await load_waiting_pool()
     opponent_data = waiting_pools.get(pool_key)
@@ -1651,7 +1651,8 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
     # --- (Конец) Код, если соперник найден ---
 
 
-async def create_bot_game(user_id_str: str, user_name: str, base_sec: int = DEFAULT_GAME_TIME_SECONDS, inc_sec: int = DEFAULT_INCREMENT_SECONDS) -> tuple[str, str]:
+async def create_bot_game(user_id_str: str, user_name: str, base_sec: int = DEFAULT_GAME_TIME_SECONDS, inc_sec: int = DEFAULT_INCREMENT_SECONDS,
+                          level: int = 3) -> tuple[str, str]:
     """Вспомогательная функция для создания игры с ботом"""
     # Создаем игру с ботом
     mid = uuid.uuid4().hex[:8]
@@ -1670,11 +1671,11 @@ async def create_bot_game(user_id_str: str, user_name: str, base_sec: int = DEFA
     try:
         await conn.execute(
             """
-            INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            INSERT INTO games(match_id, white_tg_id, black_tg_id, base_sec, inc_sec, fen, stake_cents, white_token, black_token, is_bot_game, bot_level)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
             ON CONFLICT (match_id) DO NOTHING
             """,
-            mid, white_tg_id, black_tg_id, base_sec, inc_sec, 'startpos', 0, white_token, black_token, True
+            mid, white_tg_id, black_tg_id, base_sec, inc_sec, 'startpos', 0, white_token, black_token, True, int(level)
         )
         print(f"[Bot Game] Игра {mid} создана: {white_user_id} (Игрок) vs BOT")
     except Exception as e:

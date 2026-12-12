@@ -293,6 +293,10 @@ a.cta { display: flex; align-items: center; justify-content: center; text-decora
 .trust-card .tick.on { background: #3D9BF5; border-color: #3D9BF5; color: #fff; }
 .trust-card .row-link { padding: 0 16px; border-bottom: 0; }
 .verified-toggle { flex: none; margin: 10px 16px 0; width: calc(100% - 32px); }
+.trust-card .tick.gold { border-color: #D89B2B; color: #D89B2B; font-size: 10px; } .trust-card .tick.gold.on { background: #D89B2B; color: #3A2600; }
+.trust-card .li.opt .grow { color: var(--muted); font-weight: 500; font-size: 13px; }
+.bot-levels { flex-wrap: nowrap; } .bot-levels .chip { min-width: 0; }
+.bot-level-name { margin: 8px 16px 0; font-size: 13px; color: var(--muted); }
 .cta.danger { background: var(--loss); color: var(--deep); }
 .mini-btn { height: 30px; padding: 0 10px; border-radius: 10px; background: var(--card-hi); font-size: 12px; font-weight: 700; color: var(--text); flex-shrink: 0; }
 .sheet textarea { width: 100%; margin-top: 10px; min-height: 64px; border: 0; border-radius: 14px; background: var(--pill); color: var(--text); padding: 12px 14px; font: 500 14px Manrope, sans-serif; resize: none; outline: none; }

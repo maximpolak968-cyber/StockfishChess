@@ -27,6 +27,7 @@ class Match:
         self.last_move_timestamp: float = 0.0
         self.turn_started_at: float = 0.0  # начало текущего хода (для проверки затягивания)
         self.draw_offer_by: Optional[str] = None  # кто предложил ничью (сбрасывается ходом)
+        self.bot_level: int = 3  # уровень бота 1–8 (игры с ботом)
         self.is_running = False
         self.game_loop_task: Optional[asyncio.Task] = None
         self.white_connected = False
@@ -74,6 +75,7 @@ class Match:
         match.white_tg = game_row['white_tg_id']
         match.black_tg = game_row['black_tg_id']
         match.is_bot_game = bool(game_row.get('is_bot_game', False))  # ✅ НОВОЕ: Загружаем флаг игры с ботом
+        match.bot_level = int(game_row.get('bot_level') or 3)
 
         if store_data:
             # Восстанавливаем из Replit DB (игра уже шла)

@@ -1,146 +1,107 @@
 """
-Модуль для управления ходами бота через Stockfish
+Ходы бота через Stockfish.
+
+Почему переписано: раньше бот читал ответ движка вручную и сдавался после 50 строк. Только «uci»
+выдаёт ~30 строк, а «go depth 15» на медленном сервере Render печатает много промежуточных строк —
+строка с ходом не успевала прийти, и бот молчал.
+
+Теперь: python-chess ведёт протокол UCI сам, ход ищется по времени (а не по глубине) — скорость
+предсказуема даже на слабом процессоре; движок запускается один раз и переиспользуется; при любой
+ошибке бот делает случайный допустимый ход, чтобы партия не зависла.
+
+Уровни 1–8: слабые — через Skill Level и малую глубину, средние и сильные — через UCI_Elo.
 """
 import asyncio
-import subprocess
-import chess
+import random
 from typing import Optional
 
+import chess
+import chess.engine
+
 from app.core.config import STOCKFISH_PATH
-BOT_SKILL_LEVEL = 10  # Уровень бота (0-20, где 20 - максимальный)
-BOT_DEPTH = 15  # Глубина поиска
+
+LEVELS = {
+    1: {"name": "Новичок", "elo": 800, "skill": 0, "depth": 1, "time": 0.05},
+    2: {"name": "Любитель", "elo": 1000, "skill": 3, "depth": 2, "time": 0.1},
+    3: {"name": "Разрядник", "elo": 1200, "skill": 6, "depth": 4, "time": 0.15},
+    4: {"name": "Кандидат", "elo": 1400, "uci_elo": 1400, "time": 0.25},
+    5: {"name": "Мастер", "elo": 1700, "uci_elo": 1700, "time": 0.35},
+    6: {"name": "Международный мастер", "elo": 2000, "uci_elo": 2000, "time": 0.5},
+    7: {"name": "Гроссмейстер", "elo": 2400, "uci_elo": 2400, "time": 0.8},
+    8: {"name": "Stockfish на полную", "elo": 3000, "time": 1.2},
+}
+DEFAULT_LEVEL = 3
+
+_engine: Optional[chess.engine.UciProtocol] = None
+_transport = None
+_lock = asyncio.Lock()
 
 
-async def get_bot_move(fen: str) -> Optional[str]:
-    """
-    Генерирует ход бота для позиции FEN через Stockfish.
+def level_info(level) -> dict:
+    lv = int(level) if str(level).isdigit() and int(level) in LEVELS else DEFAULT_LEVEL
+    return {"level": lv, **LEVELS[lv]}
 
-    Args:
-        fen: FEN-строка текущей позиции
 
-    Returns:
-        Ход в формате UCI (например, "e2e4") или None при ошибке
-    """
-    process = None
-    
+async def _get_engine():
+    global _engine, _transport
+    if _engine is None:
+        _transport, _engine = await asyncio.wait_for(chess.engine.popen_uci(STOCKFISH_PATH), timeout=15)
+    return _engine
+
+
+async def _reset_engine():
+    global _engine, _transport
     try:
-        # Запускаем Stockfish
-        process = await asyncio.wait_for(
-            asyncio.create_subprocess_exec(
-                STOCKFISH_PATH,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
-            ),
-            timeout=3.0
-        )
+        if _engine:
+            await asyncio.wait_for(_engine.quit(), timeout=2)
+    except Exception:
+        pass
+    _engine, _transport = None, None
 
-        # Отправляем команды по очереди и читаем вывод
-        commands = [
-            b"uci\n",
-            f"setoption name Skill Level value {BOT_SKILL_LEVEL}\n".encode(),
-            f"position fen {fen}\n".encode(),
-            f"go depth {BOT_DEPTH}\n".encode(),
-        ]
 
-        # Отправляем команды
-        for cmd in commands:
-            process.stdin.write(cmd)
-            await process.stdin.drain()
+def _options_for(engine, lv: dict) -> dict:
+    opts = {}
+    names = set(engine.options.keys())
+    if "uci_elo" in lv and "UCI_Elo" in names:
+        o = engine.options["UCI_Elo"]
+        elo = max(o.min or lv["uci_elo"], min(o.max or lv["uci_elo"], lv["uci_elo"]))
+        opts.update({"UCI_LimitStrength": True, "UCI_Elo": elo})
+        if "Skill Level" in names:
+            opts["Skill Level"] = 20
+    else:
+        if "UCI_LimitStrength" in names:
+            opts["UCI_LimitStrength"] = False
+        if "Skill Level" in names:
+            opts["Skill Level"] = lv.get("skill", 20)
+    return opts
 
-        # Читаем вывод построчно с таймаутом
-        move_uci = None
-        try:
-            # ✅ ИСПРАВЛЕНИЕ: Более надежная обработка вывода
-            max_attempts = 50  # Максимум 50 строк (защита от зависания)
-            attempt = 0
-            
-            while attempt < max_attempts:
-                attempt += 1
-                try:
-                    line = await asyncio.wait_for(process.stdout.readline(), timeout=15.0)
-                except asyncio.TimeoutError:
-                    print(f"[Bot] Таймаут при чтении строки {attempt}")
-                    break
-                
-                if not line:
-                    break
 
-                line_str = line.decode().strip()
-                
-                if line_str.startswith("bestmove"):
-                    parts = line_str.split()
-                    if len(parts) >= 2:
-                        move_uci = parts[1]
-                        print(f"[Bot] Stockfish предлагает ход: {move_uci} для позиции {fen[:20]}...")
-                        break
-        except Exception as e:
-            print(f"[Bot] Ошибка при чтении вывода Stockfish: {e}")
-
-        # Завершаем процесс
-        try:
-            process.stdin.write(b"quit\n")
-            await process.stdin.drain()
-            await asyncio.wait_for(process.wait(), timeout=2.0)
-        except:
-            process.kill()
-            await process.wait()
-
-        if not move_uci:
-            print(f"[Bot] Не удалось получить ход от Stockfish")
-            return None
-
-        return move_uci
-
-    except Exception as e:
-        print(f"[Bot] Ошибка при генерации хода бота: {e}")
-        try:
-            if process and process.returncode is None:
-                process.kill()
-                await process.wait()
-        except Exception:
-            pass
+async def get_bot_move(fen: str, level: int = DEFAULT_LEVEL) -> Optional[str]:
+    board = chess.Board(fen)
+    if board.is_game_over():
         return None
+    lv = LEVELS.get(int(level), LEVELS[DEFAULT_LEVEL])
+    async with _lock:  # один движок на процесс: запросы по очереди
+        for attempt in range(2):
+            try:
+                engine = await _get_engine()
+                await engine.configure(_options_for(engine, lv))
+                limit = chess.engine.Limit(time=lv["time"], depth=lv.get("depth"))
+                res = await asyncio.wait_for(engine.play(board, limit), timeout=lv["time"] + 10)
+                if res.move and res.move in board.legal_moves:
+                    return res.move.uci()
+            except Exception as e:
+                print(f"[Bot] Ошибка Stockfish (попытка {attempt + 1}): {e!r}")
+                await _reset_engine()
+    move = random.choice(list(board.legal_moves))  # партия не должна зависнуть
+    print(f"[Bot] Stockfish не ответил — случайный ход {move.uci()}")
+    return move.uci()
 
 
 async def make_bot_move_for_match(match_obj) -> Optional[str]:
-    """
-    Генерирует ход бота для текущей позиции в игре.
-
-    Args:
-        match_obj: Объект Match из game.state
-
-    Returns:
-        Ход в формате UCI или None при ошибке
-    """
     try:
-        # Создаем доску из текущего FEN
-        board = chess.Board()
-        if match_obj.fen == "startpos":
-            board.set_fen(chess.STARTING_FEN)
-        else:
-            board.set_fen(match_obj.fen)
-
-        fen = board.fen()
-
-        # Получаем ход от Stockfish
-        move_uci = await get_bot_move(fen)
-
-        if not move_uci:
-            return None
-
-        # Проверяем легальность хода
-        try:
-            move = chess.Move.from_uci(move_uci)
-            if move in board.legal_moves:
-                return move_uci
-            else:
-                print(f"[Bot] Ход {move_uci} не легален для текущей позиции")
-                return None
-        except ValueError as e:
-            print(f"[Bot] Неверный формат хода: {move_uci}, ошибка: {e}")
-            return None
-
+        board = chess.Board() if match_obj.fen in ("startpos", None, "") else chess.Board(match_obj.fen)
+        return await get_bot_move(board.fen(), getattr(match_obj, "bot_level", DEFAULT_LEVEL) or DEFAULT_LEVEL)
     except Exception as e:
-        print(f"[Bot] Ошибка при генерации хода: {e}")
+        print(f"[Bot] Ошибка при генерации хода: {e!r}")
         return None

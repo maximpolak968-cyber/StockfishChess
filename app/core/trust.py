@@ -27,7 +27,7 @@ from app.core.database import db_connect, db_release
 TIERS = {
     "new": {"name": "Новичок", "deposit_day": 30_000, "stake_max": 2_500, "withdraw_tx": 10_000, "withdraw_day": 15_000},
     "verified": {"name": "Подтверждён", "deposit_day": 200_000, "stake_max": 50_000, "withdraw_tx": 100_000, "withdraw_day": 200_000},
-    "admin": {"name": "Проверен администрацией", "deposit_day": None, "stake_max": 100_000, "withdraw_tx": 500_000, "withdraw_day": 1_000_000},
+    "admin": {"name": "Золотой уровень", "deposit_day": None, "stake_max": 100_000, "withdraw_tx": 500_000, "withdraw_day": 1_000_000},
 }
 VERIFY_GAMES = 10
 VERIFY_DAYS = 3
@@ -37,12 +37,32 @@ LINKED_SHARE = 0.5
 KASSA_DAY_SHARE = 0.30
 SELF_LIMIT_DELAY_H = 24
 
+GOLD_TOP = 10           # золото автоматически: топ-10 рейтинга…
+GOLD_ELO = 2000         # …или ELO 2000+
+GOLD_MIN_GAMES = 30     # и не меньше 30 партий (плюс все условия синей галочки)
+GOLD_TOP_MIN_ELO = 1600 # в топ-10 золото — только от этого рейтинга (пока игроков мало)
+
+
+def _admin_ids_sql() -> str:
+    from app.core.config import ADMIN_IDS
+    ids = ",".join(f"'{x}'" for x in sorted(ADMIN_IDS) if x.isdigit())
+    return f"u.tg_id IN ({ids})" if ids else "FALSE"
+
+
 GAMES_SQL = """(SELECT COUNT(*) FROM games g WHERE (g.white_tg_id = u.tg_id OR g.black_tg_id = u.tg_id)
                  AND g.result IN ('white','black','draw') AND COALESCE(g.is_bot_game, FALSE) = FALSE)"""
-BADGE_SQL = f"""CASE WHEN COALESCE(u.is_banned, 0) = 1 THEN NULL
-       WHEN u.admin_verified THEN 'admin'
-       WHEN u.phone_verified_at IS NOT NULL AND u.created_at < NOW() - INTERVAL '{VERIFY_DAYS} days'
-            AND COALESCE(u.suspicion_score, 0) < {SUSPICION_LIMIT} AND {GAMES_SQL} >= {VERIFY_GAMES} THEN 'verified'
+_VERIFIED_SQL = f"""u.phone_verified_at IS NOT NULL AND u.created_at < NOW() - INTERVAL '{VERIFY_DAYS} days'
+            AND COALESCE(u.suspicion_score, 0) < {SUSPICION_LIMIT} AND {GAMES_SQL} >= {VERIFY_GAMES}"""
+_TOP_SQL = f"""(((SELECT COUNT(*) FROM users x WHERE x.elo > u.elo AND COALESCE(x.is_banned, 0) = 0) < {GOLD_TOP}
+               AND u.elo >= {GOLD_TOP_MIN_ELO}) OR u.elo >= {GOLD_ELO})"""
+
+
+def badge_sql() -> str:
+    """Золотая (admin): владелец и админы, выданная вручную, или лучшие по рейтингу. Синяя (verified) — подтверждённые."""
+    return f"""CASE WHEN COALESCE(u.is_banned, 0) = 1 THEN NULL
+       WHEN {_admin_ids_sql()} OR u.admin_verified THEN 'admin'
+       WHEN {_VERIFIED_SQL} AND {GAMES_SQL} >= {GOLD_MIN_GAMES} AND {_TOP_SQL} THEN 'admin'
+       WHEN {_VERIFIED_SQL} THEN 'verified'
   END"""
 
 
@@ -58,7 +78,7 @@ async def badges(uids) -> Dict[str, Optional[str]]:
         return {}
     conn = await db_connect()
     try:
-        rows = await conn.fetch(f"SELECT u.tg_id, {BADGE_SQL} AS badge FROM users u WHERE u.tg_id = ANY($1::text[])", ids)
+        rows = await conn.fetch(f"SELECT u.tg_id, {badge_sql()} AS badge FROM users u WHERE u.tg_id = ANY($1::text[])", ids)
     finally:
         await db_release(conn)
     return {r["tg_id"]: r["badge"] for r in rows}
@@ -70,7 +90,7 @@ async def status(uid: str, conn=None) -> dict:
     conn = conn or await db_connect()
     try:
         u = await conn.fetchrow(
-            f"""SELECT u.*, {GAMES_SQL} AS games, {BADGE_SQL} AS badge,
+            f"""SELECT u.*, {GAMES_SQL} AS games, {badge_sql()} AS badge,
                        EXTRACT(EPOCH FROM (NOW() - u.created_at)) / 86400 AS age_days
                 FROM users u WHERE u.tg_id = $1""", uid)
         if not u:
@@ -102,6 +122,8 @@ async def status(uid: str, conn=None) -> dict:
              "progress": f"{min(int(u['games']), VERIFY_GAMES)}/{VERIFY_GAMES}"},
             {"key": "age", "text": f"Аккаунту {VERIFY_DAYS} дня", "done": float(u["age_days"] or 0) >= VERIFY_DAYS},
             {"key": "fair", "text": "Честная игра без подозрений", "done": int(u["suspicion_score"] or 0) < SUSPICION_LIMIT},
+            {"key": "gold", "text": f"Для золотой: топ-{GOLD_TOP} рейтинга (от {GOLD_TOP_MIN_ELO}) или ELO {GOLD_ELO}+, от {GOLD_MIN_GAMES} партий",
+             "done": badge == "admin", "optional": True},
         ],
         "limits": {**{k: v for k, v in lim.items() if k != "name"}, "deposit_day_effective": dep_cap},
         "deposit_left_cents": None if dep_cap is None else max(0, dep_cap - int(dep_today)),

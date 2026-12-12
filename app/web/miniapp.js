@@ -41,10 +41,10 @@
   }
   // Галочки: ✔ «Подтверждён» (синяя), ⭐ «Проверен администрацией» (золотая)
   const vb = (b) => b === 'verified' ? '<span class="vb blue" title="Подтверждён">✔</span>'
-    : b === 'admin' ? '<span class="vb gold" title="Проверен администрацией">✔</span>' : '';
+    : b === 'admin' ? '<span class="vb gold" title="Золотая галочка">✔</span>' : '';
   const myBadge = () => state.me && state.me.trust ? state.me.trust.badge : null;
   const ERRORS = {
-    not_admin: 'Нет доступа', stake_limit: 'Ставка больше лимита вашего уровня', need_badge: 'Только для игроков с галочкой ✔',
+    not_admin: 'Нет доступа', bad_level: 'Выберите уровень бота от 1 до 8', stake_limit: 'Ставка больше лимита вашего уровня', need_badge: 'Только для игроков с галочкой ✔',
     wager_required: 'Сначала отыграйте пополнение', withdraw_tx_limit: 'Больше лимита за один вывод', deposit_day_limit: 'Дневной лимит пополнений исчерпан',
     self_limit: 'Сработал ваш личный лимит пополнений', phone_taken: 'Номер уже привязан к другому аккаунту', payment_unavailable: 'Оплата сейчас недоступна, попробуйте позже', too_many_invoices: 'Слишком много неоплаченных счетов — подождите час',
     max_deposit: 'Не больше $1000 за раз', daily_limit: 'Достигнут дневной лимит вывода', payout_failed: 'Перевод не прошёл — смотрите причину в заявке', registration_closed: 'Регистрация закрыта', already_registered: 'Вы уже в турнире', tournament_full: 'Мест нет',
@@ -125,6 +125,12 @@
     { title: 'Вызов другу', glyph: '♟︎', caption: 'Приглашение прямо в чат Telegram', opts: FRIEND, stakes: true, cta: 'Отправить вызов в чат' },
   ];
   const STAKES = [0, 100, 500, 1000, -1]; // -1 = своя
+  const BOT_LEVELS = [null, ['Новичок', 800], ['Любитель', 1000], ['Разрядник', 1200], ['Кандидат', 1400],
+    ['Мастер', 1700], ['Международный мастер', 2000], ['Гроссмейстер', 2400], ['Stockfish на полную', 3000]];
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('#botLevels .chip'); if (!b) return;
+    prefs.botLevel = +b.dataset.l; savePrefs(); haptic('select'); renderLobby();
+  });
 
   function setMode(m) {
     state.mode = (m + MODES.length) % MODES.length;
@@ -133,17 +139,11 @@
     haptic('select');
     renderLobby();
   }
-  // Поиск только среди подтверждённых — доступен тем, у кого есть галочка
-  document.addEventListener('click', (e) => {
-    const b = e.target.closest('#onlyVerified'); if (!b) return;
-    state.verifiedOnly = !state.verifiedOnly; haptic('select'); renderLobby();
-  });
   function stakeCents(m) { const s = STAKES[state.stake[m]]; return s === -1 ? state.customStake[m] : s; }
 
   function renderLobby() {
     const m = state.mode, mode = MODES[m], bal = state.me ? state.me.balance_cents : 0;
     $('topTitle').textContent = mode.title;
-    const ov = $('onlyVerified'); ov.hidden = !(m === 0 && myBadge()); ov.setAttribute('aria-pressed', String(!!state.verifiedOnly));
     $('modeGlyph').textContent = mode.glyph;
     $('modeCaption').textContent = mode.caption;
     $('modeDots').innerHTML = MODES.map((_, i) => `<span class="${i === m ? 'on' : ''}"></span>`).join('');
@@ -151,6 +151,12 @@
     $('optTiles').innerHTML = mode.opts.map((o, i) =>
       `<button class="tile" data-i="${i}" aria-pressed="${i === state.opt[m]}"><span class="sq">${o[1]}</span><small>${o[2]}</small></button>`).join('');
     $('stakeBlock').hidden = !mode.stakes;
+    $('botBlock').hidden = m !== 1;
+    if (m === 1) {
+      const lv = prefs.botLevel || 3;
+      $('botLevels').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].map((l) => `<button class="chip" data-l="${l}" aria-pressed="${l === lv}">${l}</button>`).join('');
+      $('botLevelName').innerHTML = `<b>${BOT_LEVELS[lv][0]}</b> · примерно ${BOT_LEVELS[lv][1]} ELO`;
+    }
     $('modeNote').hidden = mode.stakes;
     $('modeNote').textContent = 'Тренировка с компьютером: вы играете белыми, ставки не участвуют.';
     if (mode.stakes) {
@@ -208,11 +214,11 @@
     const btn = $('modeCta'); btn.disabled = true; haptic('medium');
     try {
       if (m === 1) {
-        const r = await api('/api/app/bot', { tc });
+        const r = await api('/api/app/bot', { tc, level: prefs.botLevel || 3 });
         if (!r.ok) return toast(errText(r));
         location.href = r.url;
       } else if (m === 0) {
-        const r = await api('/api/app/search', { tc, stake_cents: stakeCents(0), verified_only: !!(state.verifiedOnly && myBadge()) });
+        const r = await api('/api/app/search', { tc, stake_cents: stakeCents(0) });
         if (!r.ok) return toast(errText(r));
         state.searchStarted = Date.now();
         go('search'); applyStatus(r);
@@ -480,12 +486,12 @@
   function renderTrust(me) {
     const t = me && me.trust; if (!t) { $('profTrust').innerHTML = ''; return; }
     const lim = t.limits, cap = (v) => v == null ? 'без лимита' : usd(v);
-    const steps = t.checklist.map((c) => `<div class="li"><span class="tick ${c.done ? 'on' : ''}">${c.done ? '✓' : ''}</span>` +
+    const steps = t.checklist.map((c) => `<div class="li ${c.optional ? 'opt' : ''}"><span class="tick ${c.optional ? 'gold' : ''} ${c.done ? 'on' : ''}">${c.done ? '✓' : c.optional ? '★' : ''}</span>` +
       `<span class="grow">${esc(c.text)}${c.progress && !c.done ? ` <small>${esc(c.progress)}</small>` : ''}</span>` +
       (c.key === 'phone' && !c.done ? '<button class="mini-btn" id="trPhone">Подтвердить</button>' : '') + '</div>').join('');
     $('profTrust').innerHTML = `<div class="label">ВЕРИФИКАЦИЯ</div><div class="trust-card ${t.badge || ''}">` +
       `<div class="trust-head">${t.badge ? vb(t.badge) : '<span class="vb grey">✔</span>'}<b>${esc(t.tier_name)}</b>` +
-      `<small>${t.badge ? 'повышенные лимиты, выводы без ожидания' : 'выполните шаги — галочка появится сама'}</small></div>` +
+      `<small>${t.badge ? 'повышенные лимиты, соперники — только с галочкой' : 'выполните шаги — галочка появится сама'}</small></div>` +
       (t.badge === 'admin' ? '' : `<div class="list">${steps}</div>`) +
       `<div class="rows"><div><span>Пополнение в сутки</span><b>${cap(lim.deposit_day_effective)}</b></div>` +
       `<div><span>Ставка в партии</span><b>до ${usd(lim.stake_max)}</b></div>` +

@@ -384,7 +384,9 @@ async def ws_game(ws: WebSocket, mid: str,
             if match_obj.black_tg:
                 # ✅ НОВОЕ: Особая логика для бота
                 if match_obj.black_tg == "BOT":
-                    black_name, black_rating = "🤖 Stockfish Bot", 1500
+                    from app.game.bot import level_info
+                    lv = level_info(getattr(match_obj, "bot_level", 3))
+                    black_name, black_rating = f"🤖 Stockfish · {lv['name']}", lv["elo"]
                 else:
                     conn_b = await db_connect()
                     try:
@@ -995,7 +997,7 @@ async def ws_game(ws: WebSocket, mid: str,
 
                     try:
                         # Создаем новую игру с ботом
-                        new_mid, new_white_token = await create_bot_game(uid, "Player")
+                        new_mid, new_white_token = await create_bot_game(uid, "Player", match.base_sec, match.inc_sec, getattr(match, "bot_level", 3))
                         new_game_link = f"{PUBLIC_BASE}/web/index.html?mid={new_mid}&token={new_white_token}"
 
                         # Отправляем ссылку на новую игру

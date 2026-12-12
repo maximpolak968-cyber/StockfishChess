@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/web/midnight.css?v=11">
+<link rel="stylesheet" href="/web/midnight.css?v=12">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -38,11 +38,15 @@
     <div class="label" id="optTitle">КОНТРОЛЬ ВРЕМЕНИ</div>
     <div class="tiles" id="optTiles"></div>
 
+    <div id="botBlock" hidden>
+      <div class="label">УРОВЕНЬ БОТА</div>
+      <div class="chips bot-levels" id="botLevels"></div>
+      <div class="bot-level-name" id="botLevelName"></div>
+    </div>
     <div id="stakeBlock">
       <div class="label">СТАВКА</div>
       <div class="chips" id="stakeChips"></div>
     </div>
-    <button class="chip verified-toggle" id="onlyVerified" aria-pressed="false" hidden>✔ Только с подтверждёнными</button>
     <div class="note" id="modeNote" hidden></div>
 
     <div class="bottom">
@@ -226,6 +230,6 @@
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 
-<script src="/web/miniapp.js?v=11"></script>
+<script src="/web/miniapp.js?v=12"></script>
 </body>
 </html>

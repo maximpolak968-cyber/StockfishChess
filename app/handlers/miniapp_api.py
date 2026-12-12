@@ -257,6 +257,7 @@ class PlayIn(BaseModel):
     tc: str
     stake_cents: int = 0
     verified_only: bool = False
+    level: int = 3
 
 
 async def _check_stake(uid: str, stake: int):
@@ -288,7 +289,10 @@ async def api_bot(body: PlayIn, u: TgUser = Depends(current_user)):
     if body.tc not in TIME_CONTROLS:
         return fail("bad_time")
     base, inc = TIME_CONTROLS[body.tc]
-    mid, token = await bh.create_bot_game(u.id, u.name, base, inc)
+    from app.game.bot import LEVELS
+    if body.level not in LEVELS:
+        return fail("bad_level")
+    mid, token = await bh.create_bot_game(u.id, u.name, base, inc, body.level)
     return {"ok": True, "match_id": mid, "url": bh.game_link(mid, token=token)}
 
 
@@ -301,10 +305,6 @@ async def api_search(body: PlayIn, u: TgUser = Depends(current_user)):
     bad = await _check_stake(u.id, body.stake_cents)
     if bad:
         return bad
-    if body.verified_only:
-        from app.core import trust
-        if (await trust.status(u.id))["badge"] not in ("verified", "admin"):
-            return fail("need_badge")
     _, key, _ = await _find_in_pool(u.id)
     if key:
         return {"ok": True, "state": "queued", "already": True}
