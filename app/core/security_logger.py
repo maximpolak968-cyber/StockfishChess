@@ -1,7 +1,7 @@
 
 import json
 from typing import Optional
-from app.core.database import db_connect
+from app.core.database import db_connect, db_release
 
 async def log_security_event(
     event_type: str,
@@ -26,7 +26,7 @@ async def log_security_event(
     except Exception as e:
         print(f"[SecurityLog] Ошибка записи лога: {e}")
     finally:
-        await conn.close()
+        await db_release(conn)
 
 async def check_suspicious_activity(tg_id: str, event_type: str, time_window_minutes: int = 5) -> int:
     """Проверяет количество событий определенного типа за последние N минут."""
@@ -43,4 +43,4 @@ async def check_suspicious_activity(tg_id: str, event_type: str, time_window_min
         print(f"[SecurityLog] Ошибка проверки активности: {e}")
         return 0
     finally:
-        await conn.close()
+        await db_release(conn)

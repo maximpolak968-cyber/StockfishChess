@@ -15,17 +15,29 @@ from aiogram.types import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from app.instances import app, bot, dp, redis as redis_client
 
 # Импорты из других частей приложения
-from app.core.config import WEBHOOK_SECRET, ADMIN_API_TOKEN, RECONNECT_GRACE_PERIOD_SEC, PUBLIC_BASE
+from app.core.config import WEBHOOK_SECRET, ADMIN_API_TOKEN, RECONNECT_GRACE_PERIOD_SEC, PUBLIC_BASE, RECONNECT_SECRET
 from app.core.database import db_connect, db_release, get_rating
-from app.core.wallet import wallet_lock
+from app.core.wallet import wallet_lock, wallet_unlock
 # ❗️ ИЗМЕНЕНИЕ: Функции Redis теперь async
 from app.core.game_store import load_game_state, save_game_state, delete_game_state
 from app.game.state import Match
 from app.game.logic import (
 # ❗️ ИЗМЕНЕНИЕ: Импортируем 'load_match_from_db' отсюда
 load_match_from_db, game_loop, _disconnect_countdown,
-_finalize_game, _check_for_stalling, _apply_stalling_penalty, broadcast
+_finalize_game, _abort_match, _check_for_stalling, _apply_stalling_penalty, broadcast
 )
+import hmac
+
+
+def make_reconnect_token(mid: str, uid: str) -> str:
+    """Подпись сервера: подтверждает, что uid действительно вошёл в партию mid по токену."""
+    return hmac.new(RECONNECT_SECRET.encode(), f"{mid}:{uid}".encode(), hashlib.sha256).hexdigest()
+
+
+def check_reconnect_token(mid: str, uid: str, rt: Optional[str]) -> bool:
+    if not rt or not uid:
+        return False
+    return hmac.compare_digest(make_reconnect_token(mid, uid), rt)
 from app.game.bot import make_bot_move_for_match
 
 # --- Локальный кэш активных игр (с LRU eviction) ---
@@ -172,7 +184,8 @@ async def web_app_js():
 @app.websocket("/ws/{mid}")
 async def ws_game(ws: WebSocket, mid: str,
                 token: Optional[str] = Query(None),
-                stored_uid: Optional[str] = Query(None)
+                stored_uid: Optional[str] = Query(None),
+                rt: Optional[str] = Query(None)
                 ):
     """
     Обрабатывает WebSocket подключения, аутентификацию по токену
@@ -233,7 +246,9 @@ async def ws_game(ws: WebSocket, mid: str,
         return
 
     # ❗️ ПРИОРИТЕТ: Сначала проверяем stored_uid (переподключение), потом токен
-    elif stored_uid: # ❗️❗️❗️ ИСПРАВЛЕНИЕ: Логика реконнекта имеет ПРИОРИТЕТ
+    # Реконнект по uid разрешён только с подписью сервера (rt), выданной при входе по токену.
+    # Раньше хватало одного Telegram ID — любой мог зайти в партию за другого игрока.
+    elif stored_uid and check_reconnect_token(mid, stored_uid, rt):
         print(f"[WS Auth] Попытка реконнекта с uid={stored_uid}")
 
         # ✅ ЗАЩИТА: Проверяем частоту реконнектов (анти-спам)
@@ -307,11 +322,16 @@ async def ws_game(ws: WebSocket, mid: str,
             await db_release(conn) # ❗️ ИСПРАВЛЕНО: Использован правильный метод освобождения соединения
 
     else:
+        if stored_uid:
+            print(f"[SECURITY] Реконнект к {mid} с uid={stored_uid} без валидной подписи — подключаю как наблюдателя.")
         print(f"[WS Auth] Подключение без токена к {mid} (наблюдатель).")
 
+    reconnect_token = None
     if not uid:
         uid = f"spectator_{uuid.uuid4().hex[:4]}"
         my_color = None
+    else:
+        reconnect_token = make_reconnect_token(mid, uid)
     # --- КОНЕЦ АУТЕНТИФИКАЦИИ ---
 
     socket_secret_token = uuid.uuid4().hex
@@ -408,46 +428,68 @@ async def ws_game(ws: WebSocket, mid: str,
     },
     "my_color": my_color,
     "token": socket_secret_token,
-    "uid_for_storage": uid, # ❗️❗️❗️ ИСПРАВЛЕНИЕ: Отправляем UID для реконнекта
+    "uid_for_storage": uid if reconnect_token else None,
+    "reconnect_token": reconnect_token,
     "white_player": white_player_snap,
     "black_player": black_player_snap
     }))
 
-    async def _try_lock_stakes():
-        """Асинхронная функция."""
-        conn = await db_connect()
-        try:
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-            row = await conn.fetchrow("SELECT stake_cents FROM games WHERE match_id=$1", match.id)
-            if not row: return
-
-            stake = int(row['stake_cents'] or 0)
-            if stake <= 0: return
-            if match.stake_locked_white and match.stake_locked_black: return
-            if not (match.white_tg and match.black_tg): return
-
-            # ✅ ИСПРАВЛЕНИЕ: Блокируем средства только один раз при подключении обоих игроков
-            if not match.stake_locked_white:
+    async def _try_lock_stakes() -> bool:
+        """
+        Блокирует ставки обоих игроков. Возвращает True, только если обе ставки
+        заблокированы (или ставки нет). При False партию начинать нельзя.
+        """
+        async with match.stake_mutex:  # два сокета не должны блокировать одновременно
+            if match.stake_locked_white and match.stake_locked_black:
+                return True
+            try:
+                conn = await db_connect()
                 try:
-                    await wallet_lock(match.white_tg, stake, match.id, "stake_lock") # ❗️ await
+                    row = await conn.fetchrow("SELECT stake_cents FROM games WHERE match_id=$1", match.id)
+                    if not row:
+                        return False
+                    stake = int(row['stake_cents'] or 0)
+                    if stake <= 0:
+                        return True
+                    if not (match.white_tg and match.black_tg):
+                        return False
+
+                    # Матч мог быть заново загружен из БД (рестарт, вытеснение из кэша):
+                    # флаги в памяти сброшены, но блокировка в wallet_tx уже есть.
+                    locked_rows = await conn.fetch(
+                        "SELECT tg_id FROM wallet_tx WHERE match_id=$1 AND kind='stake_lock' AND status='completed'",
+                        match.id
+                    )
+                    already_locked = {r['tg_id'] for r in locked_rows}
+                finally:
+                    await db_release(conn)
+
+                if match.white_tg in already_locked:
                     match.stake_locked_white = True
-                except Exception as e:
-                    print(f"[WALLET] Не удалось залочить ставку у белых: {e}")
-                    await ws.send_text(json.dumps({"type":"error","message":"insufficient_funds_white"}))
-                    return
-            if not match.stake_locked_black:
-                try:
-                    await wallet_lock(match.black_tg, stake, match.id, "stake_lock") # ❗️ await
+                if match.black_tg in already_locked:
                     match.stake_locked_black = True
-                except Exception as e:
-                    print(f"[WALLET] Не удалось залочить ставку у черных: {e}")
-                    await ws.send_text(json.dumps({"type":"error","message":"insufficient_funds_black"}))
-                    return
-            print(f"[WALLET] Ставки залочены для матча {match.id}: {stake}c x2")
-        except Exception as e:
-            print(f"[WALLET] Ошибка try_lock_stakes: {e}")
-        finally:
-            await conn.close()
+
+                for color in ('white', 'black'):
+                    flag = f"stake_locked_{color}"
+                    if getattr(match, flag):
+                        continue
+                    tg_id = match.white_tg if color == 'white' else match.black_tg
+                    try:
+                        await wallet_lock(tg_id, stake, match.id, "stake_lock")
+                        setattr(match, flag, True)
+                    except Exception as e:
+                        if "stake_already_locked" in str(e):
+                            setattr(match, flag, True)
+                            continue
+                        print(f"[WALLET] Не удалось заблокировать ставку ({color}) в матче {match.id}: {e}")
+                        match.stake_lock_failed_color = color
+                        return False
+
+                print(f"[WALLET] Ставки заблокированы для матча {match.id}: {stake}c x2")
+                return True
+            except Exception as e:
+                print(f"[WALLET] Ошибка try_lock_stakes: {e}")
+                return False
 
     # ✅ ИСПРАВЛЕНО: Логика старта игры - проверяем что оба игрока назначены И подключены
     # Особая обработка для игр с ботом
@@ -467,13 +509,15 @@ async def ws_game(ws: WebSocket, mid: str,
     if both_players_assigned and both_players_connected and not match.ended:
         print(f"[WS Start] Оба игрока подключены к {match.id}")
 
-        # Блокируем ставки только один раз
-        if not match.stake_locked_white or not match.stake_locked_black:
-            await _try_lock_stakes()
+        # Блокируем ставки. Без заблокированных ставок партию не начинаем:
+        # иначе проигравший мог бы уйти в минус, а победитель получить деньги «из воздуха».
+        stakes_ok = await _try_lock_stakes()
+        if not stakes_ok and not match.ended:
+            await _abort_match(match, reason="insufficient_funds", bot_instance=bot, matches_dict=ACTIVE_MATCHES_IN_MEMORY)
 
         # ✅ КРИТИЧНО: Запускаем game_loop ТОЛЬКО ОДИН РАЗ
         should_start_game = False
-        if not match.is_running:
+        if stakes_ok and not match.ended and not match.is_running:
             if not match.game_loop_task or match.game_loop_task.done():
                 should_start_game = True
                 print(f"[WS Start] Условия для старта выполнены: is_running={match.is_running}, task_exists={match.game_loop_task is not None}, task_done={match.game_loop_task.done() if match.game_loop_task else 'N/A'}")
@@ -638,7 +682,11 @@ async def ws_game(ws: WebSocket, mid: str,
                     if match.fen == "startpos": board.set_fen(chess.STARTING_FEN)
                     else: board.set_fen(match.fen)
 
-                    move_uci = f"{move_from}{move_to}{data.get('promotion', '')}"
+                    promotion = (data.get('promotion') or '').lower()
+                    if promotion not in ('', 'q', 'r', 'b', 'n'):
+                        await ws.close(code=1008, reason="Invalid promotion")
+                        break
+                    move_uci = f"{move_from}{move_to}{promotion}"
                     move = chess.Move.from_uci(move_uci)
 
                     # ✅ ЗАЩИТА: Проверяем легальность хода
@@ -699,7 +747,7 @@ async def ws_game(ws: WebSocket, mid: str,
                 except Exception as e:
                     print(f"[WS Move] Ошибка обновления PGN в БД: {e}")
                 finally:
-                    await conn.close()
+                    await db_release(conn)
 
                 # ✅ Формируем историю ходов для отправки клиенту
                 import re
@@ -712,7 +760,7 @@ async def ws_game(ws: WebSocket, mid: str,
                     "type": "move",
                     "from": move_from,
                     "to": move_to,
-                    "promotion": data.get('promotion', 'q'),
+                    "promotion": promotion or "q",
                     "fen": match.fen,
                     "turn": match.turn,
                     "history": history
@@ -791,7 +839,7 @@ async def ws_game(ws: WebSocket, mid: str,
                             try:
                                 await conn.execute("UPDATE games SET pgn=$1, fen=$2 WHERE match_id=$3", match.pgn, match.fen, match.id)
                             finally:
-                                await conn.close()
+                                await db_release(conn)
 
                             # ✅ ИСПРАВЛЕНИЕ: Отправляем ХОД с from/to для правильного отображения
                             move_from = bot_move_uci[:2]
@@ -1302,7 +1350,7 @@ async def ws_game(ws: WebSocket, mid: str,
                             print(f"[Mouse Telemetry] Error saving stats: {e}")
                         finally:
                             if conn_mouse:
-                                await conn_mouse.close()
+                                await db_release(conn_mouse)
                     continue
 
                 if event == "blur":

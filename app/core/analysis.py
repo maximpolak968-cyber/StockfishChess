@@ -239,7 +239,7 @@ async def _update_suspicion_score(match_id: str, bot_instance):
         async def _get_player_history(tg_id: str) -> dict:
             """Возвращает статистику игрока для контекста."""
             total_games = await conn.fetchval(
-                "SELECT COUNT(*) FROM games WHERE (white_tg_id=$1 OR black_tg_id=$1) AND result IS NOT NULL",
+                "SELECT COUNT(*) FROM games WHERE (white_tg_id=$1 OR black_tg_id=$1) AND result IS NOT NULL AND result <> 'aborted'",
                 tg_id
             )
 
@@ -512,7 +512,7 @@ async def analyze_job(match_id, pgn_str, bot_instance):
             # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
             await conn_status.execute("UPDATE analysis_queue SET status='processing' WHERE match_id=$1", match_id)
         finally:
-            await conn_status.close()
+            await db_release(conn_status)
 
         white_cpl, black_cpl, move_cpl_data = await analyze_game_cpl(pgn_str) 
 
@@ -536,7 +536,7 @@ async def analyze_job(match_id, pgn_str, bot_instance):
                     )
                     print(f"[Analyzer] Обновлено {len(update_data)} CPL-записей в 'game_moves' для {match_id}.")
                 finally:
-                    await conn_cpl.close()
+                    await db_release(conn_cpl)
             except Exception as e:
                 print(f"!!! Ошибка обновления CPL в 'game_moves': {e}")
 
@@ -553,7 +553,7 @@ async def analyze_job(match_id, pgn_str, bot_instance):
                 status, white_cpl, black_cpl, match_id
             )
         finally:
-            await conn_status.close()
+            await db_release(conn_status)
 
     except Exception as e:
         print(f"[Analyzer] Сбой задачи {match_id}: {e}")
@@ -563,7 +563,7 @@ async def analyze_job(match_id, pgn_str, bot_instance):
                 # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
                 await conn_err.execute("UPDATE analysis_queue SET status='error' WHERE match_id=$1", match_id)
             finally:
-                await conn_err.close()
+                await db_release(conn_err)
         except: pass
 
 async def build_player_profile(tg_id: str) -> Optional[Dict]:
@@ -575,7 +575,7 @@ async def build_player_profile(tg_id: str) -> Optional[Dict]:
     try:
         # 1. Общая статистика игрока
         total_games = await conn.fetchval(
-            "SELECT COUNT(*) FROM games WHERE (white_tg_id=$1 OR black_tg_id=$1) AND result IS NOT NULL AND is_bot_game = FALSE",
+            "SELECT COUNT(*) FROM games WHERE (white_tg_id=$1 OR black_tg_id=$1) AND result IS NOT NULL AND result <> 'aborted' AND is_bot_game = FALSE",
             tg_id
         )
 
