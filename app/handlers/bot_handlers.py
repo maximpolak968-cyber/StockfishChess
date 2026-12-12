@@ -592,6 +592,31 @@ async def cb_wallet_start_deposit(m: types.Message, state: FSMContext):
     await m.answer(f"➕ Введите сумму пополнения в долларах (минимум {_to_usd(MIN_DEPOSIT_CENTS)}). Пример: <code>15</code>")
     await state.set_state(FSMStates.waiting_for_deposit_amount)
 
+async def create_deposit_request(user_id: str, cents: int) -> dict:
+    """Ядро заявки на пополнение (бот и Mini App)."""
+    if cents < MIN_DEPOSIT_CENTS:
+        return {"ok": False, "error": "min_deposit", "min_cents": MIN_DEPOSIT_CENTS}
+    txid = await create_tx(user_id, "deposit", cents, status="pending", comment="payment_pending")
+    if ADMIN_TG_ID:
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="✅ Зачислить", callback_data=f"adm_dep_ok_{txid}"),
+            InlineKeyboardButton(text="❌ Отклонить", callback_data=f"adm_dep_no_{txid}")
+        ]])
+        try:
+            await bot.send_message(
+                int(ADMIN_TG_ID),
+                f"💳 <b>Новая заявка на пополнение</b>\n"
+                f"User: <code>{user_id}</code>\n"
+                f"Сумма: {_to_usd(cents)}\n"
+                f"ID: <code>{txid}</code>\n\n"
+                f"👉 Отправьте игроку ссылку на оплату через платёжный сервис",
+                reply_markup=kb
+            )
+        except Exception as e:
+            print(f"[Wallet] Не удалось уведомить админа о пополнении {txid}: {e}")
+    return {"ok": True, "txid": txid, "cents": cents}
+
+
 @router.message(FSMStates.waiting_for_deposit_amount)
 async def on_deposit_amount(m: types.Message, state: FSMContext):
     txt = m.text.strip().replace(",", ".")
@@ -605,32 +630,15 @@ async def on_deposit_amount(m: types.Message, state: FSMContext):
         await m.answer(f"Минимум для пополнения: {_to_usd(MIN_DEPOSIT_CENTS)}")
         return
 
-    user_id = str(m.from_user.id)
-    txid = await create_tx(user_id, "deposit", cents, status="pending", comment="payment_pending")
     await state.clear()
-
+    res = await create_deposit_request(str(m.from_user.id), cents)
     await m.answer(
         f"✅ Заявка на пополнение создана.\n"
-        f"ID: <code>{txid}</code>\n"
+        f"ID: <code>{res['txid']}</code>\n"
         f"Сумма: <b>{_to_usd(cents)}</b>\n\n"
         f"🔗 Платёжная ссылка будет отправлена администратором.\n"
         f"После оплаты средства автоматически зачислятся на ваш баланс."
     )
-
-    if ADMIN_TG_ID:
-        kb = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="✅ Зачислить", callback_data=f"adm_dep_ok_{txid}"),
-            InlineKeyboardButton(text="❌ Отклонить", callback_data=f"adm_dep_no_{txid}")
-        ]])
-        await bot.send_message(
-            int(ADMIN_TG_ID),
-            f"💳 <b>Новая заявка на пополнение</b>\n"
-            f"User: <code>{user_id}</code>\n"
-            f"Сумма: {_to_usd(cents)}\n"
-            f"ID: <code>{txid}</code>\n\n"
-            f"👉 Отправьте игроку ссылку на оплату через платёжный сервис",
-            reply_markup=kb
-        )
 
 
 @router.message(Command("withdraw"))
@@ -639,10 +647,41 @@ async def cb_wallet_start_withdraw(m: types.Message, state: FSMContext):
     await m.answer(f"➖ Введите сумму вывода в долларах (минимум {_to_usd(MIN_WITHDRAW_CENTS)}). Доступно: {_to_usd(bal)}")
     await state.set_state(FSMStates.waiting_for_withdraw_amount)
 
+async def create_withdraw_request(user_id: str, cents: int) -> dict:
+    """Ядро заявки на вывод (бот и Mini App): замораживает сумму и уведомляет админа."""
+    if cents < MIN_WITHDRAW_CENTS:
+        return {"ok": False, "error": "min_withdraw", "min_cents": MIN_WITHDRAW_CENTS}
+    bal, _ = await get_balance(user_id)
+    if bal < cents:
+        return {"ok": False, "error": "insufficient_funds", "balance_cents": bal}
+    try:
+        await wallet_lock(user_id, cents, match_id=None, comment="withdraw_lock")
+    except Exception as e:
+        return {"ok": False, "error": "lock_failed", "detail": str(e)}
+    txid = await create_tx(user_id, "withdraw", cents, status="pending", comment="payout_pending")
+    if ADMIN_TG_ID:
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="✅ Выплачено", callback_data=f"adm_wd_ok_{txid}"),
+            InlineKeyboardButton(text="❌ Отклонить", callback_data=f"adm_wd_no_{txid}")
+        ]])
+        try:
+            await bot.send_message(
+                int(ADMIN_TG_ID),
+                f"🏧 <b>Заявка на вывод</b>\n"
+                f"User: <code>{user_id}</code>\n"
+                f"Сумма: {_to_usd(cents)}\n"
+                f"ID: <code>{txid}</code>\n\n"
+                f"👉 Свяжитесь с игроком для уточнения платёжных данных и выполните вывод через платёжный сервис",
+                reply_markup=kb
+            )
+        except Exception as e:
+            print(f"[Wallet] Не удалось уведомить админа о выводе {txid}: {e}")
+    return {"ok": True, "txid": txid, "cents": cents}
+
+
 @router.message(FSMStates.waiting_for_withdraw_amount)
 async def on_withdraw_amount(m: types.Message, state: FSMContext):
     user_id = str(m.from_user.id)
-    bal, _ = await get_balance(user_id)
     txt = m.text.strip().replace(",", ".")
     try:
         usd = float(txt)
@@ -653,42 +692,23 @@ async def on_withdraw_amount(m: types.Message, state: FSMContext):
     if cents < MIN_WITHDRAW_CENTS:
         await m.answer(f"Минимум для вывода: {_to_usd(MIN_WITHDRAW_CENTS)}")
         return
-    if bal < cents:
-        await m.answer("Недостаточно средств на балансе.")
-        return
 
+    res = await create_withdraw_request(user_id, cents)
+    if not res["ok"]:
+        if res["error"] == "insufficient_funds":
+            await m.answer("Недостаточно средств на балансе.")
+        else:
+            await state.clear()
+            await m.answer(f"Ошибка: {res.get('detail', res['error'])}")
+        return
     await state.clear()
-
-    try:
-        await wallet_lock(user_id, cents, match_id=None, comment="withdraw_lock")
-    except Exception as e:
-        await m.answer(f"Ошибка: {e}")
-        return
-
-    txid = await create_tx(user_id, "withdraw", cents, status="pending", comment="payout_pending")
-
     await m.answer(
         f"✅ Заявка на вывод создана.\n"
-        f"ID: <code>{txid}</code>\n"
+        f"ID: <code>{res['txid']}</code>\n"
         f"Сумма: <b>{_to_usd(cents)}</b>\n\n"
         f"💰 Средства заморожены на вашем балансе.\n"
         f"Администратор свяжется с вами для уточнения платёжных данных и выполнит вывод."
     )
-
-    if ADMIN_TG_ID:
-        kb = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="✅ Выплачено", callback_data=f"adm_wd_ok_{txid}"),
-            InlineKeyboardButton(text="❌ Отклонить", callback_data=f"adm_wd_no_{txid}")
-        ]])
-        await bot.send_message(
-            int(ADMIN_TG_ID),
-            f"🏧 <b>Заявка на вывод</b>\n"
-            f"User: <code>{user_id}</code>\n"
-            f"Сумма: {_to_usd(cents)}\n"
-            f"ID: <code>{txid}</code>\n\n"
-            f"👉 Свяжитесь с игроком для уточнения платёжных данных и выполните вывод через платёжный сервис",
-            reply_markup=kb
-        )
 
 @router.message(Command("tx"))
 async def cmd_tx(m: types.Message):
@@ -967,6 +987,70 @@ async def cb_copy_invite_link(c: types.CallbackQuery):
 
     await c.answer("✅ Ссылка отправлена!", show_alert=False)
 
+INVITE_TIME_DATA = {
+    "bullet_1_0": (180, 0, "Блиц (3+0)"),
+    "blitz_3_0": (180, 0, "Блиц (3+0)"),
+    "blitz_5_0": (300, 0, "Блиц (5+0)"),
+    "rapid_10_0": (600, 0, "Рапид (10+0)"),
+    "rapid_15_10": (900, 10, "Рапид (15+10)"),
+    "classical_30_0": (1800, 0, "Классика (30+0)")
+}
+
+
+async def create_invite(user_id: str, time_code: str, stake_cents: int) -> dict:
+    """Ядро создания вызова другу (бот и Mini App). Создатель играет чёрными."""
+    if time_code not in INVITE_TIME_DATA:
+        return {"ok": False, "error": "bad_time"}
+    if stake_cents < 0 or (0 < stake_cents < 50):
+        return {"ok": False, "error": "bad_stake"}
+    base_sec, inc_sec, time_name = INVITE_TIME_DATA[time_code]
+
+    if stake_cents > 0:
+        balance, _ = await get_balance(user_id)
+        if balance < stake_cents:
+            return {"ok": False, "error": "insufficient_funds", "balance_cents": balance}
+
+    conn = await db_connect()
+    try:
+        existing = await conn.fetchrow(
+            "SELECT match_id FROM games WHERE black_tg_id = $1 AND result IS NULL AND white_tg_id IS NULL",
+            user_id
+        )
+    finally:
+        await db_release(conn)
+    if existing:
+        return {"ok": False, "error": "invite_exists", "match_id": existing["match_id"]}
+
+    match_id = uuid.uuid4().hex[:8]
+    white_token = uuid.uuid4().hex
+    black_token = uuid.uuid4().hex
+    conn = await db_connect()
+    try:
+        await conn.execute(
+            """INSERT INTO games
+               (match_id, white_tg_id, black_tg_id, base_sec, inc_sec, stake_cents, white_token, black_token, ts_start)
+               VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, NOW())""",
+            match_id, user_id, base_sec, inc_sec, stake_cents, white_token, black_token
+        )
+    finally:
+        await db_release(conn)
+
+    invite_data = {
+        "match_id": match_id, "creator_id": user_id, "creator_color": "black",
+        "time_control": time_code, "stake_cents": stake_cents,
+        "base_sec": base_sec, "inc_sec": inc_sec,
+        "white_token": white_token, "black_token": black_token
+    }
+    from app.instances import redis
+    await redis.setex(f"invite:{white_token}", 3600, json.dumps(invite_data))
+    invite_link = f"https://t.me/{BOT_USERNAME}?start=join_{white_token}"
+    await redis.setex(f"invite_link:{user_id}", 600, invite_link)
+    print(f"[Invite] Игрок {user_id} создал игру {match_id} (играет Черными, время {time_name}, ставка ${stake_cents/100:.2f})")
+    return {"ok": True, "match_id": match_id, "link": invite_link, "time_name": time_name,
+            "stake_cents": stake_cents, "black_token": black_token,
+            "creator_link": game_link(match_id, token=black_token)}
+
+
 @router.callback_query(F.data.startswith("invite_stake_"))
 async def cb_invite_stake(c: types.CallbackQuery):
     """Обработчик выбора ставки для приглашения"""
@@ -976,137 +1060,56 @@ async def cb_invite_stake(c: types.CallbackQuery):
     stake_cents = int(parts[-1])
     user_id = str(c.from_user.id)
 
-    # --- Обновить создание игры с учетом ставки ---
-    time_data = {
-        "bullet_1_0": (180, 0, "Блиц (3+0)"), # Изменено с "Пуля (1+0)" на "Блиц (3+0)" для соответствия
-        "blitz_3_0": (180, 0, "Блиц (3+0)"), # Добавлено для полноты
-        "blitz_5_0": (300, 0, "Блиц (5+0)"),
-        "rapid_10_0": (600, 0, "Рапид (10+0)"),
-        "rapid_15_10": (900, 10, "Рапид (15+10)"),
-        "classical_30_0": (1800, 0, "Классика (30+0)")
-    }
-
-    if time_code not in time_data:
-        await c.message.edit_text("❌ Неверный выбор времени. Попробуйте /invite снова.")
-        return
-
-    base_sec, inc_sec, time_name = time_data[time_code]
-
-    # Проверяем баланс если есть ставка
-    if stake_cents > 0:
-        conn_balance = await db_connect()
-        try:
-            row = await conn_balance.fetchrow("SELECT balance_cents FROM users WHERE tg_id=$1", user_id)
-            balance = int(row['balance_cents']) if row else 0
-            if balance < stake_cents:
-                await c.message.edit_text(
-                    f"❌ Недостаточно средств для ставки ${stake_cents/100:.2f}\n"
-                    f"Ваш баланс: ${balance/100:.2f}\n\n"
-                    "Пополните кошелек командой /wallet",
-                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                        [InlineKeyboardButton(text="💰 Кошелек", callback_data="cmd_wallet"),
-                         InlineKeyboardButton(text="🔙 Назад", callback_data="cmd_invite")]
-                    ])
-                )
-                return
-        finally:
-            await db_release(conn_balance)
-
-    # Создаём игру в БД
-    match_id = uuid.uuid4().hex[:8]
-    # ✅ ИСПРАВЛЕНИЕ: Генерируем токены сразу
-    white_token = uuid.uuid4().hex
-    black_token = uuid.uuid4().hex
-
     try:
-        # Проверяем, нет ли уже активного приглашения от этого игрока
-        conn_check = await db_connect()
-        try:
-            existing = await conn_check.fetchrow(
-                "SELECT match_id FROM games WHERE black_tg_id = $1 AND result IS NULL AND white_tg_id IS NULL", # ✅ ИСПРАВЛЕНИЕ: Добавлено white_tg_id IS NULL
-                user_id
-            )
-            if existing:
-                await c.message.edit_text(
-                    f"⚠️ У вас уже есть активное приглашение (игра {existing['match_id']}).\n"
-                    "Дождитесь, пока соперник присоединится, или отмените его командой /cancel.",
-                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                        [InlineKeyboardButton(text="🔙 Назад", callback_data="cmd_invite")] # Было cmd_start
-                    ])
-                )
-                return
-        except Exception as e:
-            print(f"[TG] Ошибка /invite check existing: {e}")
-        finally:
-            await db_release(conn_check)
-
-        conn = await db_connect()
-        try:
-            await conn.execute(
-                """INSERT INTO games
-                   (match_id, white_tg_id, black_tg_id, base_sec, inc_sec, stake_cents, white_token, black_token, ts_start)
-                   VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, NOW())""",
-                match_id, user_id, base_sec, inc_sec, stake_cents, white_token, black_token
-            )
-        except Exception as e:
-             print(f"[TG] Ошибка /invite create game: {e}")
-             await c.message.edit_text(f"Ошибка создания игры: {e}")
-             return
-        finally:
-            await db_release(conn)
-
-        # --- Информация для Redis ---
-        # Создатель играет ЧЕРНЫМИ (будет приглашать друга на белых)
-        creator_color = 'black'
-        invite_data = {
-            "match_id": match_id,
-            "creator_id": user_id,
-            "creator_color": creator_color,
-            "time_control": time_code,
-            "stake_cents": stake_cents,
-            "base_sec": base_sec,
-            "inc_sec": inc_sec,
-            "white_token": white_token,  # ✅ Сохраняем токены в Redis
-            "black_token": black_token
-        }
-
-        # Сохраняем на 1 час
-        from app.instances import redis
-        await redis.setex(f"invite:{white_token}", 3600, json.dumps(invite_data)) # Используем токен создателя для ключа
-
-        # Формируем ссылку для друга
-        bot_username = BOT_USERNAME
-        invite_link = f"https://t.me/{bot_username}?start=join_{white_token}" # Ссылка будет использовать токен создателя
-
-        # --- Обновить сообщение с информацией о ставке ---
-        stake_text = f"💰 Ставка: ${stake_cents/100:.2f}" if stake_cents > 0 else "🆓 Бесплатная игра"
-        print(f"[Invite] Игрок {user_id} создал игру {match_id} (играет Черными, время {time_name}, ставка ${stake_cents/100:.2f})")
-
-        # Сохраняем ссылку в Redis для копирования
-        from app.instances import redis
-        await redis.setex(f"invite_link:{user_id}", 600, invite_link)
-
-        await c.message.edit_text(
-            f"✅ Игра создана!\n\n"
-            f"🎯 Время: {time_name}\n"
-            f"{stake_text}\n"
-            f"🎨 Вы играете: ЧЁРНЫМИ\n\n"
-            f"📤 Отправьте эту ссылку другу:\n"
-            f"<code>{invite_link}</code>",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="📋 Скопировать ссылку", callback_data=f"copy_invite_link_{match_id}")],
-                [InlineKeyboardButton(text="↩️ Назад", callback_data="cmd_invite")]
-            ])
-        )
-        # Отправляем кнопку для создателя игры
-        my_color_text = "Чёрными" # Создатель всегда играет Черными в этом сценарии
-        kb_creator_play = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=f"♟ Играть {my_color_text} (когда друг примет)", url=game_link(match_id, token=black_token))]
-        ])
-        await c.message.answer("Это ваша кнопка для входа в игру:", reply_markup=kb_creator_play)
+        res = await create_invite(user_id, time_code, stake_cents)
     except Exception as e:
         print(f"[TG] Ошибка /invite create: {e}")
         await c.message.edit_text(f"❌ Ошибка создания игры: {e}")
+        return
+
+    if not res["ok"]:
+        err = res["error"]
+        if err == "bad_time":
+            await c.message.edit_text("❌ Неверный выбор времени. Попробуйте /invite снова.")
+        elif err == "insufficient_funds":
+            await c.message.edit_text(
+                f"❌ Недостаточно средств для ставки ${stake_cents/100:.2f}\n"
+                f"Ваш баланс: ${res['balance_cents']/100:.2f}\n\n"
+                "Пополните кошелек командой /wallet",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="💰 Кошелек", callback_data="cmd_wallet"),
+                     InlineKeyboardButton(text="🔙 Назад", callback_data="cmd_invite")]
+                ])
+            )
+        elif err == "invite_exists":
+            await c.message.edit_text(
+                f"⚠️ У вас уже есть активное приглашение (игра {res['match_id']}).\n"
+                "Дождитесь, пока соперник присоединится, или отмените его командой /cancel.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="🔙 Назад", callback_data="cmd_invite")]
+                ])
+            )
+        else:
+            await c.message.edit_text("❌ Неверная ставка. Попробуйте /invite снова.")
+        return
+
+    stake_text = f"💰 Ставка: ${stake_cents/100:.2f}" if stake_cents > 0 else "🆓 Бесплатная игра"
+    await c.message.edit_text(
+        f"✅ Игра создана!\n\n"
+        f"🎯 Время: {res['time_name']}\n"
+        f"{stake_text}\n"
+        f"🎨 Вы играете: ЧЁРНЫМИ\n\n"
+        f"📤 Отправьте эту ссылку другу:\n"
+        f"<code>{res['link']}</code>",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📋 Скопировать ссылку", callback_data=f"copy_invite_link_{res['match_id']}")],
+            [InlineKeyboardButton(text="↩️ Назад", callback_data="cmd_invite")]
+        ])
+    )
+    kb_creator_play = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="♟ Играть Чёрными (когда друг примет)", url=res["creator_link"])]
+    ])
+    await c.message.answer("Это ваша кнопка для входа в игру:", reply_markup=kb_creator_play)
 
 
 @router.message(Command("new"))
@@ -1623,7 +1626,7 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
     # --- (Конец) Код, если соперник найден ---
 
 
-async def create_bot_game(user_id_str: str, user_name: str) -> tuple[str, str]:
+async def create_bot_game(user_id_str: str, user_name: str, base_sec: int = DEFAULT_GAME_TIME_SECONDS, inc_sec: int = DEFAULT_INCREMENT_SECONDS) -> tuple[str, str]:
     """Вспомогательная функция для создания игры с ботом"""
     # Создаем игру с ботом
     mid = uuid.uuid4().hex[:8]
@@ -1646,7 +1649,7 @@ async def create_bot_game(user_id_str: str, user_name: str) -> tuple[str, str]:
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             ON CONFLICT (match_id) DO NOTHING
             """,
-            mid, white_tg_id, black_tg_id, DEFAULT_GAME_TIME_SECONDS, DEFAULT_INCREMENT_SECONDS, 'startpos', 0, white_token, black_token, True
+            mid, white_tg_id, black_tg_id, base_sec, inc_sec, 'startpos', 0, white_token, black_token, True
         )
         print(f"[Bot Game] Игра {mid} создана: {white_user_id} (Игрок) vs BOT")
     except Exception as e:
@@ -2140,163 +2143,100 @@ async def cmd_community(m: types.Message):
 
 # --- Match Confirmation Handlers ---
 
-@router.callback_query(F.data.startswith("match_confirm_"))
-async def handle_match_confirm(callback: types.CallbackQuery):
-    """Обработчик подтверждения участия в матче"""
-    await callback.answer()
-
-    match_id = callback.data.split("match_confirm_")[1]
-    user_id = str(callback.from_user.id)
-
+async def confirm_match(match_id: str, user_id: str) -> dict:
+    """Ядро согласия на найденный матч (бот и Mini App).
+    status: expired | not_yours | waiting | started"""
     from app.instances import redis as redis_client
     match_confirm_key = f"match_confirm:{match_id}"
-
-    # Получаем данные подтверждения
     confirm_data_str = await redis_client.get(match_confirm_key)
     if not confirm_data_str:
-        await callback.message.edit_text("⏰ Время на подтверждение истекло. Матч отменен.")
-        return
-
+        return {"status": "expired"}
     confirm_data = json.loads(confirm_data_str)
     white_id = confirm_data["white_id"]
     black_id = confirm_data["black_id"]
-
-    # Определяем цвет игрока
     if user_id == white_id:
         confirm_data["white_confirmed"] = True
-        color_text = "Белые"
+        color = "white"
     elif user_id == black_id:
         confirm_data["black_confirmed"] = True
-        color_text = "Чёрные"
+        color = "black"
     else:
-        await callback.message.edit_text("❌ Это не ваш матч")
-        return
+        return {"status": "not_yours"}
 
-    # Сохраняем обновленные данные
     await redis_client.setex(match_confirm_key, 300, json.dumps(confirm_data))
+    if not (confirm_data["white_confirmed"] and confirm_data["black_confirmed"]):
+        return {"status": "waiting", "color": color}
 
-    # Обновляем сообщение игрока
-    await callback.message.edit_text(
-        f"✅ <b>Вы согласились!</b>\n\n"
-        f"🎨 Ваш цвет: {color_text}\n"
-        f"⏳ Ожидаем согласия соперника...",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="❌ Отменить", callback_data=f"match_decline_{match_id}")
-        ]])
-    )
+    # Оба согласны — поднимаем Match и раздаём ссылки
+    white_token = confirm_data["white_token"]
+    black_token = confirm_data["black_token"]
+    stake_cents = confirm_data["stake_cents"]
+    white_link = game_link(match_id, white_token)
+    black_link = game_link(match_id, black_token)
+    stake_text = f"💰 Ставка: ${stake_cents/100:.2f}" if stake_cents > 0 else "🆓 Бесплатная игра"
 
-    # Проверяем, подтвердили ли оба игрока
-    if confirm_data["white_confirmed"] and confirm_data["black_confirmed"]:
-        # ✅ ОБА ПОДТВЕРДИЛИ - СОЗДАЕМ MATCH ОБЪЕКТ И ЗАПУСКАЕМ ИГРУ
-        white_token = confirm_data["white_token"]
-        black_token = confirm_data["black_token"]
-        stake_cents = confirm_data["stake_cents"]
+    from app.handlers.web_handlers import ACTIVE_MATCHES_IN_MEMORY
+    from app.game.logic import load_match_from_db
+    from app.core.game_store import load_game_state
+    game_row = await load_match_from_db(match_id)
+    if game_row:
+        store_data = await load_game_state(match_id)
+        match = Match.from_db_data(match_id, game_row, store_data)
+        ACTIVE_MATCHES_IN_MEMORY[match_id] = match
+        print(f"[Match Confirm] Match объект создан для {match_id}")
 
-        white_link = game_link(match_id, white_token)
-        black_link = game_link(match_id, black_token)
-
-        stake_text = f"💰 Ставка: ${stake_cents/100:.2f}" if stake_cents > 0 else "🆓 Бесплатная игра"
-
-        # ✅ КРИТИЧНО: Создаём Match объект из БД
-        from app.handlers.web_handlers import ACTIVE_MATCHES_IN_MEMORY
-        from app.game.logic import load_match_from_db
-        from app.game.state import Match
-        from app.core.game_store import load_game_state
-
-        game_row = await load_match_from_db(match_id)
-        if game_row:
-            store_data = await load_game_state(match_id)
-            match = Match.from_db_data(match_id, game_row, store_data)
-            ACTIVE_MATCHES_IN_MEMORY[match_id] = match
-            print(f"[Match Confirm] Match объект создан для {match_id}")
-
+    for pid, link, label in ((white_id, white_link, "Белыми ⚪️"), (black_id, black_link, "Чёрными ⚫️")):
         try:
-            # Кнопка для белых
-            kb_white = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="♟️ Играть Белыми", url=white_link)]
+            kb = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text=f"♟️ Играть {label.split()[0]}", url=link)]
             ])
             await bot.send_message(
-                int(white_id),
+                int(pid),
                 f"✅ <b>ОБА ИГРОКА СОГЛАСНЫ!</b>\n\n"
                 f"━━━━━━━━━━━━━━━━━━\n"
                 f"🎮 Игра началась!\n"
-                f"🎨 Вы играете: <b>Белыми ⚪️</b>\n"
+                f"🎨 Вы играете: <b>{label}</b>\n"
                 f"{stake_text}\n"
                 f"🆔 ID игры: <code>{match_id}</code>\n"
                 f"━━━━━━━━━━━━━━━━━━\n\n"
                 f"👇 Нажмите кнопку ниже для входа:",
-                reply_markup=kb_white
+                reply_markup=kb
             )
         except Exception as e:
-            print(f"[Match Confirm] Ошибка отправки белым: {e}")
+            print(f"[Match Confirm] Ошибка отправки {pid}: {e}")
 
-        try:
-            # Кнопка для черных
-            kb_black = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="♟️ Играть Чёрными", url=black_link)]
-            ])
-            await bot.send_message(
-                int(black_id),
-                f"✅ <b>ОБА ИГРОКА СОГЛАСНЫ!</b>\n\n"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"🎮 Игра началась!\n"
-                f"🎨 Вы играете: <b>Чёрными ⚫️</b>\n"
-                f"{stake_text}\n"
-                f"🆔 ID игры: <code>{match_id}</code>\n"
-                f"━━━━━━━━━━━━━━━━━━\n\n"
-                f"👇 Нажмите кнопку ниже для входа:",
-                reply_markup=kb_black
-            )
-        except Exception as e:
-            print(f"[Match Confirm] Ошибка отправки черным: {e}")
+    await redis_client.delete(match_confirm_key)
+    # Отметка «оба согласны»: по ней Mini App отличает начатую партию от просроченного подтверждения
+    await redis_client.setex(f"match_ready:{match_id}", 1800, "1")
+    print(f"[Match Confirm] Матч {match_id} подтвержден обоими игроками")
+    return {"status": "started", "color": color,
+            "link": white_link if color == "white" else black_link}
 
-        # Удаляем данные подтверждения
-        await redis_client.delete(match_confirm_key)
 
-        print(f"[Match Confirm] Матч {match_id} подтвержден обоими игроками")
-
-@router.callback_query(F.data.startswith("match_decline_"))
-async def handle_match_decline(callback: types.CallbackQuery):
-    """Обработчик отклонения матча"""
-    await callback.answer()
-
-    match_id = callback.data.split("match_decline_")[1]
-    user_id = str(callback.from_user.id)
-
+async def decline_match(match_id: str, user_id: str, decliner_name: str) -> dict:
+    """Ядро отказа от найденного матча (бот и Mini App).
+    status: expired | not_yours | declined"""
     from app.instances import redis as redis_client
     match_confirm_key = f"match_confirm:{match_id}"
-
-    # Получаем данные подтверждения
     confirm_data_str = await redis_client.get(match_confirm_key)
     if not confirm_data_str:
-        await callback.message.edit_text("⏰ Матч уже отменен или завершен.")
-        return
-
+        return {"status": "expired"}
     confirm_data = json.loads(confirm_data_str)
     white_id = confirm_data["white_id"]
     black_id = confirm_data["black_id"]
     stake_cents = confirm_data["stake_cents"]
-
-    # Определяем, кто отклонил
     if user_id == white_id:
-        decliner_name = callback.from_user.full_name
         opponent_id = black_id
     elif user_id == black_id:
-        decliner_name = callback.from_user.full_name
         opponent_id = white_id
     else:
-        await callback.message.edit_text("❌ Это не ваш матч")
-        return
+        return {"status": "not_yours"}
 
-    # ✅ ОТМЕНЯЕМ МАТЧ
-    # 1. Возвращаем деньги обоим игрокам
     if stake_cents > 0:
         from app.core.wallet import wallet_unlock
         try:
-            # Разблокируем ставки (если они были заблокированы)
             conn = await db_connect()
             try:
-                # Проверяем, были ли заблокированы ставки
                 locks = await conn.fetch(
                     "SELECT tg_id FROM wallet_tx WHERE match_id=$1 AND kind='stake_lock' AND status='completed'",
                     match_id
@@ -2308,23 +2248,14 @@ async def handle_match_decline(callback: types.CallbackQuery):
         except Exception as e:
             print(f"[Match Decline] Ошибка возврата ставок: {e}")
 
-    # 2. Удаляем игру из БД
     conn = await db_connect()
     try:
         await conn.execute("DELETE FROM games WHERE match_id=$1", match_id)
     finally:
         await db_release(conn)
-
-    # 3. Удаляем из Redis
     await redis_client.delete(match_confirm_key)
     from app.core.game_store import delete_game_state
     await delete_game_state(match_id)
-
-    # 4. Уведомляем игроков
-    await callback.message.edit_text(
-        f"❌ <b>Матч отменен</b>\n\n"
-        f"Вы отклонили участие в игре."
-    )
 
     try:
         await bot.send_message(
@@ -2335,8 +2266,45 @@ async def handle_match_decline(callback: types.CallbackQuery):
         )
     except Exception as e:
         print(f"[Match Decline] Ошибка уведомления оппонента: {e}")
-
     print(f"[Match Decline] Матч {match_id} отменен игроком {user_id}")
+    return {"status": "declined"}
+
+
+@router.callback_query(F.data.startswith("match_confirm_"))
+async def handle_match_confirm(callback: types.CallbackQuery):
+    """Обработчик подтверждения участия в матче"""
+    await callback.answer()
+    match_id = callback.data.split("match_confirm_")[1]
+    res = await confirm_match(match_id, str(callback.from_user.id))
+    if res["status"] == "expired":
+        await callback.message.edit_text("⏰ Время на подтверждение истекло. Матч отменен.")
+        return
+    if res["status"] == "not_yours":
+        await callback.message.edit_text("❌ Это не ваш матч")
+        return
+    color_text = "Белые" if res["color"] == "white" else "Чёрные"
+    await callback.message.edit_text(
+        f"✅ <b>Вы согласились!</b>\n\n"
+        f"🎨 Ваш цвет: {color_text}\n"
+        + ("⏳ Ожидаем согласия соперника..." if res["status"] == "waiting" else "🎮 Игра началась — ссылка ниже."),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="❌ Отменить", callback_data=f"match_decline_{match_id}")
+        ]]) if res["status"] == "waiting" else None
+    )
+
+
+@router.callback_query(F.data.startswith("match_decline_"))
+async def handle_match_decline(callback: types.CallbackQuery):
+    """Обработчик отклонения матча"""
+    await callback.answer()
+    match_id = callback.data.split("match_decline_")[1]
+    res = await decline_match(match_id, str(callback.from_user.id), callback.from_user.full_name)
+    if res["status"] == "expired":
+        await callback.message.edit_text("⏰ Матч уже отменен или завершен.")
+    elif res["status"] == "not_yours":
+        await callback.message.edit_text("❌ Это не ваш матч")
+    else:
+        await callback.message.edit_text("❌ <b>Матч отменен</b>\n\nВы отклонили участие в игре.")
 
 # --- Команда /top ---
 @router.message(Command("top"))
@@ -2405,7 +2373,7 @@ async def cmd_rating(m: types.Message):
                 "SELECT username FROM users WHERE tg_id = $1",
                 user_id_str
             )
-            username = row_user['username'] if row_user and row_row_user['username'] else "Игрок"
+            username = row_user['username'] if row_user and row_user['username'] else "Игрок"
         finally:
             await db_release(conn)
 

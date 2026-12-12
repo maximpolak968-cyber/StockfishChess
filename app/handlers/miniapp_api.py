@@ -1,0 +1,388 @@
+"""
+API для Telegram Mini App («Полночь»).
+
+Каждый запрос подписан Telegram: клиент шлёт строку initData в заголовке
+X-Telegram-Init-Data, сервер проверяет её HMAC по BOT_TOKEN. Никаких токенов
+в ссылках — пользователь определяется только по подписи Telegram.
+
+Вся игровая логика (поиск, подтверждение, вызов другу, кошелёк) переиспользует
+те же функции, что и бот, поэтому бот и приложение ведут себя одинаково.
+"""
+import datetime
+import time
+from typing import Optional
+
+from aiogram.utils.web_app import safe_parse_webapp_init_data
+from fastapi import Depends, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+
+from app.instances import app, bot
+from app.core.config import (
+    BOT_TOKEN, TIME_CONTROLS, MIN_DEPOSIT_CENTS, MIN_WITHDRAW_CENTS, COMMISSION_BPS,
+)
+from app.core.database import db_connect, db_release, ensure_user, get_rating
+from app.core.wallet import get_balance
+from app.core.game_store import load_waiting_pool, save_waiting_pool
+from app.game.state import get_rating_pool
+from app.handlers import bot_handlers as bh
+
+INIT_DATA_MAX_AGE_SEC = 24 * 3600
+MIN_STAKE_CENTS = 50
+READY_WINDOW_MIN = 30  # сколько минут после создания партия считается «только что найденной»
+
+
+# ---------------------------------------------------------------- auth
+
+class TgUser:
+    def __init__(self, uid: str, name: str, username: Optional[str]):
+        self.id = uid
+        self.name = name
+        self.username = username
+
+
+def parse_init_data(init_data: str, now: Optional[float] = None) -> dict:
+    """Проверяет подпись initData. Возвращает {id, name, username} или бросает ValueError."""
+    if not init_data:
+        raise ValueError("no_init_data")
+    parsed = safe_parse_webapp_init_data(BOT_TOKEN, init_data)
+    if not parsed.user:
+        raise ValueError("no_user")
+    auth_ts = parsed.auth_date.timestamp() if parsed.auth_date else 0
+    if (now or time.time()) - auth_ts > INIT_DATA_MAX_AGE_SEC:
+        raise ValueError("expired")
+    u = parsed.user
+    name = " ".join(p for p in (u.first_name, u.last_name) if p) or (u.username or "Игрок")
+    return {"id": str(u.id), "name": name, "username": u.username}
+
+
+async def current_user(request: Request) -> TgUser:
+    try:
+        info = parse_init_data(request.headers.get("X-Telegram-Init-Data", ""))
+    except ValueError as e:
+        raise HTTPException(status_code=401, detail=f"auth:{e}")
+    await ensure_user(info["id"], info["name"])
+    return TgUser(info["id"], info["name"], info["username"])
+
+
+async def ban_reason(uid: str) -> Optional[str]:
+    conn = await db_connect()
+    try:
+        row = await conn.fetchrow("SELECT is_banned, temp_banned_until FROM users WHERE tg_id=$1", uid)
+    finally:
+        await db_release(conn)
+    if not row:
+        return None
+    if row["is_banned"] == 1:
+        return "banned"
+    until = row["temp_banned_until"]
+    if until and datetime.datetime.now(until.tzinfo) < until:
+        return f"temp_banned:{until.isoformat()}"
+    return None
+
+
+def fail(code: str, status: int = 400, **extra):
+    return JSONResponse({"ok": False, "error": code, **extra}, status_code=status)
+
+
+# ---------------------------------------------------------------- shims for bot flows
+
+class _ChatShim:
+    """Ведёт себя как types.Message для start_matchmaking_with_stake: шлёт в личный чат с ботом.
+    Так бот продолжает присылать уведомления, когда приложение свёрнуто."""
+    def __init__(self, uid: str):
+        self.uid = int(uid)
+
+    async def answer(self, text, **kw):
+        return await bot.send_message(self.uid, text, **kw)
+
+
+class _UserShim:
+    def __init__(self, u: TgUser):
+        self.id = int(u.id)
+        self.full_name = u.name
+        self.username = u.username
+
+
+# ---------------------------------------------------------------- pages
+
+@app.get("/app")
+async def miniapp_page():
+    return FileResponse("app/web/miniapp.html", headers={"Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------- profile / top / wallet
+
+@app.get("/api/app/me")
+async def api_me(u: TgUser = Depends(current_user)):
+    bal, locked = await get_balance(u.id)
+    elo = await get_rating(u.id)
+    conn = await db_connect()
+    try:
+        pos = await conn.fetchval("SELECT COUNT(*) FROM users WHERE elo > $1 AND is_banned = 0", elo)
+        total = await conn.fetchval("SELECT COUNT(*) FROM users WHERE is_banned = 0")
+        rows = await conn.fetch(
+            """SELECT result, white_tg_id FROM games
+               WHERE (white_tg_id=$1 OR black_tg_id=$1) AND COALESCE(is_bot_game, FALSE) = FALSE
+                 AND result IN ('white','black','draw')
+               ORDER BY ts_end DESC NULLS LAST LIMIT 500""",
+            u.id,
+        )
+    finally:
+        await db_release(conn)
+    wins = draws = streak = 0
+    streak_open = True
+    for r in rows:
+        mine = "white" if r["white_tg_id"] == u.id else "black"
+        if r["result"] == "draw":
+            draws += 1
+            streak_open = False
+        elif r["result"] == mine:
+            wins += 1
+            if streak_open:
+                streak += 1
+        else:
+            streak_open = False
+    games = len(rows)
+    return {
+        "ok": True, "id": u.id, "name": u.name, "elo": elo,
+        "position": int(pos or 0) + 1, "players": int(total or 0),
+        "balance_cents": bal, "locked_cents": locked,
+        "games": games, "wins": wins, "draws": draws, "losses": games - wins - draws,
+        "win_streak": streak, "rating_pool": get_rating_pool(elo),
+        "limits": {"min_deposit_cents": MIN_DEPOSIT_CENTS, "min_withdraw_cents": MIN_WITHDRAW_CENTS,
+                   "min_stake_cents": MIN_STAKE_CENTS, "commission_bps": COMMISSION_BPS},
+        "ban": await ban_reason(u.id),
+        "bot_username": bh.BOT_USERNAME or "",
+    }
+
+
+@app.get("/api/app/top")
+async def api_top(scope: str = "all", u: TgUser = Depends(current_user)):
+    conn = await db_connect()
+    try:
+        if scope == "week":
+            rows = await conn.fetch(
+                """SELECT u.tg_id, u.username, u.elo FROM users u
+                   WHERE u.is_banned = 0 AND EXISTS (
+                     SELECT 1 FROM games g WHERE (g.white_tg_id = u.tg_id OR g.black_tg_id = u.tg_id)
+                       AND g.result IN ('white','black','draw') AND g.ts_end > NOW() - INTERVAL '7 days')
+                   ORDER BY u.elo DESC LIMIT 20""")
+        else:
+            rows = await conn.fetch(
+                "SELECT tg_id, username, elo FROM users WHERE is_banned = 0 ORDER BY elo DESC LIMIT 20")
+        elo = await get_rating(u.id)
+        pos = await conn.fetchval("SELECT COUNT(*) FROM users WHERE elo > $1 AND is_banned = 0", elo)
+    finally:
+        await db_release(conn)
+    return {"ok": True, "scope": scope,
+            "players": [{"name": r["username"] or "Игрок", "elo": r["elo"], "me": r["tg_id"] == u.id} for r in rows],
+            "me": {"elo": elo, "position": int(pos or 0) + 1}}
+
+
+@app.get("/api/app/tx")
+async def api_tx(u: TgUser = Depends(current_user)):
+    conn = await db_connect()
+    try:
+        rows = await conn.fetch(
+            """SELECT id, kind, amount_cents, status, match_id, created_at FROM wallet_tx
+               WHERE tg_id=$1 ORDER BY created_at DESC LIMIT 20""", u.id)
+    finally:
+        await db_release(conn)
+    return {"ok": True, "items": [
+        {"id": r["id"], "kind": r["kind"], "amount_cents": int(r["amount_cents"]), "status": r["status"],
+         "match_id": r["match_id"], "at": r["created_at"].isoformat() if r["created_at"] else None}
+        for r in rows]}
+
+
+class AmountIn(BaseModel):
+    cents: int
+
+
+@app.post("/api/app/deposit")
+async def api_deposit(body: AmountIn, u: TgUser = Depends(current_user)):
+    res = await bh.create_deposit_request(u.id, body.cents)
+    return res if res["ok"] else fail(res["error"], **{k: v for k, v in res.items() if k not in ("ok", "error")})
+
+
+@app.post("/api/app/withdraw")
+async def api_withdraw(body: AmountIn, u: TgUser = Depends(current_user)):
+    res = await bh.create_withdraw_request(u.id, body.cents)
+    return res if res["ok"] else fail(res["error"], **{k: v for k, v in res.items() if k not in ("ok", "error")})
+
+
+# ---------------------------------------------------------------- play
+
+class PlayIn(BaseModel):
+    tc: str
+    stake_cents: int = 0
+
+
+async def _check_stake(uid: str, stake: int):
+    if stake < 0 or 0 < stake < MIN_STAKE_CENTS:
+        return fail("bad_stake", min_cents=MIN_STAKE_CENTS)
+    if stake > 0:
+        bal, _ = await get_balance(uid)
+        if bal < stake:
+            return fail("insufficient_funds", balance_cents=bal)
+    return None
+
+
+async def _find_in_pool(uid: str):
+    pools = await load_waiting_pool()
+    for key, data in pools.items():
+        if data and str(data.get("user_id")) == uid:
+            return pools, key, data
+    return pools, None, None
+
+
+@app.post("/api/app/bot")
+async def api_bot(body: PlayIn, u: TgUser = Depends(current_user)):
+    if await ban_reason(u.id):
+        return fail("banned", 403)
+    if body.tc not in TIME_CONTROLS:
+        return fail("bad_time")
+    base, inc = TIME_CONTROLS[body.tc]
+    mid, token = await bh.create_bot_game(u.id, u.name, base, inc)
+    return {"ok": True, "match_id": mid, "url": bh.game_link(mid, token=token)}
+
+
+@app.post("/api/app/search")
+async def api_search(body: PlayIn, u: TgUser = Depends(current_user)):
+    if await ban_reason(u.id):
+        return fail("banned", 403)
+    if body.tc not in TIME_CONTROLS:
+        return fail("bad_time")
+    bad = await _check_stake(u.id, body.stake_cents)
+    if bad:
+        return bad
+    _, key, _ = await _find_in_pool(u.id)
+    if key:
+        return {"ok": True, "state": "queued", "already": True}
+    try:
+        await bh.start_matchmaking_with_stake(_ChatShim(u.id), _UserShim(u), u.id, body.stake_cents, body.tc)
+    except Exception as e:
+        # Чаще всего: пользователь ни разу не писал боту, и бот не может прислать сообщение.
+        print(f"[MiniApp] Ошибка поиска для {u.id}: {e}")
+        return fail("bot_chat_unavailable", 409)
+    return await _status(u)
+
+
+@app.post("/api/app/search/cancel")
+async def api_search_cancel(u: TgUser = Depends(current_user)):
+    pools, key, data = await _find_in_pool(u.id)
+    if not key:
+        return {"ok": True, "state": "idle"}
+    pools[key] = None
+    await save_waiting_pool(pools)
+    try:
+        await bot.edit_message_text("❌ Поиск отменен.", chat_id=data["chat_id"], message_id=data["message_id"])
+    except Exception:
+        pass
+    return {"ok": True, "state": "idle"}
+
+
+async def _status(u: TgUser) -> dict:
+    pools, key, data = await _find_in_pool(u.id)
+    if key:
+        waiting = sum(1 for v in pools.values() if v)
+        return {"ok": True, "state": "queued", "pool": key, "waiting_total": waiting,
+                "stake_cents": data.get("stake_cents", 0), "tc": data.get("time_control_key")}
+
+    from app.instances import redis
+    import json
+    conn = await db_connect()
+    try:
+        row = await conn.fetchrow(
+            """SELECT g.match_id, g.white_tg_id, g.black_tg_id, g.base_sec, g.inc_sec, g.stake_cents,
+                      g.white_token, g.black_token, uw.username AS w_name, uw.elo AS w_elo,
+                      ub.username AS b_name, ub.elo AS b_elo
+               FROM games g
+               LEFT JOIN users uw ON uw.tg_id = g.white_tg_id
+               LEFT JOIN users ub ON ub.tg_id = g.black_tg_id
+               WHERE (g.white_tg_id=$1 OR g.black_tg_id=$1) AND g.result IS NULL
+                 AND g.white_tg_id IS NOT NULL AND g.black_tg_id IS NOT NULL
+                 AND COALESCE(g.is_bot_game, FALSE) = FALSE
+                 AND g.ts_start > NOW() - make_interval(mins => $2)
+               ORDER BY g.ts_start DESC LIMIT 1""",
+            u.id, READY_WINDOW_MIN)
+    finally:
+        await db_release(conn)
+    if not row:
+        return {"ok": True, "state": "idle"}
+
+    color = "white" if row["white_tg_id"] == u.id else "black"
+    opp = {"name": (row["b_name"] if color == "white" else row["w_name"]) or "Игрок",
+           "elo": row["b_elo"] if color == "white" else row["w_elo"]}
+    base = {"match_id": row["match_id"], "color": color, "opponent": opp,
+            "base_sec": row["base_sec"], "inc_sec": row["inc_sec"], "stake_cents": row["stake_cents"]}
+
+    raw = await redis.get(f"match_confirm:{row['match_id']}")
+    if raw:
+        cd = json.loads(raw)
+        ttl = await redis.ttl(f"match_confirm:{row['match_id']}")
+        return {"ok": True, "state": "found", **base,
+                "confirmed": bool(cd.get(f"{color}_confirmed")),
+                "opponent_confirmed": bool(cd.get(f"{'black' if color == 'white' else 'white'}_confirmed")),
+                "expires_in": max(int(ttl or 0), 0)}
+    if not await redis.exists(f"match_ready:{row['match_id']}"):
+        # Подтверждение истекло, а партия так и не началась
+        return {"ok": True, "state": "idle"}
+    token = row["white_token"] if color == "white" else row["black_token"]
+    return {"ok": True, "state": "ready", **base, "url": bh.game_link(row["match_id"], token=token)}
+
+
+@app.get("/api/app/search/status")
+async def api_search_status(u: TgUser = Depends(current_user)):
+    return await _status(u)
+
+
+class ConfirmIn(BaseModel):
+    match_id: str
+    accept: bool
+
+
+@app.post("/api/app/confirm")
+async def api_confirm(body: ConfirmIn, u: TgUser = Depends(current_user)):
+    if body.accept:
+        res = await bh.confirm_match(body.match_id, u.id)
+    else:
+        res = await bh.decline_match(body.match_id, u.id, u.name)
+    if res["status"] in ("expired", "not_yours"):
+        return fail(res["status"], 409)
+    return {"ok": True, **res}
+
+
+INVITE_CODES = {"blitz_3_0", "blitz_5_0", "rapid_10_0", "rapid_15_10", "classical_30_0"}
+
+
+@app.post("/api/app/invite")
+async def api_invite(body: PlayIn, u: TgUser = Depends(current_user)):
+    if await ban_reason(u.id):
+        return fail("banned", 403)
+    if body.tc not in INVITE_CODES:
+        return fail("bad_time")
+    bad = await _check_stake(u.id, body.stake_cents)
+    if bad:
+        return bad
+    res = await bh.create_invite(u.id, body.tc, body.stake_cents)
+    if not res["ok"]:
+        return fail(res["error"], **{k: v for k, v in res.items() if k not in ("ok", "error")})
+    return {"ok": True, "match_id": res["match_id"], "link": res["link"],
+            "time_name": res["time_name"], "creator_url": res["creator_link"]}
+
+
+@app.post("/api/app/invite/cancel")
+async def api_invite_cancel(u: TgUser = Depends(current_user)):
+    """Отменяет свой ещё не принятый вызов (как /cancel в боте)."""
+    from app.core.game_store import delete_game_state
+    conn = await db_connect()
+    try:
+        mid = await conn.fetchval(
+            "DELETE FROM games WHERE black_tg_id=$1 AND white_tg_id IS NULL AND result IS NULL RETURNING match_id",
+            u.id)
+    finally:
+        await db_release(conn)
+    if mid:
+        await delete_game_state(mid)
+    return {"ok": True, "cancelled": mid}
