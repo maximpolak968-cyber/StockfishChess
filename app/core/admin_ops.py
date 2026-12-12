@@ -151,6 +151,9 @@ async def player_dossier(tg_id) -> dict:
 
     conn = await db_connect()
     try:
+        events = await conn.fetch(
+            """SELECT match_id, level, points, decay, score_after, details, created_at FROM anticheat_events
+               WHERE tg_id = $1 ORDER BY created_at DESC LIMIT 10""", uid)
         rep = await conn.fetchrow(
             """SELECT COUNT(*) AS against, COUNT(*) FILTER (WHERE status = 'open') AS open,
                       COUNT(*) FILTER (WHERE status = 'confirmed') AS confirmed
@@ -188,13 +191,36 @@ async def player_dossier(tg_id) -> dict:
             "cpl": round(float(g["cpl"]), 1) if g["cpl"] is not None else None,
         } for g in games],
         "reports": {k: int(rep[k] or 0) for k in ("against", "open", "confirmed")},
+        "anticheat": [_event(e) for e in events],
         "ml": ml,
         "tx": [{"id": t["id"], "kind": t["kind"], "amount_cents": int(t["amount_cents"]), "status": t["status"],
                 "comment": t["comment"], "at": _iso(t["created_at"])} for t in txs],
     }
 
 
+def _event(e) -> dict:
+    import json
+    d = e["details"]
+    d = json.loads(d) if isinstance(d, str) else (d or {})
+    return {"match_id": e["match_id"], "level": e["level"], "points": int(e["points"] or 0),
+            "decay": int(e["decay"] or 0), "score_after": int(e["score_after"] or 0),
+            "reasons": d.get("reasons", []), "metrics": d.get("metrics", {}), "at": _iso(e["created_at"])}
+
+
 # ---------------------------------------------------------------- действия над игроком
+
+async def clear_suspicion(tg_id) -> dict:
+    """Обнулить счётчик подозрений (админ проверил игрока и считает его честным)."""
+    uid = _norm(tg_id)
+    if not uid:
+        return {"ok": False, "error": "bad_id"}
+    conn = await db_connect()
+    try:
+        res = await conn.execute("UPDATE users SET suspicion_score = 0 WHERE tg_id = $1", uid)
+    finally:
+        await db_release(conn)
+    return {"ok": True} if res.endswith(" 1") else {"ok": False, "error": "user_not_found"}
+
 
 async def set_player_elo(tg_id, elo) -> dict:
     uid = _norm(tg_id)

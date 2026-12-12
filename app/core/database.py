@@ -275,6 +275,22 @@ async def init_db():
             )
         """)
 
+        # Античит: оценка каждой партии каждого игрока — причины видны админу в досье
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS anticheat_events (
+                id SERIAL PRIMARY KEY,
+                match_id TEXT NOT NULL,
+                tg_id TEXT NOT NULL,
+                level INTEGER,
+                points INTEGER NOT NULL DEFAULT 0,
+                decay INTEGER NOT NULL DEFAULT 0,
+                score_after INTEGER NOT NULL DEFAULT 0,
+                details JSONB,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                UNIQUE (match_id, tg_id)
+            )
+        """)
+
         # Обученная ML-модель античита (одна строка на модель)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS ml_models (
@@ -309,6 +325,7 @@ async def init_db():
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_suspicion ON users(suspicion_score DESC) WHERE is_banned = 0")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_bot ON games(is_bot_game) WHERE is_bot_game = TRUE")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_anticheat_events_tg ON anticheat_events(tg_id, created_at DESC)")
 
         print("[Database] Инициализация таблиц (init_db) завершена.")
     except Exception as e:
@@ -392,6 +409,15 @@ async def _run_db_migration():
         if not await column_exists('games', 'total_blur_sec_b'):
             print("[DB Migration] ... 👁️ Добавляю 'total_blur_sec_b' в games")
             await conn.execute("ALTER TABLE games ADD COLUMN total_blur_sec_b REAL DEFAULT 0.0")
+
+        # Античит: данные Stockfish по каждому ходу и штрафы за затягивание
+        for col, ddl in (('eval_before', 'INTEGER'), ('legal_moves', 'INTEGER'), ('best_match', 'BOOLEAN')):
+            if not await column_exists('game_moves', col):
+                print(f"[DB Migration] ... ♟ Добавляю '{col}' в game_moves")
+                await conn.execute(f"ALTER TABLE game_moves ADD COLUMN {col} {ddl}")
+        if not await column_exists('users', 'last_stall_at'):
+            print("[DB Migration] ... ⏱ Добавляю 'last_stall_at' в users")
+            await conn.execute("ALTER TABLE users ADD COLUMN last_stall_at TIMESTAMPTZ")
 
         if not await column_exists('users', 'ml_cheat_probability'):
             print("[DB Migration] ... 🤖 Добавляю 'ml_cheat_probability' в users")

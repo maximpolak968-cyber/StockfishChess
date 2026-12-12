@@ -98,8 +98,13 @@ async def _check_for_stalling(match: Match, loser_color: str) -> bool:
         if score > -600:
             print(f"[Stalling Check] {match.id}: Позиция не безнадежная ({score}). Не затягивание.")
             return False
+        # Отключился (пропала связь) — это не затягивание: для этого есть отдельный таймер переподключения
+        if not (match.white_connected if loser_color == 'white' else match.black_connected):
+            print(f"[Stalling Check] {match.id}: игрок не на связи. Не затягивание.")
+            return False
         time_left_ms = match.white_time_left_ms if loser_color == 'white' else match.black_time_left_ms
-        time_spent_on_last_move_ms = (time.time() - match.last_move_timestamp) * 1000
+        # last_move_timestamp сдвигается таймером каждую секунду, поэтому берём начало хода
+        time_spent_on_last_move_ms = (time.time() - (match.turn_started_at or match.last_move_timestamp)) * 1000
         threshold_ms = (match.base_sec * 1000) * 0.3
         if time_spent_on_last_move_ms < threshold_ms:
             print(f"[Stalling Check] {match.id}: Потрачено {time_spent_on_last_move_ms}мс < {threshold_ms}мс. Не затягивание.")
@@ -126,27 +131,30 @@ async def _apply_stalling_penalty(loser_tg_id: str, bot_instance):
         # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
         async with conn.transaction():
             # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-            user_row = await conn.fetchrow("SELECT temp_ban_count, username AS name FROM users WHERE tg_id = $1", loser_tg_id)
+            user_row = await conn.fetchrow(
+                "SELECT temp_ban_count, username AS name, last_stall_at > NOW() - interval '30 days' AS recent FROM users WHERE tg_id = $1",
+                loser_tg_id)
             if not user_row:
                 return
 
-            current_ban_count = user_row['temp_ban_count']
-            new_ban_count = current_ban_count + 1
-
-            if new_ban_count >= 3:
-                # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
-                await conn.execute("UPDATE users SET is_banned = 1, temp_ban_count = $1 WHERE tg_id = $2", new_ban_count, loser_tg_id)
-                print(f"🚨 [Stalling Penalty] {loser_tg_id} получил 3-й штраф. ПЕРМАНЕНТНЫЙ БАН.")
-                if bot_instance: await bot_instance.send_message(int(loser_tg_id), "Вы были заблокированы **навсегда** за неоднократное затягивание времени.")
-                if ADMIN_TG_ID and bot_instance: await bot_instance.send_message(int(ADMIN_TG_ID), f"🚨 Игрок {user_row['name']} (<code>{loser_tg_id}</code>) получил 3-й штраф и **забанен навсегда**.")
-            else:
-                # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2', CURRENT_TIMESTAMP -> NOW()
-                await conn.execute(
-                    "UPDATE users SET temp_banned_until = NOW() + interval '24 hours', temp_ban_count = $1 WHERE tg_id = $2",
-                    new_ban_count, loser_tg_id
-                )
-                print(f"⚠️ [Stalling Penalty] {loser_tg_id} получил {new_ban_count}-й штраф. Бан на 24 часа.")
-                if bot_instance: await bot_instance.send_message(int(loser_tg_id), f"Вы были временно заблокированы на 24 часа за затягивание времени в проигранной позиции. (Штраф {new_ban_count} из 3)")
+            # Штрафы старше 30 дней не считаются; навсегда за затягивание не баним
+            count = (int(user_row['temp_ban_count'] or 0) if user_row['recent'] else 0) + 1
+            hours = {1: 0, 2: 24}.get(count, 72)
+            await conn.execute(
+                "UPDATE users SET temp_ban_count = $1, last_stall_at = NOW(), "
+                "temp_banned_until = CASE WHEN $2 > 0 THEN NOW() + make_interval(hours => $2) ELSE temp_banned_until END "
+                "WHERE tg_id = $3", count, hours, loser_tg_id)
+            print(f"⚠️ [Stalling Penalty] {loser_tg_id}: штраф {count} за 30 дней, блокировка {hours} ч.")
+            msg = ("⏱ Вы дождались конца времени в проигранной позиции вместо того, чтобы сдаться. "
+                   "Это предупреждение: в следующий раз будет блокировка на 24 часа." if hours == 0 else
+                   f"⏱ Затягивание времени в проигранной позиции ({count}-й раз за 30 дней). Игры недоступны {hours} ч.")
+            if bot_instance:
+                try: await bot_instance.send_message(int(loser_tg_id), msg)
+                except Exception as e: print(f"[Stalling Penalty] Не смог уведомить {loser_tg_id}: {e}")
+            if count >= 3 and ADMIN_TG_ID and bot_instance:
+                try: await bot_instance.send_message(int(ADMIN_TG_ID), f"⏱ Игрок {user_row['name'] or loser_tg_id} (<code>{loser_tg_id}</code>) "
+                                                     f"затягивает время {count}-й раз за 30 дней (блокировка {hours} ч).")
+                except Exception as e: print(f"[Stalling Penalty] Не смог уведомить админа: {e}")
 
     except Exception as e:
         print(f"!!! Ошибка в _apply_stalling_penalty: {e}")

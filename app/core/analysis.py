@@ -54,13 +54,18 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
 
         print(f"[Analyzer] Собрано {len(boards)} позиций. Начинаю {len(boards)} анализ(а)...")
         scores_pov = []
+        legal_counts = []
+        best_moves = []
         for i, b in enumerate(boards):
             # Адаптивный лимит: 1 сек для простых позиций, 2 сек для сложных
             complexity = len(list(b.legal_moves))
+            legal_counts.append(complexity)
             time_limit = 1.0 if complexity < 20 else 2.0
             info = await engine.analyse(b, chess.engine.Limit(time=time_limit))
             score_val = info["score"].relative.score(mate_score=10000)
             scores_pov.append(score_val)
+            pv = info.get("pv") or []
+            best_moves.append(pv[0] if pv else None)
 
         print(f"[Analyzer] Анализ всех позиций завершен. Расчет CPL...")
         white_cpl_total = 0; white_moves = 0
@@ -77,7 +82,11 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
             move_cpl_data.append({
                 "num": move_num,
                 "color": 'w' if is_white_move else 'b',
-                "cpl": round(cpl)
+                "cpl": round(cpl),
+                # для античита: оценка до хода (со стороны ходящего), число ходов, первая линия движка
+                "eval": max(-10000, min(10000, int(best_move_score))),
+                "legal": legal_counts[i],
+                "best": (best_moves[i] == mainline_moves[i]) if best_moves[i] is not None else None,
             })
             if is_white_move:
                 white_cpl_total += cpl
@@ -100,418 +109,115 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
 
 async def _update_suspicion_score(match_id: str, bot_instance):
     """
-    Умная система анти-чита с учетом:
-    - Сложности позиций
-    - Истории игрока
-    - Временных паттернов
-    - Blur-времени
+    Античит после анализа партии (правила — app/core/anticheat_rules.py).
+
+    Для каждого игрока: оценка партии → изменение счётчика подозрений (чистая партия его уменьшает)
+    → запись в anticheat_events (админ видит причины в досье) → уведомление админа «на проверку»
+    или автобан только при устойчивой картине по нескольким партиям.
     """
+    import json
+    from app.core import anticheat_rules as rules
     conn = None
     try:
         conn = await db_connect()
-
-        # ✅ НОВОЕ: Пропускаем игры с ботом
-        is_bot_game = await conn.fetchval("SELECT is_bot_game FROM games WHERE match_id=$1", match_id)
-        if is_bot_game:
-            print(f"[AutoBan] Матч {match_id} - игра с ботом. Анализ пропущен.")
-            await db_release(conn)
+        game = await conn.fetchrow(
+            """SELECT white_tg_id, black_tg_id, total_blur_sec_w, total_blur_sec_b, base_sec,
+                      COALESCE(is_bot_game, FALSE) AS bot FROM games WHERE match_id = $1""", match_id)
+        if not game or game["bot"] or not (game["white_tg_id"] and game["black_tg_id"]):
+            print(f"[AntiCheat] {match_id}: партия с ботом или без двух игроков — пропуск.")
             return
 
-        game_row = await conn.fetchrow("SELECT white_tg_id, black_tg_id, total_blur_sec_w, total_blur_sec_b FROM games WHERE match_id=$1", match_id)
-        if not (game_row and game_row['white_tg_id'] and game_row['black_tg_id']):
-            print(f"[AutoBan] Не найдены ID игроков для матча {match_id}. Пропуск.")
-            await db_release(conn)
-            return
-
-        players_data = {
-            game_row['white_tg_id']: {'blur_sec': game_row['total_blur_sec_w'], 'color': 'white'},
-            game_row['black_tg_id']: {'blur_sec': game_row['total_blur_sec_b'], 'color': 'black'}
-        }
-
-        # Анализ сложности позиций (новое!)
-        async def _get_position_complexity(pgn_string: str) -> list:
-            """Возвращает список сложности каждой позиции (кол-во легальных ходов)."""
-            try:
-                pgn = io.StringIO(pgn_string)
-                game = chess.pgn.read_game(pgn)
-                if not game:
-                    return []
-
-                complexities = []
-                board = game.board()
-                for move in game.mainline_moves():
-                    # Количество легальных ходов = сложность позиции
-                    legal_moves_count = len(list(board.legal_moves))
-                    complexities.append(legal_moves_count)
-                    board.push(move)
-
-                return complexities
-            except:
-                return []
-
-        # ✅ НОВОЕ: Анализ паттернов движения мыши
-        async def _analyze_mouse_patterns(tg_id: str) -> int:
-            """Возвращает дополнительные очки подозрительности на основе движения мыши."""
-            mouse_row = await conn.fetchrow(
-                "SELECT * FROM mouse_stats WHERE match_id = $1 AND tg_id = $2 ORDER BY recorded_at DESC LIMIT 1",
-                match_id, tg_id
-            )
-
-            if not mouse_row:
-                return 0  # Нет данных о мыши (мобильное устройство?)
-
-            suspicion_points = 0
-            total_movements = mouse_row['total_movements'] or 0
-            linearity = float(mouse_row['linearity_score'] or 0.0)
-            teleports = mouse_row['teleport_count'] or 0
-            micro_jitter = float(mouse_row['micro_jitter_score'] or 0.0)
-            avg_speed = float(mouse_row['avg_speed'] or 0.0)
-
-            # Минимум 50 движений для анализа
-            if total_movements < 50:
-                return 0
-
-            # 1. Слишком прямолинейное движение (боты двигают по прямой)
-            if linearity > 0.90:
-                suspicion_points += 3
-                print(f"[Mouse] {tg_id}: Очень прямолинейное движение (linearity={linearity:.3f})")
-            elif linearity > 0.85:
-                suspicion_points += 1
-
-            # 2. Отсутствие микродрожания (у людей всегда есть)
-            if micro_jitter < 0.03:
-                suspicion_points += 2
-                print(f"[Mouse] {tg_id}: Нет микродрожания (jitter={micro_jitter:.3f})")
-            elif micro_jitter < 0.05:
-                suspicion_points += 1
-
-            # 3. Множественные телепортации (мгновенные прыжки)
-            if teleports > 5:
-                suspicion_points += 2
-                print(f"[Mouse] {tg_id}: Множественные телепортации ({teleports})")
-            elif teleports > 3:
-                suspicion_points += 1
-
-            # 4. Подозрительная скорость (слишком стабильная или слишком быстрая)
-            if avg_speed > 2000:  # >2000 px/s = нечеловечески быстро
-                suspicion_points += 2
-                print(f"[Mouse] {tg_id}: Нечеловечески быстрое движение (speed={avg_speed:.1f})")
-            elif avg_speed < 50 and total_movements > 100:  # Слишком медленное при большом количестве движений
-                suspicion_points += 1
-
-            return suspicion_points
-
-        # Анализ временных паттернов (улучшенный)
-        async def _analyze_time_patterns(tg_id: str) -> int:
-            """Возвращает дополнительные очки подозрительности на основе паттернов времени."""
-            moves_times = await conn.fetch(
-                "SELECT duration_ms FROM game_moves WHERE match_id = $1 AND tg_id = $2 ORDER BY move_id ASC",
-                match_id, tg_id
-            )
-            if len(moves_times) < TIME_PATTERN_MIN_MOVES:
-                return 0
-
-            times = [m['duration_ms'] for m in moves_times]
-            avg_time = sum(times) / len(times)
-            variance = sum((t - avg_time) ** 2 for t in times) / len(times)
-            std_dev = variance ** 0.5
-
-            # Слишком стабильное время (низкий std_dev) = подозрительно
-            # НО ТОЛЬКО если среднее время > 1 сек (быстрые игроки могут быть стабильны)
-            if avg_time > 1000 and std_dev < TIME_PATTERN_STABLE_THRESHOLD:
-                print(f"[AntiCheat Pattern] {tg_id}: Подозрительно стабильное время (avg={avg_time:.0f}ms, std={std_dev:.0f}ms)")
-                return 2  # Было 3, снизили
-
-            # Слишком много ходов с одинаковым временем
-            time_buckets = {}
-            for t in times:
-                bucket = round(t / 1000) * 1000  # Округляем до секунд
-                time_buckets[bucket] = time_buckets.get(bucket, 0) + 1
-
-            max_same_time = max(time_buckets.values())
-            if max_same_time > len(times) * TIME_PATTERN_SAME_TIME_PERCENT:
-                print(f"[AntiCheat Pattern] {tg_id}: {max_same_time}/{len(times)} ходов с одинаковым временем")
-                return 1  # Было 2, снизили
-
-            return 0
-
-        # Проверка истории игрока
-        async def _get_player_history(tg_id: str) -> dict:
-            """Возвращает статистику игрока для контекста."""
-            total_games = await conn.fetchval(
-                "SELECT COUNT(*) FROM games WHERE (white_tg_id=$1 OR black_tg_id=$1) AND result IS NOT NULL AND result <> 'aborted'",
-                tg_id
-            )
-
-            avg_cpl_history = await conn.fetchval(
-                """SELECT AVG(cpl) FROM game_moves 
-                   WHERE tg_id=$1 AND cpl IS NOT NULL AND cpl > 0""",
-                tg_id
-            )
-
-            return {
-                'total_games': total_games or 0,
-                'avg_cpl': avg_cpl_history or 50.0  # Default для новых игроков
-            }
-
-        # 2. Получаем сложность позиций для контекста
-        game_pgn = await conn.fetchval("SELECT pgn FROM games WHERE match_id=$1", match_id)
-        position_complexities = await _get_position_complexity(game_pgn or "")
-
-        # 3. Проверяем каждого игрока
-        for tg_id, data in players_data.items():
-            # ✅ НОВОЕ: Админ полностью пропускается античитом
-            if str(tg_id) == ADMIN_TG_ID or str(tg_id) == '5782120726':
-                print(f"[AutoBan] {tg_id} - АДМИН. Античит пропущен полностью.")
-                # Сбрасываем все штрафы на всякий случай
-                await conn.execute(
-                    "UPDATE users SET is_banned = 0, suspicion_score = 0, temp_ban_count = 0, temp_banned_until = NULL WHERE tg_id = $1", 
-                    tg_id
-                )
+        players = {game["white_tg_id"]: game["total_blur_sec_w"], game["black_tg_id"]: game["total_blur_sec_b"]}
+        for tg_id, blur in players.items():
+            if ADMIN_TG_ID and str(tg_id) == str(ADMIN_TG_ID):
                 continue
-
-            user_row = await conn.fetchrow("SELECT suspicion_score, is_banned, username AS name, elo AS rating FROM users WHERE tg_id=$1", tg_id)
-            if not user_row: continue
-
-            current_score = user_row['suspicion_score']
-            player_blur_sec = float(data['blur_sec'] or 0.0)
-            player_rating = int(user_row['rating'] or 1200)
-
-            # ✅ НОВОЕ: Определяем уровень игрока по рейтингу
-            if player_rating >= HIGH_RATING_THRESHOLD:
-                rating_level = "high"  # Сильный игрок - ожидаем хорошую игру
-            elif player_rating >= MEDIUM_RATING_THRESHOLD:
-                rating_level = "medium"  # Средний игрок
-            else:
-                rating_level = "low"  # Слабый игрок
-
-            print(f"[AutoBan] {tg_id}: Рейтинг {player_rating} (уровень: {rating_level})")
-
-            # 4. Получаем историю игрока
-            player_history = await _get_player_history(tg_id)
-
-            # ВАЖНО: Если игрок новый (< MIN_GAMES_FOR_BAN партий), не баним
-            if player_history['total_games'] < MIN_GAMES_FOR_BAN:
-                print(f"[AutoBan] {tg_id}: Новый игрок ({player_history['total_games']} партий). Анализ без бана.")
-                # Можем накапливать очки, но не банить
-                max_score_for_new = 15  # Ограничение для новичков
-            else:
-                max_score_for_new = 999  # Нет ограничения
-
-            # 5. Получаем ВСЕ ходы игрока (CPL + Время)
+            user = await conn.fetchrow(
+                "SELECT suspicion_score, is_banned, username, elo FROM users WHERE tg_id = $1", tg_id)
+            if not user:
+                continue
             moves = await conn.fetch(
-                "SELECT cpl, duration_ms, move_number FROM game_moves WHERE match_id = $1 AND tg_id = $2 AND cpl IS NOT NULL ORDER BY move_id ASC",
-                match_id, tg_id
-            )
+                """SELECT move_number, cpl, duration_ms, legal_moves AS legal, eval_before, best_match
+                   FROM game_moves WHERE match_id = $1 AND tg_id = $2 ORDER BY move_number""", match_id, tg_id)
+            mouse = await conn.fetchrow(
+                "SELECT * FROM mouse_stats WHERE match_id = $1 AND tg_id = $2 ORDER BY recorded_at DESC LIMIT 1",
+                match_id, tg_id)
+            total_games = await conn.fetchval(
+                """SELECT COUNT(*) FROM games WHERE (white_tg_id = $1 OR black_tg_id = $1)
+                   AND result IS NOT NULL AND result <> 'aborted' AND COALESCE(is_bot_game, FALSE) = FALSE""", tg_id) or 0
 
-            if len(moves) < MIN_MOVES_FOR_ANALYSIS:
-                print(f"[AutoBan] {tg_id}: Недостаточно ходов ({len(moves)}) для анализа.")
-                continue
+            res = rules.assess_game([dict(m) for m in moves], rating=int(user["elo"] or 1200),
+                                    base_sec=int(game["base_sec"] or 600), blur_sec=float(blur or 0.0),
+                                    mouse=dict(mouse) if mouse else None)
+            old_score = int(user["suspicion_score"] or 0)
+            new_score = rules.next_score(old_score, res, new_player=total_games < rules.BAN_MIN_GAMES)
 
-            score_change = 0
-            cheating_moves_found = 0
-            move_color = data['color']
-
-            # 6. Умный анализ каждого хода с учетом сложности позиции
-            fast_complex_moves = 0  # Счетчик слишком быстрых ходов в сложных позициях
-
-            for i, move in enumerate(moves):
-                cpl = move['cpl']
-                duration_ms = move['duration_ms']
-                move_num = move['move_number']
-
-                # Получаем сложность позиции (если есть данные)
-                complexity_index = (move_num - 1) * 2 + (0 if move_color == 'white' else 1)
-                position_complexity = position_complexities[complexity_index] if complexity_index < len(position_complexities) else 20
-
-                # НОВАЯ ЛОГИКА: Учитываем сложность позиции
-                is_simple_position = position_complexity < POSITION_COMPLEXITY_THRESHOLD
-                is_very_complex = position_complexity >= FAST_MOVE_COMPLEX_POSITION
-
-                # 🔥 НОВОЕ: Детекция слишком быстрых ходов в очень сложных позициях
-                if is_very_complex and duration_ms < FAST_MOVE_THRESHOLD_MS and cpl < 30:
-                    # Используем константы с учетом рейтинга
-                    if rating_level == "high":
-                        score_change += FAST_COMPLEX_SUSPICION_HIGH
-                    else:
-                        score_change += FAST_COMPLEX_SUSPICION_BASE
-                    fast_complex_moves += 1
-                    print(f"[AntiCheat] {tg_id}: Ход #{move_num} слишком быстрый ({duration_ms}ms) для сложности {position_complexity}")
-
-                # ✅ УЛУЧШЕНО: CPL анализ с учетом рейтинга игрока (используем константы)
-
-                # Определяем множитель на основе рейтинга
-                if rating_level == "high":
-                    rating_multiplier = HIGH_RATING_CPL_MULTIPLIER
-                elif rating_level == "medium":
-                    rating_multiplier = MEDIUM_RATING_CPL_MULTIPLIER
-                else:  # low
-                    rating_multiplier = LOW_RATING_CPL_MULTIPLIER
-
-                # Экстремально низкий CPL < 10
-                if cpl < 10:
-                    if is_simple_position:
-                        score_change += 0  # Простая позиция - норма
-                    else:
-                        base_score = SUSPICION_SCORE_CPL_LT_10_BASE
-                        if duration_ms < 3000:
-                            score_change += int(base_score * rating_multiplier * 1.5)
-                            if score_change > 1:  # Только если достаточно подозрительно
-                                cheating_moves_found += 1
-                        else:
-                            score_change += int(base_score * rating_multiplier)
-
-                # Очень низкий CPL < 20
-                elif cpl < 20:
-                    if is_simple_position:
-                        score_change += 0  # Простая позиция
-                    else:
-                        base_score = SUSPICION_SCORE_CPL_LT_20_BASE
-                        if duration_ms < 5000:
-                            score_change += int(base_score * rating_multiplier)
-                            if score_change > 1:  # Только если достаточно подозрительно
-                                cheating_moves_found += 1
-                        else:
-                            # Медленный ход с низким CPL менее подозрителен
-                            score_change += int(base_score * rating_multiplier * 0.5)
-
-                # Низкий CPL < 30
-                elif cpl < 30:
-                    if not is_simple_position and rating_level == "low":
-                        if duration_ms < 2000:
-                            score_change += SUSPICION_SCORE_CPL_LT_30_BASE
-
-                # Грубые ошибки (снижают подозрения) - используем константу
-                elif cpl > 100:
-                    score_change += SUSPICION_SCORE_CPL_GT_100  # Это отрицательное значение
-
-            # 7. УМНАЯ КОРРЕКТИРОВКА ОЦЕНКИ
-            move_count = len(moves)
-            avg_blur_per_move = player_blur_sec / move_count if move_count > 0 else 0.0
-            cpl_base_score = score_change
-
-            # Добавляем анализ временных паттернов
-            time_pattern_score = await _analyze_time_patterns(tg_id)
-            cpl_base_score += time_pattern_score
-
-            # ✅ НОВОЕ: Добавляем анализ движения мыши
-            mouse_pattern_score = await _analyze_mouse_patterns(tg_id)
-            cpl_base_score += mouse_pattern_score
-
-            # Учитываем историю игрока
-            avg_cpl_history = player_history['avg_cpl']
-            current_avg_cpl = sum(m['cpl'] for m in moves) / len(moves)
-
-            # Если текущий CPL сильно ниже обычного - это подозрительно
-            if current_avg_cpl < avg_cpl_history * 0.5 and avg_cpl_history > 30:
-                print(f"[AntiCheat] {tg_id}: Аномально низкий CPL! Обычно {avg_cpl_history:.1f}, сейчас {current_avg_cpl:.1f}")
-                cpl_base_score += 3
-
-            final_change = cpl_base_score
-
-            # ✅ УЛУЧШЕНО: Blur-корректировка более мягкая и учитывает рейтинг
-            if cpl_base_score > 8:  # Было 5 - теперь только для очень подозрительных
-                if player_blur_sec < BLUR_EXTREME_THRESHOLD: 
-                    # Сильные игроки могут играть быстро с малым blur
-                    if rating_level == "high":
-                        final_change = cpl_base_score * 1.3  # Минимальное усиление
-                    else:
-                        final_change = cpl_base_score * 1.8  # Было 2.5
-                    print(f"[AutoBan] Усиление очков: {int(final_change)} (Причина: Почти нет 'blur' < {BLUR_EXTREME_THRESHOLD} сек)")
-                elif player_blur_sec < BLUR_SUSPICIOUS_THRESHOLD: 
-                    if rating_level == "high":
-                        final_change = cpl_base_score * 1.1  # Минимальное усиление
-                    else:
-                        final_change = cpl_base_score * 1.3  # Было 1.5
-                    print(f"[AutoBan] Усиление очков: {int(final_change)} (Причина: Мало 'blur' < {BLUR_SUSPICIOUS_THRESHOLD} сек)")
-                elif player_blur_sec > 30 and avg_blur_per_move < 1.0:
-                    final_change = cpl_base_score * 0.8  # Было 0.7
-                    print(f"[AutoBan] Снижение очков: {int(final_change)} (Причина: 'Человеческий' паттерн blur)")
-            else:
-                # Если нет других подозрений, blur не важен
-                final_change = cpl_base_score
-
-            # ✅ НОВОЕ: Детектор аномалий (сравнение с историческим профилем)
-            anomaly_points = await detect_anomalies(tg_id, recent_games_count=5)
-            if anomaly_points > 0:
-                print(f"[Anomaly] {tg_id}: Обнаружено {anomaly_points} очков аномалий")
-                final_change += anomaly_points
-
-            # 8. Обновление счета
-            new_score = current_score + int(final_change)
-            if new_score < 0: new_score = 0
-
-            # ML-античит: обученная модель добавляет очки; без модели вероятность только сохраняется для админа
+            # ML: обученная модель добавляет очки только к уже подозрительной партии
+            ml_prob = None
             try:
                 from app.core.ml_anticheat import detector as ml_detector
-                ml_points, ml_prob = await ml_detector.score_bonus(tg_id, new_score)
-                if ml_points:
+                ml_points, ml_prob = await ml_detector.score_bonus(tg_id, res["points"])
+                if ml_points and res["level"] >= 1:
                     new_score += ml_points
-                    print(f"[ML AntiCheat] {tg_id}: вероятность {ml_prob:.0%}, +{ml_points} очков (итого {new_score})")
-                if ml_prob is not None:
-                    await conn.execute("UPDATE users SET ml_cheat_probability = $1 WHERE tg_id = $2", ml_prob, tg_id)
+                    res["points"] += ml_points
+                    res["reasons"].append(f"ML-модель: вероятность {ml_prob:.0%} (+{ml_points})")
             except Exception as e:
                 print(f"[ML AntiCheat] Ошибка для {tg_id}: {e}")
 
-            # Ограничиваем счет для новых игроков
-            if new_score > max_score_for_new:
-                new_score = max_score_for_new
-                print(f"[AutoBan] {tg_id}: Счет ограничен до {max_score_for_new} (новый игрок)")
-
-            new_ban_status = user_row['is_banned']
-
-            print(f"[AutoBan] ID {tg_id}: История: {player_history['total_games']} игр, avg CPL={avg_cpl_history:.1f}. Текущий CPL={current_avg_cpl:.1f}")
-            print(f"[AutoBan] ID {tg_id}: Blur={player_blur_sec:.1f}s (Avg: {avg_blur_per_move:.2f}s/ход). Найдено {cheating_moves_found} подозрительных ходов.")
-            print(f"[AutoBan] ID {tg_id}: Слишком быстрых ходов в сложных позициях: {fast_complex_moves}")
-            print(f"[AutoBan] ID {tg_id}: Изм. очков: {int(final_change):+}. Новый счет: {new_score} / {SUSPICION_SCORE_BAN_THRESHOLD}")
-
-            # 9. Логика бана (ТОЛЬКО для опытных игроков)
-            if user_row['is_banned'] == 0 and new_score >= SUSPICION_SCORE_BAN_THRESHOLD and player_history['total_games'] >= MIN_GAMES_FOR_BAN:
-                new_ban_status = 1
-                print(f"🚨 [AutoBan] ИГРОК АВТОМАТИЧЕСКИ ЗАБАНЕН! 🚨")
-                if ADMIN_TG_ID and bot_instance:
-                    try:
-                        admin_text = (
-                            f"🚨 **Игрок автоматически забанен! (Smart Anti-Cheat v3)**\n\n"
-                            f"**ID:** <code>{tg_id}</code>\n"
-                            f"**Имя:** {user_row['name']}\n"
-                            f"**Матч:** <code>{match_id}</code>\n\n"
-                            f"📊 **Статистика:**\n"
-                            f"• Всего партий: {player_history['total_games']}\n"
-                            f"• Средний CPL (история): {avg_cpl_history:.1f}\n"
-                            f"• CPL в этой игре: {current_avg_cpl:.1f}\n"
-                            f"• Подозрительных ходов: {cheating_moves_found}\n"
-                            f"• Быстрых ходов в сложных позициях: {fast_complex_moves}\n"
-                            f"• Blur-время: {player_blur_sec:.1f}с (avg: {avg_blur_per_move:.2f}с/ход)\n"
-                            f"• Счетчик подозрений: **{new_score}** / {SUSPICION_SCORE_BAN_THRESHOLD}\n"
-                        )
-                        await bot_instance.send_message(int(ADMIN_TG_ID), admin_text, parse_mode="Markdown")
-                    except Exception as e:
-                        print(f"[AutoBan] Не смог отправить уведомление админу: {e}")
-
-            # 8. Обновляем БД
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2, $3'
             await conn.execute(
-                "UPDATE users SET suspicion_score = $1, is_banned = $2 WHERE tg_id = $3",
-                new_score, new_ban_status, tg_id
-            )
+                """INSERT INTO anticheat_events (match_id, tg_id, level, points, decay, score_after, details)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (match_id, tg_id) DO UPDATE
+                   SET level = EXCLUDED.level, points = EXCLUDED.points, decay = EXCLUDED.decay,
+                       score_after = EXCLUDED.score_after, details = EXCLUDED.details, created_at = NOW()""",
+                match_id, tg_id, res["level"] if res["assessed"] else None, res["points"], res["decay"], new_score,
+                json.dumps({"reasons": res["reasons"], "metrics": res["metrics"]}, ensure_ascii=False))
+            levels = [r["level"] for r in await conn.fetch(
+                """SELECT level FROM anticheat_events WHERE tg_id = $1 AND level IS NOT NULL
+                   ORDER BY created_at DESC LIMIT $2""", tg_id, rules.BAN_WINDOW)]
 
-            # ✅ НОВОЕ: Периодически обновляем профиль игрока (каждые 10 игр)
-            if player_history['total_games'] % 10 == 0:
+            ban = int(user["is_banned"] or 0) == 0 and rules.should_autoban(new_score, total_games, levels)
+            await conn.execute(
+                "UPDATE users SET suspicion_score = $1, is_banned = CASE WHEN $2 THEN 1 ELSE is_banned END, "
+                "ml_cheat_probability = COALESCE($3, ml_cheat_probability) WHERE tg_id = $4",
+                new_score, ban, ml_prob, tg_id)
+            print(f"[AntiCheat] {tg_id} в {match_id}: уровень {res['level']}, +{res['points']} −{res['decay']}, "
+                  f"счёт {old_score} → {new_score}. {'; '.join(res['reasons'])}")
+
+            note = None
+            if ban:
+                note = "🚨 <b>Автобан за помощь движка</b>"
+            elif old_score < rules.REVIEW_SCORE <= new_score:
+                note = "🔎 <b>Игрок на проверку</b>"
+            if note and ADMIN_TG_ID and bot_instance:
+                await _notify_admin_anticheat(bot_instance, note, tg_id, user["username"], match_id, new_score, total_games, levels, res)
+
+            if total_games % 10 == 0:
                 try:
                     profile = await build_player_profile(tg_id)
                     if profile:
                         await save_player_profile(profile)
-                        print(f"[Profile] Профиль {tg_id} обновлен (игр: {player_history['total_games']})")
                 except Exception as e:
                     print(f"[Profile] Ошибка обновления профиля {tg_id}: {e}")
-
-        # ❗️ ИЗМЕНЕНИЕ: Убираем conn.commit() 
     except Exception as e:
-        print(f"[AutoBan] !!! КРИТИЧЕСКАЯ ОШИБКА в _update_suspicion_score: {e}")
+        print(f"[AntiCheat] !!! Ошибка в _update_suspicion_score({match_id}): {e}")
     finally:
-        if conn: # ❗️ ИЗМЕНЕНИЕ: Закрываем (возвращаем в пул) соединение
+        if conn:
             await db_release(conn)
+
+
+async def _notify_admin_anticheat(bot_instance, title, tg_id, name, match_id, score, total_games, levels, res):
+    from html import escape
+    from aiogram.types import InlineKeyboardMarkup
+    from app.core.keyboard_policy import open_button, app_url
+    flagged = sum(1 for lv in levels if lv >= 2)
+    text = (f"{title}\n\nИгрок: {escape(str(name or tg_id))} (<code>{tg_id}</code>)\nПартия: <code>{escape(match_id)}</code>\n"
+            f"Счётчик подозрений: {score} · партий: {total_games} · подозрительных из последних {len(levels)}: {flagged}\n\n"
+            + "\n".join("• " + escape(r) for r in res["reasons"]))
+    try:
+        await bot_instance.send_message(int(ADMIN_TG_ID), text, reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[[open_button("👑 Открыть досье", app_url("admin"))]]))
+    except Exception as e:
+        print(f"[AntiCheat] Не смог уведомить админа: {e}")
+
 
 async def analyze_job(match_id, pgn_str, bot_instance):
     """
@@ -536,14 +242,12 @@ async def analyze_job(match_id, pgn_str, bot_instance):
                 conn_cpl = await db_connect()
                 try:
                     update_data = [
-                        # ❗️ ИЗМЕНЕНИЕ: executemany ожидает список кортежей (tuples)
-                        (move['cpl'], match_id, move['num'], move['color'])
+                        (move['cpl'], match_id, move['num'], move['color'], move.get('eval'), move.get('legal'), move.get('best'))
                         for move in move_cpl_data
                     ]
-                    # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2, $3, $4'
-                    # ❗️ ИЗМЕНЕНИЕ: .executemany()
                     await conn_cpl.executemany(
-                        "UPDATE game_moves SET cpl = $1 WHERE match_id = $2 AND move_number = $3 AND color = $4",
+                        "UPDATE game_moves SET cpl = $1, eval_before = $5, legal_moves = $6, best_match = $7 "
+                        "WHERE match_id = $2 AND move_number = $3 AND color = $4",
                         update_data
                     )
                     print(f"[Analyzer] Обновлено {len(update_data)} CPL-записей в 'game_moves' для {match_id}.")

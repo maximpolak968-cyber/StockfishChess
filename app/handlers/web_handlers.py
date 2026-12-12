@@ -525,6 +525,7 @@ async def ws_game(ws: WebSocket, mid: str,
         if should_start_game:
             match.is_running = True
             match.last_move_timestamp = time.time()
+            match.turn_started_at = match.last_move_timestamp
             match.game_loop_task = asyncio.create_task(game_loop(match, bot_instance=bot, matches_dict=ACTIVE_MATCHES_IN_MEMORY))
             print(f"[WS Start] ✅ game_loop запущен для {match.id} (task_id={id(match.game_loop_task)})")
 
@@ -673,6 +674,7 @@ async def ws_game(ws: WebSocket, mid: str,
                     if match.black_time_left_ms < 0:
                         match.black_time_left_ms = 0
                 match.last_move_timestamp = server_move_start
+                match.turn_started_at = server_move_start
 
                 new_server_fen = ""
                 new_server_turn = ""
@@ -806,6 +808,7 @@ async def ws_game(ws: WebSocket, mid: str,
                             if match.black_time_left_ms < 0:
                                 match.black_time_left_ms = 0
                             match.last_move_timestamp = server_move_start
+                            match.turn_started_at = server_move_start
 
                             # Применяем ход бота
                             board = chess.Board()

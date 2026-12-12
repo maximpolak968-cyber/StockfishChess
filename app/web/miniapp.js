@@ -708,7 +708,7 @@
       `<div><span>Победы / ничьи / поражения</span><b>${s.wins} / ${s.draws} / ${s.losses}</b></div>` +
       `<div><span>Заморожено</span><b>${usd(p.locked_cents)}</b></div>` +
       `<div><span>Проанализировано</span><b>${s.analyzed}</b></div>` +
-      `<div><span>Жалоб на игрока (открыто)</span><b>${d.reports.against} (${d.reports.open})</b></div></div>` + mlBlock(d.ml) +
+      `<div><span>Жалоб на игрока (открыто)</span><b>${d.reports.against} (${d.reports.open})</b></div></div>` + acBlock(p, d.anticheat) + mlBlock(d.ml) +
       `<div class="label">ПОСЛЕДНИЕ ПАРТИИ</div><div class="list" data-empty="Партий нет">${games}</div>` +
       `<div class="btns three"><button class="cta ghost" id="dElo">ELO</button><button class="cta ghost" id="dBal">Баланс</button>` +
       `<button class="cta ${p.banned ? '' : 'danger'}" id="dBan">${p.banned ? 'Разбанить' : 'Забанить'}</button></div>`, (el) => {
@@ -717,7 +717,31 @@
       el.querySelector('#dBal').onclick = () => balanceSheet(p);
       el.querySelector('#dBan').onclick = () => banSheet(p);
       el.querySelectorAll('[data-re]').forEach((b) => { b.onclick = () => reanalyze(b.dataset.re, b); });
+      const clr = el.querySelector('#dClear');
+      if (clr) clr.onclick = async () => {
+        clr.disabled = true;
+        const r = await api(`/api/app/admin/player/${encodeURIComponent(p.id)}/clear_suspicion`, {});
+        if (!r.ok) { clr.disabled = false; toast(errText(r)); return; }
+        haptic('ok'); toast('Подозрения обнулены'); dossierSheet(p.id); loadAdmList();
+      };
     });
+  }
+  // Античит: за что начислены очки в последних партиях
+  const AC_LEVEL = ['чисто', 'точнее обычного', 'подозрительно', 'как движок'];
+  function acBlock(p, events) {
+    const rows = (events || []).map((e) => {
+      const lv = e.level == null ? 'не оценена' : AC_LEVEL[e.level];
+      const delta = e.points ? `+${e.points}` : (e.decay ? `−${e.decay}` : '0');
+      const m = e.metrics || {};
+      const facts = m.acpl != null ? `CPL ${m.acpl} / ожид. ${m.expected} · движок ${Math.round((m.match || 0) * 100)}%` : (e.reasons[0] || '');
+      return `<div class="li ac"><span class="grow"><span class="${e.level >= 2 ? 'neg' : ''}">${esc(lv)}</span> · ${esc(e.match_id)}` +
+        `<small>${esc(facts)} · ${esc(fmtWhen(e.at))}</small>` +
+        (e.level >= 1 ? `<small>${e.reasons.slice(1).map(esc).join(' · ')}</small>` : '') +
+        `</span><b class="${e.points ? 'neg' : 'pos'}">${delta}</b></div>`;
+    }).join('');
+    return `<div class="label">АНТИЧИТ · СЧЁТ ${p.suspicion}` +
+      (p.suspicion ? ' <button class="mini-btn" id="dClear">Обнулить</button>' : '') + `</div>` +
+      `<div class="list" data-empty="Партий с анализом пока нет">${rows}</div>`;
   }
   const _closeSheet = closeSheet;
   closeSheet = function () { $('sheet').classList.remove('tall'); _closeSheet(); };

@@ -25,6 +25,7 @@ class Match:
         self.white_time_left_ms = self.base_ms
         self.black_time_left_ms = self.base_ms
         self.last_move_timestamp: float = 0.0
+        self.turn_started_at: float = 0.0  # начало текущего хода (для проверки затягивания)
         self.is_running = False
         self.game_loop_task: Optional[asyncio.Task] = None
         self.white_connected = False
@@ -55,6 +56,7 @@ class Match:
             "white_time": self.white_time_left_ms,
             "black_time": self.black_time_left_ms,
             "last_move_ts": self.last_move_timestamp,
+            "turn_started_ts": self.turn_started_at,
             "is_bot_game": self.is_bot_game,  # ✅ НОВОЕ: Сохраняем флаг игры с ботом
             # ❗️ НОВОЕ: Сохраняем общее время "blur"
             "total_blur_w": self.total_blur_duration.get('w', 0.0),
@@ -80,6 +82,7 @@ class Match:
             match.white_time_left_ms = int(store_data.get('white_time', match.base_ms))
             match.black_time_left_ms = int(store_data.get('black_time', match.base_ms))
             match.last_move_timestamp = float(store_data.get('last_move_ts', time.time()))
+            match.turn_started_at = float(store_data.get('turn_started_ts') or match.last_move_timestamp)
 
             # ❗️ НОВОЕ: Загружаем общее время "blur"
             match.total_blur_duration['w'] = float(store_data.get('total_blur_w', 0.0))

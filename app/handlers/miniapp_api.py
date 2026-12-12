@@ -493,6 +493,14 @@ async def api_admin_ban(tg_id: str, body: BanIn, a: TgUser = Depends(admin_user)
     return _out(res)
 
 
+@app.post("/api/app/admin/player/{tg_id}/clear_suspicion")
+async def api_admin_clear_suspicion(tg_id: str, a: TgUser = Depends(admin_user)):
+    res = await admin_ops.clear_suspicion(tg_id)
+    if res.get("ok"):
+        print(f"[Admin] {a.id} обнулил подозрения игрока {tg_id} (Mini App)")
+    return _out(res)
+
+
 @app.post("/api/app/admin/player/{tg_id}/balance")
 async def api_admin_balance(tg_id: str, body: AdjustIn, a: TgUser = Depends(admin_user)):
     res = await admin_ops.adjust_balance(tg_id, body.cents, body.comment, admin_id=a.id)
