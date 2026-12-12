@@ -11,3 +11,5 @@ uvicorn[standard]==0.38.0
 websockets==15.0.1
 nest-asyncio==1.6.0
 aiosqlite==0.21.0
+# ML-античит: загружается только при обучении модели
+scikit-learn==1.6.1

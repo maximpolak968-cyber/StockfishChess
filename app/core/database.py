@@ -257,6 +257,35 @@ async def init_db():
         """)
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_player_profiles_updated ON player_profiles(last_updated)")
 
+        # Жалобы игроков на партию (Mini App → раздел «Админ» → «Жалобы»)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS reports (
+                id SERIAL PRIMARY KEY,
+                reporter_tg_id TEXT NOT NULL,
+                accused_tg_id TEXT,
+                match_id TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                details TEXT,
+                status TEXT NOT NULL DEFAULT 'open',
+                resolution TEXT,
+                resolved_by TEXT,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                resolved_at TIMESTAMPTZ,
+                UNIQUE (reporter_tg_id, match_id)
+            )
+        """)
+
+        # Обученная ML-модель античита (одна строка на модель)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS ml_models (
+                model_name TEXT PRIMARY KEY,
+                model_data BYTEA NOT NULL,
+                trained_at TIMESTAMPTZ DEFAULT NOW(),
+                samples INTEGER DEFAULT 0,
+                accuracy REAL
+            )
+        """)
+
         # Индексы создаются после всех таблиц: на пустой базе wallet_tx, game_moves и analysis_queue ещё не существуют выше
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_white_token ON games(white_token)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_black_token ON games(black_token)")
@@ -279,6 +308,7 @@ async def init_db():
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_game_moves_cpl ON game_moves(cpl) WHERE cpl IS NOT NULL")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_users_suspicion ON users(suspicion_score DESC) WHERE is_banned = 0")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_games_bot ON games(is_bot_game) WHERE is_bot_game = TRUE")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at)")
 
         print("[Database] Инициализация таблиц (init_db) завершена.")
     except Exception as e:
@@ -362,6 +392,10 @@ async def _run_db_migration():
         if not await column_exists('games', 'total_blur_sec_b'):
             print("[DB Migration] ... 👁️ Добавляю 'total_blur_sec_b' в games")
             await conn.execute("ALTER TABLE games ADD COLUMN total_blur_sec_b REAL DEFAULT 0.0")
+
+        if not await column_exists('users', 'ml_cheat_probability'):
+            print("[DB Migration] ... 🤖 Добавляю 'ml_cheat_probability' в users")
+            await conn.execute("ALTER TABLE users ADD COLUMN ml_cheat_probability REAL DEFAULT NULL")
 
         if not await column_exists('games', 'is_bot_game'):
             print("[DB Migration] ... 🤖 Добавляю 'is_bot_game' в games")

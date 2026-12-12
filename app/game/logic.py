@@ -126,7 +126,7 @@ async def _apply_stalling_penalty(loser_tg_id: str, bot_instance):
         # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
         async with conn.transaction():
             # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-            user_row = await conn.fetchrow("SELECT temp_ban_count, name FROM users WHERE tg_id = $1", loser_tg_id)
+            user_row = await conn.fetchrow("SELECT temp_ban_count, username AS name FROM users WHERE tg_id = $1", loser_tg_id)
             if not user_row:
                 return
 

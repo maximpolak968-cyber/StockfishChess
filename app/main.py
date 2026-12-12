@@ -128,6 +128,10 @@ async def lifespan(app: FastAPI):
     else:
         print(f"[Analyzer] '{STOCKFISH_PATH}' не найден, анализатор не запущен.")
 
+    # ML-античит: загрузка модели и переобучение раз в сутки
+    from app.core.ml_anticheat import retrain_loop
+    asyncio.create_task(retrain_loop())
+
     # Cleanup завершенных игр
     from app.handlers.web_handlers import cleanup_ended_matches
     asyncio.create_task(cleanup_ended_matches())
