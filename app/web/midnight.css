@@ -337,3 +337,6 @@ a.cta { display: flex; align-items: center; justify-content: center; text-decora
 .award.season_champion { background: linear-gradient(135deg, #F7D774, #D89B2B); color: #3A2600; }
 .award.season_silver { background: linear-gradient(135deg, #EDEDF2, #9FA3B5); color: #22232B; }
 .award.season_bronze { background: linear-gradient(135deg, #F0B58C, #A8622F); color: #2B1608; }
+
+/* лиги турниров */
+.tour-meta .lg-novice { color: #1CE400; } .tour-meta .lg-amateur { color: #FFC800; } .tour-meta .lg-pro { color: #FF6309; }

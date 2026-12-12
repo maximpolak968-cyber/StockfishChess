@@ -61,7 +61,8 @@
     : (p.elo != null || p.rating != null) ? lvIcon(levelOf(Number(p.elo != null ? p.elo : p.rating))) : '';
   const myBadge = () => state.me && state.me.trust ? state.me.trust.badge : null;
   const ERRORS = {
-    not_admin: 'Нет доступа', calibration_required: 'На деньги — после 10 калибровочных партий без ставки', bad_level: 'Выберите уровень бота от 1 до 8', stake_limit: 'Ставка больше лимита вашего уровня', need_badge: 'Только для игроков с галочкой ✔',
+    not_admin: 'Нет доступа', bad_league: 'Выберите лигу турнира', tour_min_games: 'Для платного турнира нужно сыграть хотя бы 20 партий с людьми',
+    wrong_league: 'Турнир другой лиги — ваш уровень не подходит', calibration_required: 'На деньги — после 10 калибровочных партий без ставки', bad_level: 'Выберите уровень бота от 1 до 8', stake_limit: 'Ставка больше лимита вашего уровня', need_badge: 'Только для игроков с галочкой ✔',
     wager_required: 'Сначала отыграйте пополнение', withdraw_tx_limit: 'Больше лимита за один вывод', deposit_day_limit: 'Дневной лимит пополнений исчерпан',
     self_limit: 'Сработал ваш личный лимит пополнений', phone_taken: 'Номер уже привязан к другому аккаунту', payment_unavailable: 'Оплата сейчас недоступна, попробуйте позже', too_many_invoices: 'Слишком много неоплаченных счетов — подождите час',
     max_deposit: 'Не больше $1000 за раз', daily_limit: 'Достигнут дневной лимит вывода', payout_failed: 'Перевод не прошёл — смотрите причину в заявке', registration_closed: 'Регистрация закрыта', already_registered: 'Вы уже в турнире', tournament_full: 'Мест нет',
@@ -642,7 +643,7 @@
       const sub = t.status === 'registration' ? `старт ${esc(fmtStart(t.start_at))}` :
         t.status === 'finished' && t.winner ? `победитель ${esc(t.winner)}` : st[0].toLowerCase();
       return `<button class="tour-card" data-tour="${t.id}"><div class="tour-top"><b>${esc(t.title)}</b><span class="tag ${st[1]}">${st[0]}</span></div>` +
-        `<div class="tour-meta"><span>${esc(t.tc_name)}</span>${t.verified_only ? '<span>✔ только подтверждённые</span>' : ''}<span>взнос ${usd(t.entry_cents)}</span><span>${t.players}/${t.max_players}</span></div>` +
+        `<div class="tour-meta"><span>${esc(t.tc_name)}</span>${t.league ? `<span class="lg-${t.league.code}">${esc(t.league.name)} · ${t.league.from}–${t.league.to} ур.</span>` : ''}${t.verified_only ? '<span>✔ только подтверждённые</span>' : ''}<span>взнос ${usd(t.entry_cents)}</span><span>${t.players}/${t.max_players}</span></div>` +
         `<div class="tour-bottom">${t.status === 'cancelled' ? '<span class="muted-s">взносы возвращены</span>' : `<span>Фонд <b>${usd(t.prize_pool_cents)}</b></span>`}<span class="muted-s">${sub}${t.joined ? ' · вы участвуете' : ''}</span></div></button>`;
     }).join('');
   };
@@ -673,7 +674,14 @@
     let act = '';
     if (d.my_game) act = `<a class="cta" id="tourPlay" href="${esc(d.my_game.url)}">♟ Ваша партия: ${esc(d.my_game.round)} · ${esc(d.my_game.opponent)}</a>`;
     else if (t.status === 'registration' && t.joined) act = `<button class="cta ghost" id="tourLeave">Выйти из турнира (взнос вернётся)</button>`;
-    else if (t.status === 'registration') act = `<button class="cta" id="tourJoin"${t.players >= t.max_players ? ' disabled' : ''}>${t.players >= t.max_players ? 'Мест нет' : `Записаться за ${usd(t.entry_cents)}`}</button>`;
+    else if (t.status === 'registration') {
+      const me = state.me, lv = me && me.level ? me.level.level : null;
+      const lg = t.league, outLg = lg && lv != null && (lv < lg.from || lv > lg.to);
+      const fewGames = t.entry_cents > 0 && me && me.games < 20;
+      const why = t.players >= t.max_players ? 'Мест нет' : outLg ? `Только ${lg.from}–${lg.to} уровень — у вас ${lv}`
+        : fewGames ? `Нужно 20 партий — у вас ${me.games}` : '';
+      act = `<button class="cta" id="tourJoin"${why ? ' disabled' : ''}>${why || `Записаться за ${usd(t.entry_cents)}`}</button>`;
+    }
     else if (t.status === 'running' && t.joined) {
       const me = d.players.find((x) => state.me && x.id === state.me.id);
       act = me && me.status === 'eliminated' ? '<p class="muted-s tour-note">Вы выбыли. Можно следить за сеткой.</p>' : '<p class="muted-s tour-note">Ждём окончания партий круга — ссылка на следующую партию появится здесь и придёт в бот.</p>';
@@ -716,10 +724,11 @@
   // создание турнира (админ)
   const TOUR_TC_LIST = [['bullet_1_0', '1+0'], ['blitz_3_0', '3+0'], ['blitz_3_2', '3+2'], ['blitz_5_0', '5+0'], ['rapid_10_0', '10+0']];
   function tourCreateSheet() {
-    const f = { tc: 'blitz_3_0', size: 16, start: 30 };
+    const f = { tc: 'blitz_3_0', size: 16, start: 30, league: 'amateur' };
     const seg = (name, opts, cur) => `<div class="seg" data-f="${name}">` + opts.map(([v, l]) => `<button data-v="${v}" aria-selected="${String(v) === String(cur)}">${l}</button>`).join('') + '</div>';
     sheet(`<h3>Новый турнир</h3>` +
       `<input class="field" id="tcTitle" maxlength="60" placeholder="Название, например «Вечерний блиц»">` +
+      `<div class="label">ЛИГА</div>${seg('league', [['novice', 'Новички 1–4'], ['amateur', 'Любители 5–7'], ['pro', 'Профи 8–10']], f.league)}` +
       `<div class="label">КОНТРОЛЬ ВРЕМЕНИ</div>${seg('tc', TOUR_TC_LIST, f.tc)}` +
       `<div class="label">МЕСТ</div>${seg('size', [[8, '8'], [16, '16'], [32, '32']], f.size)}` +
       `<div class="label">СТАРТ ЧЕРЕЗ</div>${seg('start', [[10, '10 мин'], [30, '30 мин'], [60, '1 ч'], [180, '3 ч'], [1440, 'сутки']], f.start)}` +
@@ -739,7 +748,7 @@
         if (!title) { el.querySelector('#tcTitle').classList.add('err'); haptic('error'); return; }
         if (!(fee >= 50)) { el.querySelector('.amount').classList.add('err'); haptic('error'); return; }
         const r = await api('/api/app/admin/tournaments', { title, tc: f.tc, entry_cents: fee, max_players: f.size, start_in_min: f.start,
-          announce: el.querySelector('#tcAnnounce').checked, verified_only: el.querySelector('#tcVerified').checked });
+          announce: el.querySelector('#tcAnnounce').checked, verified_only: el.querySelector('#tcVerified').checked, league: f.league });
         if (!r.ok) { toast(errText(r)); return; }
         haptic('ok'); closeSheet(); toast('Турнир создан'); state.tour = r.id; go('tournament');
       };

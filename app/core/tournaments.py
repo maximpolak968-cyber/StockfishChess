@@ -99,10 +99,23 @@ async def _tx(conn, uid, kind, cents, comment, tid):
         uuid.uuid4().hex, uid, kind, cents, comment, f"tour{tid}")
 
 
+# ---------------------------------------------------------------- лиги
+# Турнир проходит в одной лиге: записаться можно, только если текущий уровень в её пределах.
+LEAGUES = {"novice": ("Новички", 1, 4), "amateur": ("Любители", 5, 7), "pro": ("Профи", 8, 10)}
+TOUR_MIN_GAMES = 20   # для платного турнира — история хотя бы из 20 партий с людьми
+
+
+def league_info(code: Optional[str]) -> Optional[dict]:
+    if code not in LEAGUES:
+        return None
+    name, lo, hi = LEAGUES[code]
+    return {"code": code, "name": name, "from": lo, "to": hi}
+
+
 # ---------------------------------------------------------------- админ
 
 async def create(admin_id: str, title: str, tc: str, entry_cents: int, max_players: int,
-                 start_in_min: int, announce: bool = False, verified_only: bool = False) -> dict:
+                 start_in_min: int, announce: bool = False, verified_only: bool = False, league: Optional[str] = None) -> dict:
     title = (title or "").strip()[:60]
     if not title:
         return {"ok": False, "error": "need_title"}
@@ -114,14 +127,16 @@ async def create(admin_id: str, title: str, tc: str, entry_cents: int, max_playe
         return {"ok": False, "error": "bad_size"}
     if not (5 <= int(start_in_min) <= 7 * 24 * 60):
         return {"ok": False, "error": "bad_start"}
+    if league not in LEAGUES:
+        return {"ok": False, "error": "bad_league"}
     base, inc, _ = TOUR_TC[tc]
     start_at = datetime.now(timezone.utc) + timedelta(minutes=int(start_in_min))
     conn = await db_connect()
     try:
         tid = await conn.fetchval(
-            """INSERT INTO tournaments (title, tc, base_sec, inc_sec, entry_cents, max_players, start_at, created_by, verified_only)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id""",
-            title, tc, base, inc, int(entry_cents), int(max_players), start_at, str(admin_id), bool(verified_only))
+            """INSERT INTO tournaments (title, tc, base_sec, inc_sec, entry_cents, max_players, start_at, created_by, verified_only, league)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id""",
+            title, tc, base, inc, int(entry_cents), int(max_players), start_at, str(admin_id), bool(verified_only), league)
     finally:
         await db_release(conn)
     if announce:
@@ -176,6 +191,18 @@ async def register(tid: int, uid: str) -> dict:
                         return {"ok": False, "error": "need_badge"}
                 if await conn.fetchval("SELECT 1 FROM tournament_players WHERE tournament_id = $1 AND tg_id = $2", tid, uid):
                     return {"ok": False, "error": "already_registered"}
+                lg = league_info(t.get("league"))
+                if lg:   # только своя лига — по текущему уровню
+                    from app.core.rating import level_of
+                    lvl = level_of(int(await conn.fetchval("SELECT elo FROM users WHERE tg_id = $1", uid) or 1000))
+                    if not (lg["from"] <= lvl <= lg["to"]):
+                        return {"ok": False, "error": "wrong_league", "level": lvl, "league": lg}
+                if int(t["entry_cents"]) > 0:
+                    games = int(await conn.fetchval(
+                        """SELECT COUNT(*) FROM games WHERE (white_tg_id = $1 OR black_tg_id = $1) AND COALESCE(is_bot_game, FALSE) = FALSE
+                           AND result IN ('white', 'black', 'draw')""", uid) or 0)
+                    if games < TOUR_MIN_GAMES:
+                        return {"ok": False, "error": "tour_min_games", "games": games, "need": TOUR_MIN_GAMES}
                 count = await conn.fetchval("SELECT COUNT(*) FROM tournament_players WHERE tournament_id = $1", tid)
                 if count >= t["max_players"]:
                     return {"ok": False, "error": "tournament_full"}
@@ -239,7 +266,7 @@ def _brief(r) -> dict:
             "entry_cents": int(r["entry_cents"]), "max_players": int(r["max_players"]), "players": players,
             "status": r["status"], "start_at": _iso(r["start_at"]), "round": int(r["round"] or 0),
             "prize_pool_cents": max(pool, 0), "joined": bool(r["joined"]), "winner": r["winner_name"],
-            "verified_only": bool(r.get("verified_only"))}
+            "verified_only": bool(r.get("verified_only")), "league": league_info(r.get("league"))}
 
 
 async def detail(tid: int, uid: str) -> dict:
@@ -603,6 +630,14 @@ async def _notify(uid, text, markup=None):
         print(f"[Tournament] Не удалось уведомить {uid}: {e}")
 
 
+def _fits(t, elo) -> bool:
+    lg = league_info(t.get("league"))
+    if not lg:
+        return True
+    from app.core.rating import level_of
+    return lg["from"] <= level_of(int(elo or 1000)) <= lg["to"]
+
+
 async def _announce(tid: int):
     """Анонс нового турнира всем игрокам (не быстрее ~20 сообщений в секунду)."""
     from aiogram.types import InlineKeyboardMarkup
@@ -611,11 +646,14 @@ async def _announce(tid: int):
     try:
         t = await conn.fetchrow("SELECT * FROM tournaments WHERE id = $1", tid)
         users = [r["tg_id"] for r in await conn.fetch(
-            "SELECT tg_id FROM users WHERE COALESCE(is_banned, 0) = 0 AND tg_id ~ '^[0-9]+$'")]
+            "SELECT tg_id, elo FROM users WHERE COALESCE(is_banned, 0) = 0 AND tg_id ~ '^[0-9]+$'")
+            if _fits(t, r["elo"])]   # анонс — только тем, кто проходит в лигу
     finally:
         await db_release(conn)
     kb = InlineKeyboardMarkup(inline_keyboard=[[open_button("🏆 Записаться", app_url(f"tournament-{tid}"))]])
-    text = (f"🏆 Новый турнир «{t['title']}»\n{TOUR_TC[t['tc']][2]} · олимпийская система · до {t['max_players']} игроков\n"
+    lg = league_info(t.get("league"))
+    text = (f"🏆 Новый турнир «{t['title']}»" + (f" · лига {lg['name']} ({lg['from']}–{lg['to']} уровень)" if lg else "") +
+            f"\n{TOUR_TC[t['tc']][2]} · олимпийская система · до {t['max_players']} игроков\n"
             f"Взнос {int(t['entry_cents']) / 100:.2f}$, призы из фонда взносов. Старт {t['start_at']:%d.%m %H:%M} UTC.")
     for uid in users:
         await _notify(uid, text, kb)

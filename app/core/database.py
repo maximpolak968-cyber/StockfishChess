@@ -509,6 +509,8 @@ async def _run_db_migration():
         await conn.execute("""CREATE TABLE IF NOT EXISTS user_awards (
             tg_id TEXT NOT NULL, code TEXT NOT NULL, title TEXT, season_number INTEGER NOT NULL DEFAULT 0,
             created_at TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY (tg_id, code, season_number))""")
+        if not await column_exists('tournaments', 'league'):
+            await conn.execute("ALTER TABLE tournaments ADD COLUMN league TEXT")
         if not await column_exists('tournaments', 'verified_only'):
             await conn.execute("ALTER TABLE tournaments ADD COLUMN verified_only BOOLEAN DEFAULT FALSE")
 
