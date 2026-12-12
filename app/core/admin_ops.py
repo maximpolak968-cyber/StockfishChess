@@ -32,6 +32,14 @@ def _player(r) -> dict:
     }
 
 
+async def _with_badges(items):
+    from app.core import trust
+    b = await trust.badges([i["id"] for i in items])
+    for i in items:
+        i["badge"] = b.get(i["id"])
+    return items
+
+
 def _norm(tg_id) -> Optional[str]:
     try:
         return normalize_tg_id(str(tg_id).strip())
@@ -79,7 +87,7 @@ async def find_players(q: str = "", limit: int = 20) -> dict:
             rows = await conn.fetch(f"SELECT {_PLAYER_COLS} FROM users ORDER BY elo DESC LIMIT $1", limit)
     finally:
         await db_release(conn)
-    return {"ok": True, "items": [_player(r) for r in rows]}
+    return {"ok": True, "items": await _with_badges([_player(r) for r in rows])}
 
 
 async def banned_players(q: str = "", limit: int = 50) -> dict:
@@ -93,7 +101,7 @@ async def banned_players(q: str = "", limit: int = 50) -> dict:
             q, f"%{q}%", limit)
     finally:
         await db_release(conn)
-    return {"ok": True, "items": [_player(r) for r in rows]}
+    return {"ok": True, "items": await _with_badges([_player(r) for r in rows])}
 
 
 async def suspicious_players(limit: int = 20) -> dict:
@@ -105,7 +113,7 @@ async def suspicious_players(limit: int = 20) -> dict:
                 ORDER BY suspicion_score DESC LIMIT $1""", limit)
     finally:
         await db_release(conn)
-    return {"ok": True, "items": [_player(r) for r in rows]}
+    return {"ok": True, "items": await _with_badges([_player(r) for r in rows])}
 
 
 # ---------------------------------------------------------------- досье
@@ -180,7 +188,7 @@ async def player_dossier(tg_id) -> dict:
     wins = int(stats["wins"] or 0)
     draws = int(stats["draws"] or 0)
     return {
-        "ok": True, "player": _player(r),
+        "ok": True, "player": (await _with_badges([_player(r)]))[0],
         "stats": {"games": n, "wins": wins, "draws": draws, "losses": n - wins - draws,
                   "avg_cpl": round(float(cpl["avg_cpl"]), 1) if cpl["avg_cpl"] is not None else None,
                   "analyzed": int(cpl["n"] or 0)},
@@ -192,11 +200,22 @@ async def player_dossier(tg_id) -> dict:
             "cpl": round(float(g["cpl"]), 1) if g["cpl"] is not None else None,
         } for g in games],
         "reports": {k: int(rep[k] or 0) for k in ("against", "open", "confirmed")},
+        "trust": await _trust(uid),
         "anticheat": [_event(e) for e in events],
         "ml": ml,
         "tx": [{"id": t["id"], "kind": t["kind"], "amount_cents": int(t["amount_cents"]), "status": t["status"],
                 "comment": t["comment"], "at": _iso(t["created_at"])} for t in txs],
     }
+
+
+async def _trust(uid):
+    try:
+        from app.core import trust
+        st = await trust.status(uid)
+        return {k: st.get(k) for k in ("tier", "tier_name", "badge", "phone_verified", "withdrawable_cents", "wager_left_cents", "checklist")}
+    except Exception as e:
+        print(f"[Admin] trust {uid}: {e}")
+        return None
 
 
 def _event(e) -> dict:
@@ -365,6 +384,8 @@ async def resolve_wallet_tx(txid: str, approve: bool) -> dict:
                 return {"ok": False, "error": "user_not_found"}
             if kind == "deposit" and approve:
                 await conn.execute("UPDATE users SET balance_cents = balance_cents + $1 WHERE tg_id = $2", cents, uid)
+                from app.core import trust
+                await trust.add_deposit(conn, uid, cents)
             elif kind == "withdraw":
                 locked = int(u["locked_cents"])
                 if locked < cents:

@@ -130,6 +130,26 @@ async def welcome_text(user) -> str:
     return text
 
 
+@router.message(F.contact)
+async def on_contact(m: types.Message):
+    """Подтверждение номера: Mini App вызывает requestContact, Telegram присылает контакт боту."""
+    from app.core import trust
+    from app.core.keyboard_policy import play_keyboard
+    c = m.contact
+    if not c or c.user_id != m.from_user.id:
+        await m.answer("Нужен ваш собственный номер — подтвердите его кнопкой в приложении: Профиль → Верификация.")
+        return
+    res = await trust.verify_phone(str(m.from_user.id), c.phone_number)
+    if not res["ok"]:
+        await m.answer("⚠️ Этот номер уже привязан к другому аккаунту. Один номер — один аккаунт: так мы защищаем ставки от мультиаккаунтов.")
+        return
+    st = res["status"]
+    left = [x["text"] + (f" ({x['progress']})" if x.get("progress") else "") for x in st["checklist"] if not x["done"]]
+    text = ("✅ <b>Номер подтверждён.</b>\n\n" + ("✔ Синяя галочка уже ваша — лимиты повышены!" if st["badge"] else
+            "До синей галочки ✔ осталось:\n" + "\n".join("• " + t for t in left)))
+    await m.answer(text, reply_markup=play_keyboard("♟ Открыть профиль", "profile"))
+
+
 class _NotEnough(Exception):
     """Не хватает денег на ставку при входе по приглашению."""
 
@@ -693,6 +713,10 @@ async def create_deposit_request(user_id: str, cents: int) -> dict:
         return await cryptopay.create_deposit(user_id, cents)
     if cents < MIN_DEPOSIT_CENTS:
         return {"ok": False, "error": "min_deposit", "min_cents": MIN_DEPOSIT_CENTS}
+    from app.core import trust
+    bad = await trust.check_deposit(user_id, cents)
+    if bad:
+        return bad
     txid = await create_tx(user_id, "deposit", cents, status="pending", comment="payment_pending")
     if ADMIN_TG_ID:
         kb = InlineKeyboardMarkup(inline_keyboard=[[
@@ -762,6 +786,10 @@ async def create_withdraw_request(user_id: str, cents: int) -> dict:
     bal, _ = await get_balance(user_id)
     if bal < cents:
         return {"ok": False, "error": "insufficient_funds", "balance_cents": bal}
+    from app.core import trust
+    bad = await trust.check_withdraw(user_id, cents)
+    if bad:
+        return bad
     try:
         await wallet_lock(user_id, cents, match_id=None, comment="withdraw_lock")
     except Exception as e:
@@ -1439,7 +1467,8 @@ async def process_custom_stake(m: types.Message, state: FSMContext):
     await start_matchmaking_with_stake(m, user, user_id_str, stake_cents, time_control_key)
 
 # ✅ ИЗМЕНЕНО: Добавлен 'time_control_key'
-async def start_matchmaking_with_stake(message: types.Message, user: types.User, user_id_str: str, stake_cents: int, time_control_key: str):
+async def start_matchmaking_with_stake(message: types.Message, user: types.User, user_id_str: str, stake_cents: int, time_control_key: str,
+                                       verified_only: bool = False):
     """
     ✅ НОВОЕ: Запускает matchmaking с учетом ставки И ВРЕМЕНИ.
     Игроки подбираются только с той же ставкой и временем.
@@ -1448,7 +1477,7 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
     rating_pool = get_rating_pool(user_rating)
 
     # ✅ ИЗМЕНЕНО: Создаем комбинированный pool_key: "rating_pool_time_stake"
-    pool_key = f"{rating_pool}_{time_control_key}_{stake_cents}"
+    pool_key = f"{rating_pool}_{time_control_key}_{stake_cents}" + ("_v" if verified_only else "")  # отдельная очередь подтверждённых
 
     waiting_pools = await load_waiting_pool()
     opponent_data = waiting_pools.get(pool_key)

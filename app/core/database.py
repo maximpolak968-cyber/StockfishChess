@@ -476,6 +476,21 @@ async def _run_db_migration():
                 await conn.execute(f"ALTER TABLE wallet_tx ADD COLUMN {col} {ddl}")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_wallet_tx_provider ON wallet_tx(provider, status) WHERE provider IS NOT NULL")
 
+        # Доверие (app/core/trust.py): галочки, отыгрыш, самоограничение, настройки
+        for col, ddl in (('phone_hash', 'TEXT'), ('phone_verified_at', 'TIMESTAMPTZ'), ('admin_verified', 'BOOLEAN DEFAULT FALSE'),
+                         ('wager_left_cents', 'INTEGER DEFAULT 0'), ('self_deposit_limit_cents', 'INTEGER'),
+                         ('self_limit_next_cents', 'INTEGER'), ('self_limit_next_at', 'TIMESTAMPTZ'), ('created_at', 'TIMESTAMPTZ')):
+            if not await column_exists('users', col):
+                print(f"[DB Migration] ... ✔ Добавляю '{col}' в users")
+                await conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+        await conn.execute("""UPDATE users u SET created_at = COALESCE((SELECT MIN(g.ts_start) FROM games g
+                                WHERE g.white_tg_id = u.tg_id OR g.black_tg_id = u.tg_id), NOW()) WHERE created_at IS NULL""")
+        await conn.execute("ALTER TABLE users ALTER COLUMN created_at SET DEFAULT NOW()")
+        await conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_hash ON users(phone_hash) WHERE phone_hash IS NOT NULL")
+        await conn.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value JSONB)")
+        if not await column_exists('tournaments', 'verified_only'):
+            await conn.execute("ALTER TABLE tournaments ADD COLUMN verified_only BOOLEAN DEFAULT FALSE")
+
         if not await column_exists('games', 'tournament_id'):
             print("[DB Migration] ... 🏆 Добавляю 'tournament_id' в games")
             await conn.execute("ALTER TABLE games ADD COLUMN tournament_id INTEGER")

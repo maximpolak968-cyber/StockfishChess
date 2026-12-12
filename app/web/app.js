@@ -323,8 +323,9 @@ function formatTime(ms) {
 function updatePlayerNames(whitePlayer, blackPlayer) {
   const elWhite = document.getElementById('player_w');
   const elBlack = document.getElementById('player_b');
-  if (elWhite && whitePlayer) elWhite.innerText = `${whitePlayer.name} (${whitePlayer.rating})`;
-  if (elBlack && blackPlayer) elBlack.innerText = `${blackPlayer.name} (${blackPlayer.rating})`;
+  const mark = (p) => p.badge === 'verified' ? ' ✔' : p.badge === 'admin' ? ' ⭐' : '';  // галочки подтверждённых
+  if (elWhite && whitePlayer) elWhite.innerText = `${whitePlayer.name}${mark(whitePlayer)} (${whitePlayer.rating})`;
+  if (elBlack && blackPlayer) elBlack.innerText = `${blackPlayer.name}${mark(blackPlayer)} (${blackPlayer.rating})`;
   setTimeout(fitBoard, 0);
 }
 

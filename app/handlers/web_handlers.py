@@ -397,7 +397,14 @@ async def ws_game(ws: WebSocket, mid: str,
         except Exception as e:
             print(f"[WS] Ошибка получения имен игроков: {e}")
 
-        return ({"name": white_name, "rating": white_rating}, {"name": black_name, "rating": black_rating})
+        badge_w = badge_b = None
+        try:
+            from app.core import trust
+            bb = await trust.badges([match_obj.white_tg, match_obj.black_tg])
+            badge_w, badge_b = bb.get(match_obj.white_tg), bb.get(match_obj.black_tg)
+        except Exception as e:
+            print(f"[WS] Галочки: {e}")
+        return ({"name": white_name, "rating": white_rating, "badge": badge_w}, {"name": black_name, "rating": black_rating, "badge": badge_b})
 
     white_player_snap, black_player_snap = await get_player_details(match) # ❗️ await
 
@@ -1014,6 +1021,13 @@ async def ws_game(ws: WebSocket, mid: str,
                 if stake_cents < 0 or 0 < stake_cents < 50 or stake_cents > 100000:
                     await ws.send_text(json.dumps({"type": "error", "message": "Ставка реванша — от $0.50 до $1000 или без ставки"}))
                     continue
+                if stake_cents > 0:
+                    from app.core import trust
+                    other = match.white_tg if uid == match.black_tg else match.black_tg
+                    top = min(await trust.max_stake(uid), await trust.max_stake(other))
+                    if stake_cents > top:
+                        await ws.send_text(json.dumps({"type": "error", "message": f"Максимальная ставка для вас двоих — ${top / 100:.2f}"}))
+                        continue
 
                 # Получаем данные игры для реванша
                 conn = await db_connect()

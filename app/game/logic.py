@@ -492,6 +492,8 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
 
                 # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
                 await conn_wlt.execute("UPDATE games SET settled=1 WHERE match_id=$1", match.id)
+                from app.core import trust
+                await trust.add_wagered(conn_wlt, [match.white_tg, match.black_tg], stake)
                 print(f"[WALLET] Матч {match.id} рассчитан. stake={stake}, fee={fee}, result={result}")
         except Exception as e:
             print(f"[WALLET] Ошибка выплаты по матчу {match.id}: {e}")

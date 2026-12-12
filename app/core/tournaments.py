@@ -102,7 +102,7 @@ async def _tx(conn, uid, kind, cents, comment, tid):
 # ---------------------------------------------------------------- админ
 
 async def create(admin_id: str, title: str, tc: str, entry_cents: int, max_players: int,
-                 start_in_min: int, announce: bool = False) -> dict:
+                 start_in_min: int, announce: bool = False, verified_only: bool = False) -> dict:
     title = (title or "").strip()[:60]
     if not title:
         return {"ok": False, "error": "need_title"}
@@ -119,9 +119,9 @@ async def create(admin_id: str, title: str, tc: str, entry_cents: int, max_playe
     conn = await db_connect()
     try:
         tid = await conn.fetchval(
-            """INSERT INTO tournaments (title, tc, base_sec, inc_sec, entry_cents, max_players, start_at, created_by)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id""",
-            title, tc, base, inc, int(entry_cents), int(max_players), start_at, str(admin_id))
+            """INSERT INTO tournaments (title, tc, base_sec, inc_sec, entry_cents, max_players, start_at, created_by, verified_only)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id""",
+            title, tc, base, inc, int(entry_cents), int(max_players), start_at, str(admin_id), bool(verified_only))
     finally:
         await db_release(conn)
     if announce:
@@ -170,6 +170,10 @@ async def register(tid: int, uid: str) -> dict:
                     return {"ok": False, "error": "not_found"}
                 if t["status"] != "registration":
                     return {"ok": False, "error": "registration_closed"}
+                if t["verified_only"]:
+                    from app.core import trust
+                    if (await trust.status(uid, conn))["badge"] not in ("verified", "admin"):
+                        return {"ok": False, "error": "need_badge"}
                 if await conn.fetchval("SELECT 1 FROM tournament_players WHERE tournament_id = $1 AND tg_id = $2", tid, uid):
                     return {"ok": False, "error": "already_registered"}
                 count = await conn.fetchval("SELECT COUNT(*) FROM tournament_players WHERE tournament_id = $1", tid)
@@ -234,7 +238,8 @@ def _brief(r) -> dict:
     return {"id": r["id"], "title": r["title"], "tc": r["tc"], "tc_name": TOUR_TC.get(r["tc"], (0, 0, r["tc"]))[2],
             "entry_cents": int(r["entry_cents"]), "max_players": int(r["max_players"]), "players": players,
             "status": r["status"], "start_at": _iso(r["start_at"]), "round": int(r["round"] or 0),
-            "prize_pool_cents": max(pool, 0), "joined": bool(r["joined"]), "winner": r["winner_name"]}
+            "prize_pool_cents": max(pool, 0), "joined": bool(r["joined"]), "winner": r["winner_name"],
+            "verified_only": bool(r.get("verified_only"))}
 
 
 async def detail(tid: int, uid: str) -> dict:
@@ -258,12 +263,14 @@ async def detail(tid: int, uid: str) -> dict:
     finally:
         await db_release(conn)
     names = {p["tg_id"]: (p["username"] or f"ID {p['tg_id']}") for p in players}
+    from app.core import trust
+    bdg = await trust.badges(list(names))
     seeds = {p["tg_id"]: p["seed"] for p in players}
     total_rounds = (bracket_size(int(t["players"])) .bit_length() - 1) if t["status"] != "registration" else 0
     rounds: Dict[int, list] = {}
     my_game = None
     for m in matches:
-        side = lambda x: {"id": x, "name": names.get(x, "—"), "seed": seeds.get(x)} if x else None
+        side = lambda x: {"id": x, "name": names.get(x, "—"), "seed": seeds.get(x), "badge": bdg.get(x)} if x else None
         rounds.setdefault(m["round"], []).append({
             "slot": m["slot"], "a": side(m["player_a"]), "b": side(m["player_b"]), "winner": m["winner_tg_id"],
             "status": m["status"], "games": int(m["games_played"] or 0), "note": m["note"]})
@@ -275,7 +282,7 @@ async def detail(tid: int, uid: str) -> dict:
                        "color": "white" if uid == m["gw"] else "black", "round": round_name(m["round"], total_rounds)}
     return {
         "ok": True, "tournament": _brief(t) | {"winner_id": t["winner_tg_id"], "total_rounds": total_rounds},
-        "players": [{"id": p["tg_id"], "name": names[p["tg_id"]], "elo": int(p["elo"] or 1200), "seed": p["seed"],
+        "players": [{"id": p["tg_id"], "name": names[p["tg_id"]], "badge": bdg.get(p["tg_id"]), "elo": int(p["elo"] or 1200), "seed": p["seed"],
                      "status": p["status"], "place": p["place"], "prize_cents": int(p["prize_cents"] or 0)} for p in players],
         "rounds": [{"round": r, "name": round_name(r, total_rounds), "matches": ms} for r, ms in sorted(rounds.items())],
         "my_game": my_game,
@@ -314,6 +321,8 @@ async def start(tid: int) -> dict:
                 for seed, uid in by_seed.items():
                     await conn.execute("UPDATE users SET locked_cents = locked_cents - $1 WHERE tg_id = $2", fee, uid)
                     await _tx(conn, uid, "tournament_entry", fee, f"Взнос списан: {t['title']}", tid)
+                    from app.core import trust
+                    await trust.add_wagered(conn, [uid], fee)
                     await conn.execute("UPDATE tournament_players SET seed = $1, status = 'active' WHERE tournament_id = $2 AND tg_id = $3",
                                        seed, tid, uid)
                 await conn.execute(

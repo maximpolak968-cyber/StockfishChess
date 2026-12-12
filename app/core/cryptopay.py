@@ -6,8 +6,8 @@
   Зачисление — по вебхуку invoice_paid (подпись проверяется) и сверкой раз в минуту:
   бесплатный Render засыпает, и вебхук может не дойти. Зачисление идемпотентно.
 • Вывод: перевод в @CryptoBot (transfer) в CRYPTO_WITHDRAW_ASSET. spend_id = id операции,
-  поэтому повтор запроса не выплатит дважды. Автоматически — до WITHDRAW_AUTO_MAX_CENTS и только
-  «проверенным» игрокам; остальное ждёт подтверждения админа в Mini App.
+  поэтому повтор запроса не выплатит дважды. Лимиты и автоматизм — по уровню доверия (app/core/trust.py):
+  админ видит только выводы с причиной для проверки.
 • Без CRYPTO_PAY_TOKEN модуль выключен и работает прежний ручной режим.
 """
 import asyncio
@@ -98,6 +98,10 @@ async def create_deposit(uid: str, cents: int) -> dict:
         return {"ok": False, "error": "min_deposit", "min_cents": MIN_DEPOSIT_CENTS}
     if cents > MAX_DEPOSIT_CENTS:
         return {"ok": False, "error": "max_deposit", "max_cents": MAX_DEPOSIT_CENTS}
+    from app.core import trust
+    bad = await trust.check_deposit(uid, cents)
+    if bad:
+        return bad
     txid = uuid.uuid4().hex
     conn = await db_connect()
     try:
@@ -164,6 +168,8 @@ async def credit_invoice(inv: dict) -> bool:
                     return False
             cents = int(t["amount_cents"])
             await conn.execute("UPDATE users SET balance_cents = balance_cents + $1 WHERE tg_id = $2", cents, t["tg_id"])
+            from app.core import trust
+            await trust.add_deposit(conn, t["tg_id"], cents)
             await conn.execute(
                 "UPDATE wallet_tx SET status = 'completed', meta = COALESCE(meta, '{}'::jsonb) || $1::jsonb WHERE id = $2",
                 json.dumps({"paid_asset": inv.get("paid_asset"), "paid_amount": inv.get("paid_amount"),
@@ -227,29 +233,17 @@ async def deposit_status(uid: str, txid: str) -> dict:
 
 # ---------------------------------------------------------------- вывод
 
-async def _trusted(conn, uid: str) -> bool:
-    """Автовывод только тем, кто реально играет и не под подозрением."""
-    u = await conn.fetchrow("SELECT is_banned, suspicion_score FROM users WHERE tg_id = $1", uid)
-    if not u or int(u["is_banned"] or 0) or int(u["suspicion_score"] or 0) >= 25:
-        return False
-    games = await conn.fetchval(
-        """SELECT COUNT(*) FROM games WHERE (white_tg_id = $1 OR black_tg_id = $1)
-           AND result IN ('white','black','draw') AND COALESCE(is_bot_game, FALSE) = FALSE""", uid)
-    return int(games or 0) >= TRUSTED_MIN_GAMES
-
-
 async def request_withdraw(uid: str, cents: int) -> dict:
     if cents < MIN_WITHDRAW_CENTS:
         return {"ok": False, "error": "min_withdraw", "min_cents": MIN_WITHDRAW_CENTS}
+    from app.core import trust
+    bad = await trust.check_withdraw(uid, cents)
+    if bad:
+        return bad
     txid = uuid.uuid4().hex
     conn = await db_connect()
     try:
         async with conn.transaction():
-            today = await conn.fetchval(
-                """SELECT COALESCE(SUM(amount_cents), 0) FROM wallet_tx WHERE tg_id = $1 AND kind = 'withdraw'
-                   AND status IN ('pending', 'processing', 'completed', 'approved') AND created_at > NOW() - INTERVAL '24 hours'""", uid)
-            if int(today) + cents > WITHDRAW_DAILY_MAX_CENTS:
-                return {"ok": False, "error": "daily_limit", "left_cents": max(0, WITHDRAW_DAILY_MAX_CENTS - int(today))}
             res = await conn.execute(
                 "UPDATE users SET balance_cents = balance_cents - $1, locked_cents = locked_cents + $1 "
                 "WHERE tg_id = $2 AND balance_cents >= $1", cents, uid)
@@ -258,15 +252,35 @@ async def request_withdraw(uid: str, cents: int) -> dict:
             await conn.execute(
                 """INSERT INTO wallet_tx (id, tg_id, kind, amount_cents, status, comment, provider)
                    VALUES ($1, $2, 'withdraw', $3, 'pending', 'Вывод в @CryptoBot', $4)""", txid, uid, cents, PROVIDER)
-        auto = cents <= WITHDRAW_AUTO_MAX_CENTS and await _trusted(conn, uid)
     finally:
         await db_release(conn)
-    if auto:
+    try:
+        kassa = await kassa_cents()
+    except Exception as e:
+        print(f"[CryptoPay] Не удалось узнать кассу: {e}")
+        kassa = 0
+    reason = await trust.review_reason(uid, cents, kassa)
+    if reason is None:
         status = await payout(txid)
         return {"ok": True, "txid": txid, "cents": cents, "status": status, "provider": PROVIDER}
-    await _notify_admin(f"🏧 <b>Вывод на проверку</b>: {_usd(cents)}\nИгрок <code>{uid}</code>. "
-                        f"{'Сумма больше лимита автовывода.' if cents > WITHDRAW_AUTO_MAX_CENTS else 'Мало партий или есть подозрения.'}")
+    await _set_status(txid, "pending", {"review": reason})
+    await _notify_admin(f"🏧 <b>Вывод на проверку</b>: {_usd(cents)}\nИгрок <code>{uid}</code>. Причина: {reason}.")
     return {"ok": True, "txid": txid, "cents": cents, "status": "review", "provider": PROVIDER}
+
+
+async def kassa_cents() -> int:
+    """Сколько в кассе приложения в монете выплат, в центах USD."""
+    bal = await call("getBalance")
+    b = next((x for x in bal if x.get("currency_code") == CRYPTO_WITHDRAW_ASSET), None)
+    if not b:
+        return 0
+    avail = Decimal(str(b.get("available") or 0))
+    rate = Decimal("1")
+    if CRYPTO_WITHDRAW_ASSET not in ("USDT", "USDC"):
+        rates = await call("getExchangeRates")
+        r = next((x for x in rates if x.get("source") == CRYPTO_WITHDRAW_ASSET and x.get("target") == "USD"), None)
+        rate = Decimal(str(r["rate"])) if r else Decimal("0")
+    return int(avail * rate * 100)
 
 
 async def _asset_amount(cents: int, asset: str) -> Decimal:
@@ -354,10 +368,18 @@ async def admin_status() -> dict:
         balances = [{"asset": b["currency_code"], "available": b["available"], "onhold": b.get("onhold")}
                     for b in bal if float(b.get("available") or 0) or float(b.get("onhold") or 0)]
         return {"ok": True, "enabled": True, "testnet": CRYPTO_PAY_TESTNET, "app": me.get("name"), "balances": balances,
-                "auto_max_cents": WITHDRAW_AUTO_MAX_CENTS, "daily_max_cents": WITHDRAW_DAILY_MAX_CENTS,
-                "withdraw_asset": CRYPTO_WITHDRAW_ASSET}
+                "withdraw_asset": CRYPTO_WITHDRAW_ASSET, "paused": await _paused()}
     except Exception as e:
         return {"ok": True, "enabled": True, "testnet": CRYPTO_PAY_TESTNET, "error": str(e)}
+
+
+async def _paused() -> bool:
+    from app.core import trust
+    conn = await db_connect()
+    try:
+        return bool(await trust.get_setting(conn, "payouts_paused", False))
+    finally:
+        await db_release(conn)
 
 
 async def poll_loop():

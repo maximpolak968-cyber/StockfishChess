@@ -279,6 +279,20 @@ a.cta { display: flex; align-items: center; justify-content: center; text-decora
 .check { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; }
 .check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .li.crypto-box small { white-space: normal; color: var(--muted); }
+/* Галочки и верификация */
+.vb { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 5px; border-radius: 50%;
+  font-size: 9px; font-weight: 900; line-height: 1; vertical-align: 1px; color: #fff; flex: none; }
+.vb.blue { background: #3D9BF5; } .vb.gold { background: linear-gradient(135deg, #F7D774, #D89B2B); color: #3A2600; }
+.vb.grey { background: var(--card-hi); color: var(--muted); }
+.trust-card { margin: 8px 16px 0; border-radius: 22px; background: var(--panel); padding: 14px 0 4px; }
+.trust-card .list, .trust-card .rows { margin: 10px 0 0; background: none; }
+.trust-head { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; padding: 0 16px; }
+.trust-head .vb { width: 26px; height: 26px; font-size: 14px; margin: 0; grid-row: span 2; }
+.trust-head small { grid-column: 2; color: var(--muted); font-size: 12px; }
+.trust-card .tick { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; flex: none; }
+.trust-card .tick.on { background: #3D9BF5; border-color: #3D9BF5; color: #fff; }
+.trust-card .row-link { padding: 0 16px; border-bottom: 0; }
+.verified-toggle { flex: none; margin: 10px 16px 0; width: calc(100% - 32px); }
 .cta.danger { background: var(--loss); color: var(--deep); }
 .mini-btn { height: 30px; padding: 0 10px; border-radius: 10px; background: var(--card-hi); font-size: 12px; font-weight: 700; color: var(--text); flex-shrink: 0; }
 .sheet textarea { width: 100%; margin-top: 10px; min-height: 64px; border: 0; border-radius: 14px; background: var(--pill); color: var(--text); padding: 12px 14px; font: 500 14px Manrope, sans-serif; resize: none; outline: none; }
