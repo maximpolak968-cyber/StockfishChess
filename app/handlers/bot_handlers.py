@@ -32,6 +32,7 @@ from app.core.game_store import (
 # --- ❗️ КОНЕЦ ИСПРАВЛЕНИЯ ❗️ ---
 
 from app.game.state import Match, get_rating_pool
+from app.core import admin_ops
 from app.game.logic import load_match_from_db
 
 # --- FSM States (УДАЛЕНО - теперь в app.instances) ---
@@ -249,44 +250,15 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
             print(f"[TG Error] Не смог уведомить игроков о старте приватной игры {mid}: {e}")
 
     else:
-        # --- Обычный /start ---
+        # --- Обычный /start: всё управление в Mini App, в чате одна кнопка ---
         print("[TG] /start (normal) from", m.from_user.id)
-        text = ("♟️ <b>Добро пожаловать в шахматный бот!</b>\n\n"
-                "🎮 Выберите действие из меню ниже:\n\n"
-                "⚠️ Начиная игру, вы автоматически соглашаетесь с правилами честной игры.")
-
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🚀 Найти игру", callback_data="cmd_new")],
-            [InlineKeyboardButton(text="🤖 Играть с ботом", callback_data="cmd_bot")],
-            [InlineKeyboardButton(text="🤝 Создать игру для друга", callback_data="cmd_invite")],
-            [InlineKeyboardButton(text="💼 Кошелек", callback_data="cmd_wallet")],
-            [InlineKeyboardButton(text="🏆 Мой рейтинг", callback_data="cmd_rating")],
-            [InlineKeyboardButton(text="🏅 Топ-100 игроков", callback_data="cmd_top")],
-            [InlineKeyboardButton(text="💬 Поддержка", callback_data="cmd_support")],
-            [InlineKeyboardButton(text="👥 Сообщество", callback_data="cmd_community")],
-            [InlineKeyboardButton(text="📜 Правила игры", callback_data="cmd_tos")]
-        ])
-
-        await m.answer(text, reply_markup=keyboard)
-
+        from app.core.keyboard_policy import play_keyboard
+        text = ("♟️ <b>Шахматы</b>\n\n"
+                "Рейтинговые партии, игра с ботом, вызов другу, кошелёк и рейтинг — всё в приложении.\n\n"
+                "⚠️ Начиная игру, вы соглашаетесь с правилами честной игры.")
         if _is_admin(m.from_user.id):
-            admin_text = "<b>👑 Админ-панель</b>\n\nВыберите действие:"
-
-            admin_keyboard = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="👑 Установить рейтинг", callback_data="admin_setrating")],
-                [InlineKeyboardButton(text="🕵️ Досье игрока", callback_data="admin_check_player")],
-                [InlineKeyboardButton(text="🚫 Забанить", callback_data="admin_ban")],
-                [InlineKeyboardButton(text="✅ Разбанить", callback_data="admin_unban")],
-                [InlineKeyboardButton(text="🔄 Пере-анализ", callback_data="admin_re_analyze")],
-                [InlineKeyboardButton(text="📜 Список банов", callback_data="admin_banned_list")],
-                [InlineKeyboardButton(text="🔍 Поиск по банам", callback_data="admin_search_banned")],
-                [InlineKeyboardButton(text="🏆 Топ читеров", callback_data="admin_audit_cpl")],
-                [InlineKeyboardButton(text="⏳ Заявки кошелька", callback_data="admin_pending")],
-                [InlineKeyboardButton(text="💳 Зачислить токены", callback_data="admin_credit")],
-                [InlineKeyboardButton(text="🎯 Установить ставку", callback_data="admin_setstake")]
-            ])
-
-            await m.answer(admin_text, reply_markup=admin_keyboard)
+            text += "\n\n👑 Админ-раздел — в меню приложения."
+        await m.answer(text, reply_markup=play_keyboard())
 
 # --- Обработчики кнопок главного меню ---
 @router.callback_query(F.data == "cmd_new")
@@ -416,6 +388,56 @@ async def cb_cmd_wallet(c: types.CallbackQuery):
     await c.answer()
     await cmd_wallet(c.message)
 
+
+# --- Общие форматтеры админки (данные из app/core/admin_ops.py) ---
+def _admin_players_text(title: str, items: list, empty: str) -> str:
+    if not items:
+        return empty
+    lines = [f"<b>{title}</b>\n"]
+    for i, p in enumerate(items, 1):
+        lines.append(f"{i}. <code>{p['id']}</code> {p['name']} — ELO {p['elo']} — подозрение {p['suspicion']}")
+    return "\n".join(lines)
+
+
+def _admin_dossier_text(res: dict) -> str:
+    p, st = res["player"], res["stats"]
+    status = "🚫 забанен" if p["banned"] else ("⏳ временный бан" if p["temp_banned_until"] else "активен")
+    lines = [
+        f"🕵️ <b>Досье:</b> {p['name']} (<code>{p['id']}</code>)",
+        f"• ELO: <b>{p['elo']}</b> · статус: {status}",
+        f"• Подозрение: {p['suspicion']} · временных банов: {p['temp_bans']}",
+        f"• Баланс: {_to_usd(p['balance_cents'])} · заморожено: {_to_usd(p['locked_cents'])}",
+        f"• Партий: {st['games']} (П {st['wins']} / Н {st['draws']} / П {st['losses']})",
+    ]
+    if st["avg_cpl"] is not None:
+        lines.append(f"• Средний CPL: <b>{st['avg_cpl']}</b> по {st['analyzed']} партиям")
+    else:
+        lines.append("• Нет проанализированных партий")
+    return "\n".join(lines)
+
+
+def _wallet_item_kb(tx: dict) -> InlineKeyboardMarkup:
+    if tx["kind"] == "deposit":
+        ok, no, ok_t = f"adm_dep_ok_{tx['id']}", f"adm_dep_no_{tx['id']}", "✅ Зачислить"
+    else:
+        ok, no, ok_t = f"adm_wd_ok_{tx['id']}", f"adm_wd_no_{tx['id']}", "✅ Выплачено"
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=ok_t, callback_data=ok),
+        InlineKeyboardButton(text="❌ Отклонить", callback_data=no)]])
+
+
+async def _send_pending(m: types.Message):
+    res = await admin_ops.pending_wallet(limit=20)
+    if not res["items"]:
+        await m.answer("⏳ Нет ожидающих заявок.")
+        return
+    for tx in res["items"]:
+        kind = "Пополнение" if tx["kind"] == "deposit" else "Вывод"
+        await m.answer(
+            f"<b>{kind}</b> {_to_usd(tx['amount_cents'])}\n"
+            f"Игрок: {tx['name']} (<code>{tx['user_id']}</code>)\nID: <code>{tx['id']}</code>",
+            reply_markup=_wallet_item_kb(tx))
+
 # --- Обработчики кнопок админ-панели ---
 @router.callback_query(F.data == "admin_setrating")
 async def cb_admin_setrating(c: types.CallbackQuery, state: FSMContext):
@@ -468,18 +490,8 @@ async def cb_admin_banned_list(c: types.CallbackQuery):
     if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
-    conn = await db_connect()
-    try:
-        rows = await conn.fetch("SELECT tg_id, name FROM users WHERE is_banned=TRUE ORDER BY tg_id")
-        if not rows:
-            await c.message.answer("📜 Список банов пуст.")
-        else:
-            lines = ["<b>📜 Список забаненных игроков:</b>\n"]
-            for r in rows:
-                lines.append(f"• ID <code>{r['tg_id']}</code> ({r['name']})")
-            await c.message.answer("\n".join(lines))
-    finally:
-        await db_release(conn)
+    res = await admin_ops.banned_players()
+    await c.message.answer(_admin_players_text("📜 Забаненные игроки:", res["items"], "📜 Список банов пуст."))
 
 @router.callback_query(F.data == "admin_search_banned")
 async def cb_admin_search_banned(c: types.CallbackQuery, state: FSMContext):
@@ -496,18 +508,9 @@ async def cb_admin_audit_cpl(c: types.CallbackQuery):
     if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
-    conn = await db_connect()
-    try:
-        rows = await conn.fetch("SELECT tg_id, name, rating, suspicion_score FROM users WHERE is_banned=FALSE AND suspicion_score > 0 ORDER BY suspicion_score DESC LIMIT 10")
-        if not rows:
-            await c.message.answer("🏆 Топ читеров пуст (нет подозрительных).")
-        else:
-            lines = ["<b>🏆 Топ-10 подозрительных игроков (не забаненных):</b>\n"]
-            for idx, r in enumerate(rows, 1):
-                lines.append(f"{idx}. <code>{r['tg_id']}</code> {r['name']} — ELO={r['rating']} — Suspicion={r['suspicion_score']}")
-            await c.message.answer("\n".join(lines))
-    finally:
-        await db_release(conn)
+    res = await admin_ops.suspicious_players(limit=10)
+    await c.message.answer(_admin_players_text("🏆 Топ-10 подозрительных (не забаненных):", res["items"],
+                                               "🏆 Топ читеров пуст (нет подозрительных)."))
 
 @router.callback_query(F.data == "admin_pending")
 async def cb_admin_pending(c: types.CallbackQuery):
@@ -515,25 +518,7 @@ async def cb_admin_pending(c: types.CallbackQuery):
     if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
-    conn = await db_connect()
-    try:
-        deps = await conn.fetch("SELECT * FROM wallet_tx WHERE kind='pending_deposit' AND status='pending' ORDER BY created_at DESC LIMIT 10")
-        wds = await conn.fetch("SELECT * FROM wallet_tx WHERE kind='pending_withdraw' AND status='pending' ORDER BY created_at DESC LIMIT 10")
-        if not deps and not wds:
-            await c.message.answer("⏳ Нет ожидающих заявок.")
-        else:
-            lines = []
-            if deps:
-                lines.append("<b>💰 Депозиты (ожидают):</b>")
-                for d in deps:
-                    lines.append(f"  ID tx={d['id']} user={d['tg_id']} сумма={_to_usd(d['amount_cents'])}")
-            if wds:
-                lines.append("\n<b>💸 Выводы (ожидают):</b>")
-                for w in wds:
-                    lines.append(f"  ID tx={w['id']} user={w['tg_id']} сумма={_to_usd(w['amount_cents'])}")
-            await c.message.answer("\n".join(lines))
-    finally:
-        await db_release(conn)
+    await _send_pending(c.message)
 
 @router.callback_query(F.data == "admin_credit")
 async def cb_admin_credit(c: types.CallbackQuery):
@@ -541,7 +526,30 @@ async def cb_admin_credit(c: types.CallbackQuery):
     if not _is_admin(c.from_user.id):
         await c.message.answer("❌ У вас нет доступа к этой функции")
         return
-    await c.message.answer("💳 Используйте команду:\n<code>/credit USER_ID СУММА_USD</code>\nНапример: /credit 123456 10.00")
+    await c.message.answer("💳 Используйте команду:\n<code>/credit USER_ID СУММА_USD [комментарий]</code>\n"
+                           "Например: /credit 123456 10.00\nОтрицательная сумма списывает: /credit 123456 -5")
+
+
+@router.message(Command("credit"))
+async def cmd_credit(m: types.Message, command: CommandObject):
+    if not _is_admin(m.from_user.id):
+        return
+    parts = (command.args or "").split(maxsplit=2)
+    if len(parts) < 2:
+        await m.answer("Используйте: <code>/credit USER_ID СУММА_USD [комментарий]</code>")
+        return
+    try:
+        cents = int(round(float(parts[1].replace(",", ".")) * 100))
+    except ValueError:
+        await m.answer("Сумма должна быть числом, например 10.00")
+        return
+    res = await admin_ops.adjust_balance(parts[0], cents, parts[2] if len(parts) > 2 else "", admin_id=str(m.from_user.id))
+    if res["ok"]:
+        verb = "Зачислено" if cents > 0 else "Списано"
+        await m.answer(f"✅ {verb} {_to_usd(abs(cents))} игроку <code>{parts[0]}</code>.")
+    else:
+        await m.answer({"user_not_found": "Игрок не найден.", "insufficient_funds": "У игрока не хватает средств для списания.",
+                        "bad_amount": "Неверная сумма.", "bad_id": "Неверный ID."}.get(res["error"], f"Ошибка: {res['error']}"))
 
 @router.callback_query(F.data == "admin_setstake")
 async def cb_admin_setstake(c: types.CallbackQuery):
@@ -742,112 +750,45 @@ async def cmd_tx(m: types.Message):
 @router.message(Command("pending"))
 async def cmd_pending(m: types.Message):
     if not _is_admin(m.from_user.id): return
-    conn = await db_connect()
-    rows = []
-    try:
-        # ❗️ SQL ИЗМЕНЕНИЕ: Убраны from_address и to_address
-        rows = await conn.fetch(
-            """SELECT id, tg_id, kind, amount_cents, created_at
-               FROM wallet_tx WHERE status='pending' ORDER BY created_at ASC LIMIT 20"""
-        )
-    except Exception as e:
-        print(f"[TG] Ошибка cmd_pending: {e}")
-    finally:
-        await db_release(conn)
+    await _send_pending(m)
 
-    if not rows:
-        await m.answer("⏳ В очереди нет заявок.")
-        return
-    for r in rows:
-        txid=r['id']; uid=r['tg_id']; kind=r['kind']; amt=_to_usd(int(r['amount_cents']))
-        ts_str = r['created_at'].strftime("%Y-%m-%d %H:%M")
-        kb = None
-        if kind=="deposit":
-            kb = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="✅ Зачислить", callback_data=f"adm_dep_ok_{txid}"),
-                InlineKeyboardButton(text="❌ Отклонить", callback_data=f"adm_dep_no_{txid}")
-            ]])
-        elif kind=="withdraw":
-            kb = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="✅ Выплачено", callback_data=f"adm_wd_ok_{txid}"),
-                InlineKeyboardButton(text="❌ Отклонить", callback_data=f"adm_wd_no_{txid}")
-            ]])
-        await m.answer(f"ID: <code>{txid}</code>\nДата: {ts_str}\nUser: <code>{uid}</code>\nТип: <b>{kind}</b>\nСумма: {amt}", reply_markup=kb)
+async def _resolve_wallet_cb(c: types.CallbackQuery, prefix: str, approve: bool):
+    if not _is_admin(c.from_user.id):
+        await c.answer("Только для админа", show_alert=True); return
+    txid = c.data[len(prefix):]
+    res = await admin_ops.resolve_wallet_tx(txid, approve)
+    if not res["ok"]:
+        msg = {"not_found": "Заявка не найдена", "not_pending": f"Заявка уже обработана ({res.get('current')})",
+               "user_not_found": "Игрок не найден"}.get(res["error"], res["error"])
+        await c.answer(msg, show_alert=True); return
+    mark = {("deposit", True): "✅ Одобрено и зачислено", ("deposit", False): "❌ Отклонено",
+            ("withdraw", True): "✅ Выплачено", ("withdraw", False): "❌ Отклонено, сумма возвращена"}[(res["kind"], approve)]
+    try:
+        await c.message.edit_text(c.message.html_text + f"\n\n{mark}")
+    except Exception:
+        pass
+    await c.answer("Готово")
+
 
 @router.callback_query(F.data.startswith("adm_dep_ok_"))
 async def cb_adm_dep_ok(c: types.CallbackQuery):
-    if not _is_admin(c.from_user.id):
-        await c.answer("Только для админа", show_alert=True); return
-    txid = c.data.split("adm_dep_ok_")[1]
+    await _resolve_wallet_cb(c, "adm_dep_ok_", True)
 
-    conn = await db_connect()
-    try:
-        # ❗️ ИЗМЕНЕНИЕ: Оборачиваем в транзакцию
-        async with conn.transaction():
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-            row = await conn.fetchrow("SELECT tg_id, amount_cents, status FROM wallet_tx WHERE id=$1 FOR UPDATE", txid)
-            if not row:
-                await c.answer("Не найдено"); return
-            if row['status']!="pending":
-                await c.answer("Статус не pending"); return
-
-            uid=row['tg_id']; cents=int(row['amount_cents'])
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
-            await conn.execute("UPDATE users SET balance_cents = balance_cents + $1 WHERE tg_id=$2", cents, uid)
-            # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-            await conn.execute("UPDATE wallet_tx SET status='approved' WHERE id=$1", txid)
-
-        # Если транзакция успешна:
-        await c.message.edit_text(c.message.text + "\n\n✅ Одобрено и зачислено")
-        try: await bot.send_message(int(uid), f"💳 Пополнение {_to_usd(cents)} одобрено и зачислено.")
-        except: pass
-        await c.answer("OK")
-
-    except Exception as e:
-        print(f"[TG] Ошибка cb_adm_dep_ok: {e}")
-        await c.answer(f"Ошибка: {e}", show_alert=True)
-    finally:
-        await db_release(conn)
 
 @router.callback_query(F.data.startswith("adm_dep_no_"))
 async def cb_adm_dep_no(c: types.CallbackQuery):
-    if not _is_admin(c.from_user.id):
-        await c.answer("Только для админа", show_alert=True); return
-    txid = c.data.split("adm_dep_no_")[1]
+    await _resolve_wallet_cb(c, "adm_dep_no_", False)
 
-    conn = await db_connect()
-    try:
-        # Получаем информацию о транзакции для уведомления пользователя
-        row = await conn.fetchrow("SELECT tg_id, amount_cents FROM wallet_tx WHERE id=$1", txid)
-        if not row:
-            await c.answer("Транзакция не найдена", show_alert=True)
-            return
 
-        uid = row['tg_id']
-        cents = int(row['amount_cents'])
+@router.callback_query(F.data.startswith("adm_wd_ok_"))
+async def cb_adm_wd_ok(c: types.CallbackQuery):
+    await _resolve_wallet_cb(c, "adm_wd_ok_", True)
 
-        # Обновляем статус транзакции
-        await conn.execute("UPDATE wallet_tx SET status='rejected' WHERE id=$1 AND status='pending'", txid)
-        await c.message.edit_text(c.message.text + "\n\n❌ Отклонено")
 
-        # Отправляем уведомление игроку
-        try:
-            await bot.send_message(
-                int(uid),
-                f"⛔️ Запрос на пополнение {_to_usd(cents)} отклонен.\n\n"
-                f"Обратитесь к администратору для уточнения."
-            )
-        except Exception as e:
-            print(f"[TG] Не удалось отправить уведомление пользователю {uid}: {e}")
+@router.callback_query(F.data.startswith("adm_wd_no_"))
+async def cb_adm_wd_no(c: types.CallbackQuery):
+    await _resolve_wallet_cb(c, "adm_wd_no_", False)
 
-        await c.answer("Отклонено")
-    except Exception as e:
-        print(f"[TG] Ошибка cb_adm_dep_no: {e}")
-        await c.answer(f"Ошибка: {e}", show_alert=True)
-    finally:
-        await db_release(conn)
-
-# ✅ НОВЫЙ ОБРАБОТЧИК (для кнопок времени /invite)
 @router.callback_query(F.data.startswith("invite_time_"))
 async def cb_invite_time(c: types.CallbackQuery):
     """
@@ -1780,55 +1721,31 @@ async def cmd_cancel(m: types.Message, state: FSMContext):
 # --- Хэндлеры Игры (внутри игры) ---
 
 # --- Хэндлеры для /check_player (админская команда) ---
+async def _send_dossier(m: types.Message, target_id: str):
+    res = await admin_ops.player_dossier(target_id)
+    if not res["ok"]:
+        await m.answer(f"Игрок <code>{target_id}</code> не найден." if res["error"] == "not_found" else "Неверный ID.")
+        return
+    await m.answer(_admin_dossier_text(res))
+
+
 @router.message(Command("check_player"))
 async def cmd_check_player(m: types.Message, state: FSMContext, command: CommandObject):
-    """
-    (Админ) Проверяет статистику игрока по CPL.
-    """
+    """(Админ) Досье игрока: рейтинг, баланс, баны, CPL."""
     if not _is_admin(m.from_user.id):
         return
-
-    target_id = command.args
-    if not target_id:
+    if not command.args:
         await m.answer("Используйте: /check_player TG_ID")
         return
+    await _send_dossier(m, command.args.strip())
 
-    # Исправлено: Нормализуем tg_id для SQL
-    target_tg_id = normalize_tg_id(target_id)
 
-    conn = await db_connect()
-    try:
-        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-        user_row = await conn.fetchrow("SELECT name, rating FROM users WHERE tg_id=$1", target_tg_id)
-        if not user_row:
-            await m.answer(f"Игрок <code>{target_id}</code> не найден.")
-            return
-
-        avg_cpl, game_count = await _get_player_cpl_stats(conn, target_tg_id) # ❗️ await (OK)
-
-        text = (
-            f"🕵️‍♂️ **Статистика CPL для:** {user_row['name'] or 'Без имени'} (<code>{target_id}</code>)\n"
-            f"• Текущий Рейтинг: {user_row['rating']} ELO\n"
-        )
-        if game_count > 0 and avg_cpl is not None:
-            cpl_verdict = "Норма"
-            if avg_cpl < 20: cpl_verdict = "🚩 **ЭКСТРЕМАЛЬНО НИЗКИЙ!**"
-            elif avg_cpl < 35: cpl_verdict = "🚩 **Очень Низкий**"
-            elif avg_cpl < 50: cpl_verdict = "Подозрительно"
-            text += (
-                f"• Игр проанализировано: {game_count}\n"
-                f"• Средний CPL: **{avg_cpl:.2f}**\n"
-                f"• Вердикт: {cpl_verdict}\n"
-            )
-        else:
-            text += "• Нет проанализированных игр.\n"
-
-        await m.answer(text)
-    except Exception as e:
-        await m.answer(f"Ошибка: {e}")
-    finally:
-        if conn: await db_release(conn)
-
+@router.message(FSMStates.waiting_for_check_player_id)
+async def cmd_check_player_receive_id(m: types.Message, state: FSMContext):
+    await state.clear()
+    if not _is_admin(m.from_user.id):
+        return
+    await _send_dossier(m, (m.text or "").strip())
 
 @router.message(Command("ban"))
 async def cmd_ban_start(m: types.Message, state: FSMContext):
@@ -1931,29 +1848,9 @@ async def cmd_search_banned_start(m: types.Message, state: FSMContext):
 @router.message(FSMStates.waiting_for_search_banned_query)
 async def cmd_search_banned_receive_query(m: types.Message, state: FSMContext):
     await state.clear()
-    query = m.text.strip()
-    conn = await db_connect()
-    try:
-        search_query = f"%{query}%"
-        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
-        found_users = await conn.fetch(
-            "SELECT tg_id, name, rating, suspicion_score FROM users WHERE is_banned = 1 AND (tg_id = $1 OR name LIKE $2)",
-            query, search_query
-        )
-        text = f"🔍 **Результаты поиска по банам (по '{query}')**\n\n"
-        if not found_users:
-            text += "• *Ничего не найдено.*\n"
-        else:
-            for user in found_users:
-                text += (
-                    f"• `{user['tg_id']}` - {user['name'] or 'Без имени'} ({user['rating']} ELO) - CPL Score: {user['suspicion_score']}\n"
-                )
-        text += f"\nИспользуйте <code>/banned_list {page + 1}</code> для след. страницы."
-        await m.answer(text)
-    except Exception as e:
-        await m.answer(f"Ошибка: {e}")
-    finally:
-        if conn: await db_release(conn)
+    query = (m.text or "").strip()
+    res = await admin_ops.banned_players(query)
+    await m.answer(_admin_players_text(f"🔍 Забаненные по запросу «{query}»:", res["items"], "🔍 Ничего не найдено."))
 
 @router.message(Command("setrating"))
 async def cmd_set_rating_start(m: types.Message, state: FSMContext):
