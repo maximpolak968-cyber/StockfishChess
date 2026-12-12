@@ -127,7 +127,7 @@ async def root():
 @app.get("/health")
 async def health():
     """Health check для мониторинга."""
-    return {"status": "ok", "timestamp": datetime.now().isoformat()}
+    return {"status": "ok", "timestamp": datetime.datetime.now().isoformat()}
 
 @app.get("/api/match_info/{match_id}")
 async def get_match_info(match_id: str):
@@ -738,6 +738,7 @@ async def ws_game(ws: WebSocket, mid: str,
 
                 match.fen = new_server_fen
                 match.turn = new_server_turn
+                match.draw_offer_by = None  # ход отменяет предложение ничьей
 
                 # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await' (для Redis)
                 await save_game_state(match.id, match.to_dict())
@@ -924,6 +925,7 @@ async def ws_game(ws: WebSocket, mid: str,
                     await ws.send_text(json.dumps({"type": "error", "message": "Нельзя предложить ничью боту"}))
                     continue
 
+                match.draw_offer_by = uid
                 # Отправляем предложение ничьи только сопернику через WebSocket
                 payload = json.dumps({"type": "draw_offer"})
                 opponent_id = match.black_tg if uid == match.white_tg else match.white_tg
@@ -945,6 +947,11 @@ async def ws_game(ws: WebSocket, mid: str,
                 if match.ended:
                     await ws.send_text(json.dumps({"type": "ended", "reason": "already"}))
                     continue
+                # Принять можно только ничью, которую предложил соперник (раньше хватало одного сообщения)
+                if not match.draw_offer_by or match.draw_offer_by == uid:
+                    await ws.send_text(json.dumps({"type": "error", "message": "Ничью не предлагали"}))
+                    continue
+                match.draw_offer_by = None
                 try:
                     if (match.white_tg and match.black_tg):
                         await _finalize_game(match, "draw", reason_suffix=" (по соглашению)", bot_instance=bot, matches_dict=ACTIVE_MATCHES_IN_MEMORY)
@@ -956,6 +963,8 @@ async def ws_game(ws: WebSocket, mid: str,
             elif mtype == "draw_decline":
                 if not is_player: continue
                 if match.ended: continue
+                if not match.draw_offer_by or match.draw_offer_by == uid: continue
+                match.draw_offer_by = None
 
                 # Отправляем сопернику, что предложение ничьи отклонено
                 payload = json.dumps({"type": "draw_declined"})
@@ -997,8 +1006,14 @@ async def ws_game(ws: WebSocket, mid: str,
                     continue
 
 
-                # Получаем ставку из запроса
-                stake_cents = int(data.get("stake_cents", 0))
+                # Получаем ставку из запроса: 0 или от $0.50 до $1000
+                try:
+                    stake_cents = int(data.get("stake_cents", 0))
+                except (TypeError, ValueError):
+                    stake_cents = -1
+                if stake_cents < 0 or 0 < stake_cents < 50 or stake_cents > 100000:
+                    await ws.send_text(json.dumps({"type": "error", "message": "Ставка реванша — от $0.50 до $1000 или без ставки"}))
+                    continue
 
                 # Получаем данные игры для реванша
                 conn = await db_connect()
@@ -1017,7 +1032,7 @@ async def ws_game(ws: WebSocket, mid: str,
 
                 # Определяем кто предложил реванш и кто оппонент
                 requester_id = uid
-                opponent_id = match.white_tg if uid == match.black_tg else match.white_tg
+                opponent_id = match.white_tg if uid == match.black_tg else match.black_tg
 
                 # Проверяем балансы если есть ставка
                 if stake_cents > 0:

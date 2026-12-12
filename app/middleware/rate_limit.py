@@ -1,19 +1,25 @@
-
-from fastapi import Request, HTTPException
+from fastapi import Request
+from fastapi.responses import JSONResponse
 from app.core.rate_limiter import RateLimiter
-import time
 
-# Глобальные лимиты
-global_limiter = RateLimiter(max_requests=100, window_seconds=60)
+# На Render все запросы приходят через прокси: request.client.host — адрес прокси, общий для всех.
+# Настоящий адрес — первый в X-Forwarded-For. Лимит считаем по нему.
+global_limiter = RateLimiter(max_requests=300, window_seconds=60)
 move_limiter = RateLimiter(max_requests=30, window_seconds=10)
 
+_EXEMPT = ("/webhook/", "/web/", "/health", "/favicon.ico")
+
+
+def client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
 async def rate_limit_middleware(request: Request, call_next):
-    """Middleware для глобального rate limiting"""
-    client_ip = request.client.host if request.client else "unknown"
-    
-    # Проверяем глобальный лимит
-    if not global_limiter.is_allowed(client_ip):
-        raise HTTPException(status_code=429, detail="Too many requests. Please slow down.")
-    
-    response = await call_next(request)
-    return response
+    """Глобальный лимит запросов на один адрес. Исключение внутри middleware превращалось в 500,
+    поэтому отвечаем 429 сами."""
+    if not request.url.path.startswith(_EXEMPT) and not global_limiter.is_allowed(client_ip(request)):
+        return JSONResponse({"ok": False, "error": "rate_limited"}, status_code=429)
+    return await call_next(request)

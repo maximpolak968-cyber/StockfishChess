@@ -495,7 +495,8 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
         finally:
             await db_release(conn_wlt)
 
-        # 4. Рассчитываем ELO (❗️ функции get/set_rating уже переписаны)
+        # 4. Рассчитываем ELO. Партии с ботом — тренировочные: рейтинг не меняется
+        # (иначе рейтинг можно было бы «накрутить» на слабом боте, а BOT попадал бы в таблицу users)
         rw = await get_rating(match.white_tg); rb = await get_rating(match.black_tg)
         if result == "white":
             new_rw, new_rb = elo_update(rw, rb, 1.0); result_text = "Победа белых"
@@ -504,7 +505,10 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
         else: # draw
             new_rw, new_rb = elo_update(rw, rb, 0.5); result_text = "Ничья"
 
-        await set_rating(match.white_tg, new_rw); await set_rating(match.black_tg, new_rb)
+        if is_bot_game:
+            new_rw, new_rb = rw, rb
+        else:
+            await set_rating(match.white_tg, new_rw); await set_rating(match.black_tg, new_rb)
 
         # 5. Сохраняем результат в БД
         conn_res = await db_connect()
@@ -569,25 +573,29 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
         finally:
             await db_release(conn_balance)
 
+        # Причина — кодом, который понимает страница игры (раньше уходило «(мат)», и страница писала «завершена»)
+        reason_code = {"(мат)": "checkmate", "(пат)": "stalemate", "(сдался)": "resign", "(по соглашению)": "draw",
+                       "(по времени)": "timeout", "(недостаточно материала)": "insufficient",
+                       "(троекратное повторение / 50 ходов)": "repetition"}.get(reason_suffix.strip(), reason_suffix.strip())
         # Отправляем персонализированные сообщения через WebSocket
         for ws, ws_uid in list(match.sockets.items()):
             try:
                 if ws_uid == match.white_tg:
                     payload = json.dumps({
                         "type": "ended",
-                        "reason": reason_suffix.strip(),
+                        "reason": reason_code, "result": result, "is_bot_game": bool(is_bot_game),
                         "payout": payout_w,
                         "new_balance": balance_w
                     })
                 elif ws_uid == match.black_tg:
                     payload = json.dumps({
                         "type": "ended",
-                        "reason": reason_suffix.strip(),
+                        "reason": reason_code, "result": result, "is_bot_game": bool(is_bot_game),
                         "payout": payout_b,
                         "new_balance": balance_b
                     })
                 else:
-                    payload = json.dumps({"type": "ended", "reason": reason_suffix.strip()})
+                    payload = json.dumps({"type": "ended", "reason": reason_code, "result": result})
                 await ws.send_text(payload)
             except:
                 pass

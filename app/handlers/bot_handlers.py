@@ -76,6 +76,15 @@ async def _get_player_cpl_stats(conn: asyncpg.Connection, tg_id: Optional[str]) 
         return stats_row['avg_cpl'], stats_row['game_count']
     return None, 0
 
+class _NotEnough(Exception):
+    """Не хватает денег на ставку при входе по приглашению."""
+
+
+def play_keyboard_for(screen: str):
+    from app.core.keyboard_policy import play_keyboard
+    return play_keyboard("💰 Открыть кошелёк", screen)
+
+
 def _is_admin(user_id) -> bool:
     """(Для админ-команд) Проверяет, является ли user_id админом."""
     if not ADMIN_TG_ID:
@@ -119,6 +128,8 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
         token = payload.split("join_", 1)[1]
 
         conn = await db_connect() # ❗️ await (OK)
+        low_balance = 0
+        stake_cents = 0
         game_row = None
         creator_id = None
         my_color_text = ""
@@ -142,6 +153,14 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
                     mid = game_row['match_id']
                     is_white_token = (game_row['white_token'] == token)
 
+                    stake_cents = int(game_row['stake_cents'] or 0)
+                    if stake_cents > 0:
+                        bal = await conn.fetchval("SELECT balance_cents FROM users WHERE tg_id = $1", normalize_tg_id(user_id_str))
+                        if int(bal or 0) < stake_cents:
+                            low_balance = int(bal or 0)
+                            game_row = None
+                            raise _NotEnough()
+
                     if is_white_token and game_row['white_tg_id']:
                         await m.answer("Ошибка. Этот слот (Белые) в игре уже занят.")
                         return # ❗️ Прерываем транзакцию
@@ -155,23 +174,31 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
                     joiner_tg_id = normalize_tg_id(user_id_str)
                     stake_cents = int(game_row['stake_cents'] or 0)
 
+                    # Ссылка-приглашение одноразовая: выдаём новый токен для входа в партию.
+                    # Раньше токен просто стирали, а другу отправляли старый — сервер его не узнавал,
+                    # и друг попадал в партию только наблюдателем.
+                    play_token = uuid.uuid4().hex
                     if is_white_token:
                         my_color_text = "Белыми"
                         opponent_color_text = "Черными"
                         creator_id = game_row['black_tg_id']
-                        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
-                        await conn.execute("UPDATE games SET white_tg_id = $1, white_token = NULL WHERE match_id = $2", joiner_tg_id, mid)
+                        await conn.execute("UPDATE games SET white_tg_id = $1, white_token = $3 WHERE match_id = $2", joiner_tg_id, mid, play_token)
                     else:
                         my_color_text = "Черными"
                         opponent_color_text = "Белыми"
                         creator_id = game_row['white_tg_id']
-                        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1, $2'
-                        await conn.execute("UPDATE games SET black_tg_id = $1, black_token = NULL WHERE match_id = $2", joiner_tg_id, mid)
+                        await conn.execute("UPDATE games SET black_tg_id = $1, black_token = $3 WHERE match_id = $2", joiner_tg_id, mid, play_token)
+                    token = play_token
 
+        except _NotEnough:
+            await m.answer(
+                f"❌ Недостаточно средств для ставки {_to_usd(stake_cents)}. Ваш баланс: {_to_usd(low_balance)}.\n"
+                "Пополните кошелёк в приложении и откройте ссылку ещё раз.",
+                reply_markup=play_keyboard_for("wallet"))
+            return
         except Exception as e:
             print(f"[TG] Ошибка /start join: {e}")
-            await m.answer(f"Ошибка базы данных при присоединении к игре: {e}")
-            await db_release(conn)
+            await m.answer("Не удалось присоединиться к игре. Попробуйте открыть ссылку ещё раз.")
             return
         finally:
             await db_release(conn)
@@ -186,8 +213,8 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
              await m.answer("Критическая ошибка: не удалось активировать матч.")
              return
 
-        # Проверяем баланс, если есть ставка
-        if stake_cents > 0:
+        # Баланс уже проверен до записи в партию (см. выше)
+        if False:
             conn_balance = await db_connect()
             try:
                 row_balance = await conn_balance.fetchrow("SELECT balance_cents FROM users WHERE tg_id=$1", user_id_str)

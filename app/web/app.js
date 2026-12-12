@@ -435,7 +435,15 @@ function connect() {
   ws.onopen = () => { console.log("WebSocket connected."); };
 
   ws.onmessage = e => {
-    const msg = JSON.parse(e.data);
+    let msg = JSON.parse(e.data);
+    // Сервер шлёт «ended» дважды: сначала с выигрышем и балансом, затем короткое.
+    // Короткое не должно затирать первое — иначе игрок не видит, сколько выиграл.
+    if (msg.type === 'ended') {
+      if (isEnded && window.__endMsg && msg.payout === undefined && msg.new_balance === undefined) {
+        msg = Object.assign({}, window.__endMsg);
+      }
+      window.__endMsg = msg;
+    }
 
     if (msg.type === 'game_start' || msg.type === 'game_resume') {
       console.log('[WS] Получен game_start/resume, игра начинается!');

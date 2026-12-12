@@ -26,6 +26,7 @@ class Match:
         self.black_time_left_ms = self.base_ms
         self.last_move_timestamp: float = 0.0
         self.turn_started_at: float = 0.0  # начало текущего хода (для проверки затягивания)
+        self.draw_offer_by: Optional[str] = None  # кто предложил ничью (сбрасывается ходом)
         self.is_running = False
         self.game_loop_task: Optional[asyncio.Task] = None
         self.white_connected = False
