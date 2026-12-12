@@ -8,8 +8,9 @@
 <meta http-equiv="Content-Security-Policy" content="
   default-src 'self';
   img-src 'self' data:;
-  style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://challenges.cloudflare.com;
-  script-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://challenges.cloudflare.com;
+  style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://challenges.cloudflare.com https://fonts.googleapis.com;
+  font-src 'self' https://fonts.gstatic.com;
+  script-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://challenges.cloudflare.com https://telegram.org;
   connect-src 'self' ws: wss: https://challenges.cloudflare.com;
   frame-src https://challenges.cloudflare.com;
 ">
@@ -20,11 +21,21 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 
-<link rel="stylesheet" href="/web/style.css">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="/web/style.css?v=midnight1">
 
 </head>
 <body>
 <div class="app">
+
+  <header class="g-top">
+    <a class="g-back" href="/app" id="backToApp" aria-label="В лобби">
+      <svg width="10" height="18" viewBox="0 0 10 18" fill="none" aria-hidden="true"><path d="M9 1L1 9l8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </a>
+    <div class="g-title" id="gameTitle">Партия</div>
+    <span class="g-spacer"></span>
+  </header>
 
   <div class="panel" id="panel_top">
     <div class="player-name" id="player_b">Ожидание...</div>
@@ -48,20 +59,20 @@
     <div class="side-right muted" id="bottom_side_note">Белые</div>
   </div>
 
-  <div class="controls">
+  <div class="controls" aria-label="Действия в партии">
+    <button class="alt" id="drawBtn" disabled>Ничья</button>
     <button id="resignBtn" disabled>Сдаться</button>
-    <button class="alt" id="drawBtn" disabled>Предложить ничью</button>
-    <button id="rematchBtn" style="display:none;">Сыграть ещё</button>
+    <button id="rematchBtn" style="display:none;">Реванш</button>
   </div>
 
   <!-- Модальное окно предложения ничьи -->
   <div id="drawModal" class="modal" style="display:none;">
     <div class="modal-content">
-      <h3>🤝 Предложение ничьей</h3>
-      <p>Противник предлагает вам ничью.<br>Принять предложение?</p>
+      <h3>Соперник предлагает ничью</h3>
+      <p>Если согласитесь, ставки вернутся обоим.</p>
       <div class="modal-buttons">
-        <button id="drawAcceptBtn" class="btn-success">✅ Согласен</button>
-        <button id="drawDeclineBtn" class="btn-danger">❌ Отклонить</button>
+        <button id="drawAcceptBtn" class="btn-success">Согласиться</button>
+        <button id="drawDeclineBtn" class="btn-danger">Играть дальше</button>
       </div>
     </div>
   </div>
@@ -69,11 +80,11 @@
   <!-- Модальное окно подтверждения сдачи -->
   <div id="resignModal" class="modal" style="display:none;">
     <div class="modal-content">
-      <h3>⚠️ Подтверждение сдачи</h3>
-      <p style="margin: 20px 0;">Вы уверены, что хотите сдаться?<br><span style="color: #666; font-size: 0.9em;">Это действие нельзя отменить</span></p>
+      <h3>Сдать партию?</h3>
+      <p>Ставка перейдёт сопернику, рейтинг снизится. Отменить нельзя.</p>
       <div class="modal-buttons">
-        <button id="resignConfirmBtn" class="btn-danger">✅ Да, сдаюсь</button>
-        <button id="resignCancelBtn" class="btn-success">❌ Отмена</button>
+        <button id="resignConfirmBtn" class="btn-danger">Сдаться</button>
+        <button id="resignCancelBtn" class="btn-success">Отмена</button>
       </div>
     </div>
   </div>
@@ -95,24 +106,20 @@
   <!-- Модальное окно выбора ставки для реванша -->
   <div id="rematchStakeModal" class="modal" style="display:none;">
     <div class="modal-content stake-selection">
-      <h2>🎮 Реванш - Выбор ставки</h2>
+      <h2>Реванш: ставка</h2>
       <p class="stake-subtitle">Выберите ставку для новой игры:</p>
       
       <div class="stake-options">
         <button class="stake-btn" data-stake="0">
-          <span class="stake-emoji">🆓</span>
           <span class="stake-text">Бесплатно</span>
         </button>
         <button class="stake-btn" data-stake="100">
-          <span class="stake-emoji">💵</span>
           <span class="stake-text">$1.00</span>
         </button>
         <button class="stake-btn" data-stake="500">
-          <span class="stake-emoji">💰</span>
           <span class="stake-text">$5.00</span>
         </button>
         <button class="stake-btn" data-stake="1000">
-          <span class="stake-emoji">💎</span>
           <span class="stake-text">$10.00</span>
         </button>
       </div>
@@ -123,8 +130,8 @@
       </div>
 
       <div class="modal-buttons">
-        <button id="confirmStakeBtn" class="btn-success">✅ Подтвердить</button>
-        <button id="cancelRematchBtn" class="btn-danger">❌ Отмена</button>
+        <button id="confirmStakeBtn" class="btn-success">Предложить</button>
+        <button id="cancelRematchBtn" class="btn-danger">Отмена</button>
       </div>
     </div>
   </div>
@@ -132,7 +139,7 @@
   <!-- Модальное окно подтверждения/отклонения ставки соперника -->
   <div id="rematchStakeConfirmModal" class="modal" style="display:none;">
     <div class="modal-content">
-      <h2>🎮 Предложение реванша</h2>
+      <h2>Соперник зовёт на реванш</h2>
       <p>Ваш соперник предлагает сыграть ещё раз!</p>
       <div class="stake-display">
         <span class="stake-label">Ставка:</span>
@@ -140,16 +147,17 @@
       </div>
       
       <div class="modal-buttons">
-        <button id="acceptOpponentStakeBtn" class="btn-success">✅ Принять</button>
-        <button id="counterOfferBtn" class="btn-alt">🔄 Предложить свою</button>
-        <button id="declineRematchBtn" class="btn-danger">❌ Отклонить</button>
+        <button id="acceptOpponentStakeBtn" class="btn-success">Принять</button>
+        <button id="counterOfferBtn" class="btn-alt">Своя ставка</button>
+        <button id="declineRematchBtn" class="btn-danger">Отклонить</button>
       </div>
     </div>
   </div>
 
 </div>
 
-<script src="/web/app.js?v=20251106_local"></script>
+<script src="/web/game-shell.js?v=midnight1"></script>
+<script src="/web/app.js?v=midnight1"></script>
 
 </body>
 </html>

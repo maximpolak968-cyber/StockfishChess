@@ -32,6 +32,7 @@ from app.core.game_store import clear_all_game_data
 # 2.1. Импортируем handlers для регистрации всех эндпоинтов и обработчиков команд
 from app.handlers import web_handlers
 from app.handlers import bot_handlers  # Обработчики команд Telegram бота
+from app.handlers import miniapp_api  # API и страница Telegram Mini App
 
 # 3. Настройка команд Telegram
 async def setup_bot_commands():
@@ -136,6 +137,16 @@ async def lifespan(app: FastAPI):
                 raise
 
     await setup_bot_commands()
+
+    # Кнопка меню бота открывает Mini App (отключить: MINIAPP_MENU_BUTTON=0)
+    if os.getenv("MINIAPP_MENU_BUTTON", "1") != "0" and PUBLIC_BASE.startswith("https://"):
+        try:
+            from aiogram.types import MenuButtonWebApp, WebAppInfo
+            await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(
+                text="Играть", web_app=WebAppInfo(url=f"{PUBLIC_BASE.rstrip('/')}/app")))
+        except Exception as e:
+            print(f"[Telegram] Не удалось установить кнопку Mini App: {e}")
+
 
     # Stockfish-анализ
     if os.path.exists(STOCKFISH_PATH):

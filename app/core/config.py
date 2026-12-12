@@ -14,6 +14,13 @@ WEBHOOK_SECRET: str = os.getenv("WEBHOOK_SECRET", "")
 if not WEBHOOK_SECRET or WEBHOOK_SECRET == "secret123":
     raise ValueError("WEBHOOK_SECRET не задан или использует дефолтное значение! Установите уникальный ключ.")
 
+# Секрет для подписи токенов переподключения к партии.
+# Если не задан отдельно, выводится из WEBHOOK_SECRET (он обязателен и уникален).
+import hashlib as _hashlib
+RECONNECT_SECRET: str = os.getenv("RECONNECT_SECRET", "") or _hashlib.sha256(
+    f"reconnect:{WEBHOOK_SECRET}".encode()
+).hexdigest()
+
 BOT_USERNAME: Optional[str] = os.getenv("BOT_USERNAME")
 if not BOT_USERNAME:
     print("⚠️ WARNING: BOT_USERNAME не установлен. Deep links не будут работать.")

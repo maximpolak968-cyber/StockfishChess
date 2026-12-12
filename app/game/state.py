@@ -34,6 +34,8 @@ class Match:
         self.move_times = []
         self.stake_locked_white = False
         self.stake_locked_black = False
+        self.stake_mutex = asyncio.Lock()  # защищает блокировку ставок от гонки двух сокетов
+        self.stake_lock_failed_color: Optional[str] = None
         self.is_bot_game = False  # ✅ НОВОЕ: Флаг игры с ботом
 
         # --- ❗️ НОВОЕ: Улучшение Анти-Чита (Blur) ---

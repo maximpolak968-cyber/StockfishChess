@@ -2,8 +2,17 @@ const urlParams = new URLSearchParams(location.search);
 const matchId = urlParams.get('mid');
 const authToken = urlParams.get('token') || '';
 
-// ❗️ ИСПРАВЛЕНО: Читаем сохраненный UID для переподключения
-const storedUserId = localStorage.getItem('chess_uid') || '';
+// Данные для переподключения хранятся отдельно для каждой партии:
+// {uid, rt}, где rt — подпись сервера. Без неё сервер не пустит игрока по uid.
+const RECONNECT_KEY = `chess_rt_${matchId}`;
+function loadReconnectData() {
+  try {
+    const data = JSON.parse(localStorage.getItem(RECONNECT_KEY) || 'null');
+    if (data && data.uid && data.rt) return data;
+  } catch (e) {}
+  return null;
+}
+localStorage.removeItem('chess_uid'); // старый небезопасный ключ
 
 // Генерация fingerprint браузера
 function generateFingerprint() {
@@ -171,7 +180,7 @@ function sendMouseTelemetry() {
 if (!matchId) {
   document.getElementById('status').textContent = 'Ошибка: не указан ID партии';
 }
-const isPlayerSession = !!(authToken || storedUserId);
+const isPlayerSession = !!(authToken || loadReconnectData());
 
 // --- CLOUDFLARE TURNSTILE КАПЧА ---
 const TURNSTILE_SITE_KEY = '0x4AAAAAAB_eJ7jk8gnqGJFM';
@@ -279,11 +288,12 @@ function fitBoard() {
   const hStatus = document.querySelector('.status-card')?.offsetHeight || 0;
   const hBottom = document.getElementById('panel_bottom')?.offsetHeight || 0;
   const hControls = document.querySelector('.controls')?.offsetHeight || 0;
+  const hHeader = document.querySelector('.g-top')?.offsetHeight || 0;
   const styles = getComputedStyle(app);
   const pad = (parseFloat(styles.paddingTop) || 0) + (parseFloat(styles.paddingBottom) || 0);
   const gap = 8 * 4;
 
-  const freeH = Math.max(120, Math.floor(window.innerHeight - (hTop + hStatus + hBottom + hControls + pad + gap + 2)));
+  const freeH = Math.max(120, Math.floor(window.innerHeight - (hHeader + hTop + hStatus + hBottom + hControls + pad + gap + 8 + 2)));
   const maxW = Math.floor(window.innerWidth * 0.92);
   const size = Math.min(freeH, maxW);
 
@@ -340,8 +350,23 @@ function onDrop (src, dst) {
   if (isEnded) return 'snapback';
   const move = game.move({from: src, to: dst, promotion: 'q'});
   if (move === null) return 'snapback';
-  sendMove(src, dst);
+  // Превращение пешки: при выключенном «Автоферзе» спрашиваем фигуру (game-shell.js)
+  if (move.promotion && window.GameShell && !window.GameShell.prefs.autoQueen) {
+    game.undo();
+    window.GameShell.askPromotion(myColor, (piece) => {
+      const m = game.move({from: src, to: dst, promotion: piece});
+      if (!m) { board.position(game.fen()); return; }
+      board.position(game.fen());
+      sendMove(src, dst, m.promotion || '');
+      updateStatus();
+      window.GameShell.haptic('light');
+    }, () => board.position(game.fen()));
+    return 'snapback';
+  }
+  // move.promotion есть только при превращении пешки
+  sendMove(src, dst, move.promotion || '');
   updateStatus();
+  if (window.GameShell) window.GameShell.haptic('light');
 }
 
 function onSnapEnd () { board.position(game.fen()); }
@@ -366,7 +391,7 @@ function updateStatus () {
 const config = {
   draggable: true,
   position: 'start',
-  pieceTheme: '/web/static/img/{piece}.png',
+  pieceTheme: '/web/static/img/{piece}.svg',
   onDragStart, onDrop, onSnapEnd
 };
 
@@ -376,13 +401,13 @@ function connect() {
 
   const queryParams = [];
 
-  // Проверяем, есть ли сохраненный UID (приоритет для реконнекта)
-  const savedUid = localStorage.getItem('chess_uid');
+  const reconnectData = loadReconnectData();
 
-  // 1. Если есть сохраненный UID - используем его (реконнект)
-  if (savedUid && !authToken) {
-      queryParams.push(`stored_uid=${savedUid}`);
-      console.log('[Connect] Reconnecting with saved UID:', savedUid);
+  // 1. Есть подписанные данные переподключения для этой партии
+  if (reconnectData && !authToken) {
+      queryParams.push(`stored_uid=${encodeURIComponent(reconnectData.uid)}`);
+      queryParams.push(`rt=${encodeURIComponent(reconnectData.rt)}`);
+      console.log('[Connect] Reconnecting with signed reconnect token');
   }
   // 2. Если есть новый токен - используем токен (первый вход)
   else if (authToken) {
@@ -394,11 +419,6 @@ function connect() {
       url.searchParams.delete('token');
       window.history.replaceState({}, '', url);
   }
-  // 3. Иначе пробуем stored_uid из URL (совместимость)
-  else if (storedUserId) {
-      queryParams.push(`stored_uid=${storedUserId}`);
-  }
-
   // 3. Отправляем fingerprint браузера
   if (browserFingerprint) {
       queryParams.push(`fp=${encodeURIComponent(browserFingerprint)}`);
@@ -487,9 +507,11 @@ function connect() {
       console.log('[Snapshot] Bot game:', isBotGame, 'Draw button visible:', drawBtn.style.display, 'Rematch button visible:', rematchBtn.style.display);
 
       // ❗️ ИСПРАВЛЕНИЕ: Сохранение UID для переподключения (НЕ удаляем при isEnded)
-      if (msg.uid_for_storage) {
-          localStorage.setItem('chess_uid', msg.uid_for_storage);
-          console.log('[Auth] Saved UID for reconnection:', msg.uid_for_storage);
+      if (msg.uid_for_storage && msg.reconnect_token) {
+          localStorage.setItem(RECONNECT_KEY, JSON.stringify({
+            uid: msg.uid_for_storage, rt: msg.reconnect_token
+          }));
+          console.log('[Auth] Saved reconnect data for match', matchId);
       }
 
       if (myColor === 'b') { board.orientation('black'); }
@@ -531,9 +553,14 @@ function connect() {
     }
 
     if (msg.type === 'move') {
+      const before = game.fen();
       if (msg.fen && msg.fen !== 'startpos') game.load(msg.fen);
       board.position(game.fen());
       updateStatus();
+      // Вибрация на ход соперника (свой ход уже отработал в onDrop)
+      if (window.GameShell && before !== game.fen() && amPlayer && game.turn() === myColor) {
+        window.GameShell.haptic(game.in_check() ? 'warning' : 'soft');
+      }
       return;
     }
 
@@ -587,7 +614,8 @@ function connect() {
       // ✅ НЕ удаляем UID при окончании игры - он нужен для переподключения 
       const reasonMap = {
         resign:'сдался', draw:'ничья', manual:'завершена', already:'уже завершена',
-        timeout:'время вышло', abandoned:'покинул игру', game_over:'игра окончена'
+        timeout:'время вышло', abandoned:'покинул игру', game_over:'игра окончена',
+        aborted:'отменена, ставки возвращены'
       };
       const pretty = reasonMap[msg.reason] || 'завершена';
 
@@ -625,6 +653,12 @@ function connect() {
       }
       
       console.log('[Game Ended] Bot game:', msg.is_bot_game, 'Rematch button visible:', rematchBtn ? rematchBtn.style.display : 'N/A');
+      if (window.GameShell) {
+        window.GameShell.onEnded(msg, {
+          myColor, amPlayer, game,
+          whiteMs: clockWhiteEl ? clockWhiteEl.textContent : '', blackMs: clockBlackEl ? clockBlackEl.textContent : ''
+        });
+      }
       return;
     }
 
@@ -702,7 +736,7 @@ function connect() {
   };
 }
 
-async function sendMove(src, dst) {
+async function sendMove(src, dst, promotion = '') {
   if (!amPlayer) return;
   if (ws && ws.readyState === WebSocket.OPEN) {
     const moveDuration = Date.now() - turnStartTime;
@@ -717,7 +751,7 @@ async function sendMove(src, dst) {
 
     ws.send(JSON.stringify({
       type: 'move',
-      from: src, to: dst, fen: currentFen, proof: proof,
+      from: src, to: dst, promotion: promotion, fen: currentFen, proof: proof,
       pgn: game.pgn(), turn: game.turn(), duration_ms: moveDuration
     }));
   }
@@ -733,6 +767,7 @@ document.getElementById('resignBtn').addEventListener('click', () => {
 document.getElementById('resignConfirmBtn').addEventListener('click', () => {
   document.getElementById('resignModal').style.display = 'none';
   if (ws && ws.readyState === WebSocket.OPEN) {
+    window.iResigned = true;
     ws.send(JSON.stringify({ type: 'resign' }));
   }
 });

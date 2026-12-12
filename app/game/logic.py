@@ -226,7 +226,7 @@ async def game_loop(match: Match, bot_instance, matches_dict: Dict):
                     balance_white = int(row_w['balance_cents']) if row_w else 0
                     balance_black = int(row_b['balance_cents']) if row_b else 0
                 finally:
-                    await conn_payout.close()
+                    await db_release(conn_payout)
 
                 # Отправляем персонализированные сообщения каждому игроку
                 for ws, ws_uid in list(match.sockets.items()):
@@ -261,6 +261,88 @@ async def game_loop(match: Match, bot_instance, matches_dict: Dict):
             print(f"[Timer] Error in game loop for {match.id}: {e}")
     print(f"[Timer] Game loop stopped for {match.id}")
 
+def _cancel_game_loop(match: Match):
+    """
+    Останавливает таймер партии. Если нас вызвали ИЗ САМОГО таймера (проигрыш по времени),
+    отменять его нельзя: отмена прервала бы подсчёт итогов на первом же await —
+    результат не сохранился бы, а ставки остались бы заблокированными навсегда.
+    Таймер сам выйдет из цикла, потому что match.ended уже True.
+    """
+    task = match.game_loop_task
+    if task and task is not asyncio.current_task():
+        task.cancel()
+    match.game_loop_task = None
+
+
+async def _abort_match(match: Match, reason: str = "aborted", bot_instance=None, matches_dict: Optional[Dict] = None):
+    """
+    Отменяет партию без результата: уже заблокированные ставки возвращаются,
+    ELO не меняется, в БД пишется result='aborted'.
+    Используется, когда партию нельзя начинать (например, не удалось заблокировать ставку).
+    """
+    if match.ended:
+        return
+    match.ended = True
+    match.is_running = False
+    _cancel_game_loop(match)
+
+    stake = 0
+    conn = await db_connect()
+    try:
+        row = await conn.fetchrow("SELECT stake_cents FROM games WHERE match_id=$1", match.id)
+        stake = int(row['stake_cents'] or 0) if row else 0
+    except Exception as e:
+        print(f"[Abort] Ошибка чтения ставки {match.id}: {e}")
+    finally:
+        await db_release(conn)
+
+    # Возвращаем то, что уже успели заблокировать
+    for color, tg_id in (('white', match.white_tg), ('black', match.black_tg)):
+        if stake > 0 and tg_id and getattr(match, f"stake_locked_{color}", False):
+            try:
+                await wallet_unlock(tg_id, stake, match.id, "stake_release_abort")
+                setattr(match, f"stake_locked_{color}", False)
+            except Exception as e:
+                print(f"!!! [WALLET CRITICAL] Не удалось вернуть ставку {tg_id} в матче {match.id}: {e}")
+
+    conn = await db_connect()
+    try:
+        await conn.execute(
+            "UPDATE games SET result='aborted', settled=1, ts_end=NOW() WHERE match_id=$1 AND result IS NULL",
+            match.id
+        )
+    except Exception as e:
+        print(f"[Abort] Ошибка записи результата {match.id}: {e}")
+    finally:
+        await db_release(conn)
+
+    try:
+        await delete_game_state(match.id)
+    except Exception as e:
+        print(f"[Abort] Ошибка очистки Redis {match.id}: {e}")
+    if matches_dict is not None and match.id in matches_dict:
+        del matches_dict[match.id]
+
+    await broadcast(match, json.dumps({"type": "ended", "reason": "aborted", "detail": reason}))
+
+    if bot_instance:
+        failed = getattr(match, "stake_lock_failed_color", None)
+        for color, tg_id in (('white', match.white_tg), ('black', match.black_tg)):
+            if not tg_id or tg_id == "BOT":
+                continue
+            if reason == "insufficient_funds":
+                text = ("❌ Партия отменена: на вашем балансе не хватило средств для ставки."
+                        if failed == color else
+                        "❌ Партия отменена: у соперника не хватило средств для ставки. Ваша ставка возвращена.")
+            else:
+                text = "❌ Партия отменена. Ставки возвращены."
+            try:
+                await bot_instance.send_message(int(tg_id), text)
+            except Exception as e:
+                print(f"[Abort] Не удалось уведомить {tg_id}: {e}")
+    print(f"[Abort] Матч {match.id} отменён ({reason}).")
+
+
 async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot_instance=None, matches_dict: Optional[Dict] = None):
     """
     ❗️ ИЗМЕНЕНИЕ: Асинхронная "очищающая" функция (Postgres + Redis).
@@ -283,9 +365,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
     try:
         match.ended = True
         match.is_running = False
-        if match.game_loop_task:
-            match.game_loop_task.cancel()
-            match.game_loop_task = None
+        _cancel_game_loop(match)
 
         # ❗️ ИЗМЕНЕНИЕ: Добавлен 'await' (для Redis)
         await delete_game_state(match.id)
@@ -315,7 +395,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
             except Exception as e:
                 print(f"!!! Ошибка записи game_moves в БД: {e}")
             finally:
-                await conn_mv.close()
+                await db_release(conn_mv)
 
         # 2. Ставим в очередь на CPL-анализ (Anti-Cheat)
         # ✅ НОВОЕ: Пропускаем игры с ботом из анализа
@@ -353,7 +433,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                     except Exception as e:
                         print(f"[AntiCheat L2] Ошибка добавления в очередь: {e}")
                     finally:
-                        await conn_anl.close()
+                        await db_release(conn_anl)
                 else:
                     print(f"[AntiCheat L2] Матч {match.id} короткий ({move_count} ходов, {reason_suffix}). CPL-анализ пропущен.")
 
@@ -368,7 +448,6 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
             # ✅ ПРОВЕРЯЕМ что еще не рассчитано
             if settled != 0:
                 print(f"[WALLET] Матч {match.id} уже рассчитан (settled={settled}). Пропускаем.")
-                await conn_wlt.close()
                 return
 
             if stake > 0 and match.white_tg and match.black_tg:
@@ -406,7 +485,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
         except Exception as e:
             print(f"[WALLET] Ошибка выплаты по матчу {match.id}: {e}")
         finally:
-            await conn_wlt.close()
+            await db_release(conn_wlt)
 
         # 4. Рассчитываем ELO (❗️ функции get/set_rating уже переписаны)
         rw = await get_rating(match.white_tg); rb = await get_rating(match.black_tg)
@@ -449,7 +528,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
         except Exception as e:
             print(f"[Finalize] Ошибка сохранения результатов: {e}")
         finally:
-            await conn_res.close()
+            await db_release(conn_res)
 
         # 6. Отправляем результаты через WebSocket с информацией о выплатах
         conn_balance = await db_connect()
@@ -480,7 +559,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
             balance_w = int(row_w['balance_cents']) if row_w else 0
             balance_b = int(row_b['balance_cents']) if row_b else 0
         finally:
-            await conn_balance.close()
+            await db_release(conn_balance)
 
         # Отправляем персонализированные сообщения через WebSocket
         for ws, ws_uid in list(match.sockets.items()):
