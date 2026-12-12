@@ -298,7 +298,9 @@
     if (r.state === 'queued') {
       $('searchQueued').hidden = false; $('searchFound').hidden = true;
       const tc = (RANKED.find((o) => o[0] === r.tc) || [, r.tc])[1];
-      $('searchSub').textContent = `${tc} · ${r.stake_cents ? 'ставка ' + usd(r.stake_cents) : 'без ставки'} · лига ${state.me ? state.me.rating_pool : ''}`;
+      const sr = r.search;
+      $('searchSub').innerHTML = `${esc(tc)} · ${r.stake_cents ? 'ставка ' + usd(r.stake_cents) : 'без ставки'}` +
+        (sr ? `<br>${sr.any ? 'ищем соперника любого уровня' : `ищем уровень ${sr.from}–${sr.to}`} ${lvIcon(sr.level)}` : '');
       $('searchPool').textContent = `В поиске: ${r.waiting_total || 1}`;
       $('searchNote').textContent = r.stake_cents
         ? `Ставка ${usd(r.stake_cents)} спишется только после того, как оба игрока подтвердят партию.`

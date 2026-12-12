@@ -263,6 +263,12 @@ async def close_season_if_due() -> Optional[dict]:
             notify = [(p["tg_id"], place) for place, p in enumerate(players, 1)]
     finally:
         await db_release(conn)
+    try:   # рейтинг кэшируется на 10 минут — после сброса кэш должен показать новый
+        from app.core.game_store import delete_cached_rating
+        for u in everyone:
+            await delete_cached_rating(u["tg_id"])
+    except Exception as e:
+        print(f"[Season] Кэш рейтинга: {e}")
     await _announce_season(s["number"], notify)
     return {"closed": s["number"], "ranked": len(notify)}
 

@@ -345,8 +345,14 @@ async def _status(u: TgUser) -> dict:
     pools, key, data = await _find_in_pool(u.id)
     if key:
         waiting = sum(1 for v in pools.values() if v)
+        import time as _time
+        from app.core.rating import level_of
+        lvl = level_of(int(data.get("elo") or 1000))
+        wait = max(0, int(_time.time() - float(data.get("joined_at") or _time.time())))
+        rng = bh.search_range(wait)
         return {"ok": True, "state": "queued", "pool": key, "waiting_total": waiting,
-                "stake_cents": data.get("stake_cents", 0), "tc": data.get("time_control_key")}
+                "stake_cents": data.get("stake_cents", 0), "tc": data.get("time_control_key"),
+                "search": {"level": lvl, "from": max(1, lvl - rng), "to": min(10, lvl + rng), "any": rng >= 9, "wait": wait}}
 
     from app.instances import redis
     import json

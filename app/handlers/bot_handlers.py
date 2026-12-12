@@ -3,7 +3,8 @@ import uuid
 import random
 import math
 import json
-import time # Добавлен импорт time
+import asyncio
+import time  # Добавлен импорт time
 from aiogram import Router, types, F
 from aiogram.filters import CommandStart, Command, CommandObject, StateFilter
 from aiogram.fsm.context import FSMContext
@@ -1463,81 +1464,133 @@ async def process_custom_stake(m: types.Message, state: FSMContext):
     await m.answer(f"✅ Ставка установлена: ${stake_cents/100:.2f}")
     await start_matchmaking_with_stake(m, user, user_id_str, stake_cents, time_control_key)
 
-# ✅ ИЗМЕНЕНО: Добавлен 'time_control_key'
+# ---------------------------------------------------------------- подбор соперника (как на FACEIT)
+# У каждого ищущего своя запись в очереди. Соперник — с тем же контролем времени, ставкой и статусом галочки
+# и с самым близким ELO. Диапазон уровней растёт, пока игрок ждёт: ±1 → ±2 → ±3 → любой.
+SEARCH_STEPS = [(15, 1), (30, 2), (60, 3)]   # (ждёт меньше, секунд) → допустимая разница уровней
+_MM_LOCK = asyncio.Lock()
+
+
+def search_range(wait_sec: float) -> int:
+    for limit, rng in SEARCH_STEPS:
+        if wait_sec < limit:
+            return rng
+    return 9
+
+
+def _entry_level(e: dict) -> int:
+    from app.core.rating import level_of
+    return level_of(int(e.get("elo") or 1000))
+
+
+def _can_pair(a: dict, b: dict, now: float) -> bool:
+    rng = max(search_range(now - float(a.get("joined_at") or now)), search_range(now - float(b.get("joined_at") or now)))
+    return abs(_entry_level(a) - _entry_level(b)) <= rng
+
+
+def _bucket_of(key: str, e: dict) -> str:
+    if e.get("bucket"):
+        return e["bucket"]
+    return key.split(":", 1)[0].split("_", 1)[-1]   # запись старого формата «лига_время_ставка»
+
+
+TIME_NAMES = {"bullet_1_0": "🔫 Пуля (1+0)", "blitz_5_0": "⚡️ Блиц (5+0)", "rapid_10_0": "⏱ Рапид (10+0)",
+              "classical_30_0": "🧐 Классика (30+0)"}
+
+
 async def start_matchmaking_with_stake(message: types.Message, user: types.User, user_id_str: str, stake_cents: int, time_control_key: str,
                                        verified_only: bool = False):
-    """
-    ✅ НОВОЕ: Запускает matchmaking с учетом ставки И ВРЕМЕНИ.
-    Игроки подбираются только с той же ставкой и временем.
-    """
-    user_rating = await get_rating(user_id_str)
-    rating_pool = get_rating_pool(user_rating)
-
-    # ✅ ИЗМЕНЕНО: Создаем комбинированный pool_key: "rating_pool_time_stake"
-    # Игроки с галочкой (синей или золотой) ищут соперника только среди игроков с галочкой, без галочки — только без
+    """Ставит игрока в очередь и сразу ищет ему соперника близкого уровня (см. SEARCH_STEPS)."""
     from app.core import trust
+    from app.core.rating import level_of
+    user_rating = await get_rating(user_id_str)
     has_badge = (await trust.badges([user_id_str])).get(str(user_id_str)) is not None
-    pool_key = f"{rating_pool}_{time_control_key}_{stake_cents}" + ("_v" if has_badge else "")
+    bucket = f"{time_control_key}_{stake_cents}" + ("_v" if has_badge else "")
+    stake_info = "🆓 Бесплатная игра" if stake_cents == 0 else f"💰 Ставка: ${stake_cents / 100:.2f}"
+    lvl = level_of(user_rating)
 
-    waiting_pools = await load_waiting_pool()
-    opponent_data = waiting_pools.get(pool_key)
-
-    if not opponent_data:
-        # --- (Начало) Код постановки в очередь ---
-        def _to_usd(cents):
-            return f"${cents / 100:.2f}"
-
-        stake_info = "🆓 Бесплатная игра" if stake_cents == 0 else f"💰 Ставка: {_to_usd(stake_cents)}"
-
-        # ✅ ИЗМЕНЕНО: Добавляем инфо о времени
-        time_info_map = {
-            "bullet_1_0": "🔫 Пуля (1+0)",
-            "blitz_5_0": "⚡️ Блиц (5+0)",
-            "rapid_10_0": "⏱ Рапид (10+0)",
-            "classical_30_0": "🧐 Классика (30+0)"
-        }
-        time_info = time_info_map.get(time_control_key, time_control_key)
-
-        queue_message = await message.answer(
-            f"🔍 <b>Поиск соперника...</b>\n\n"
-            f"⭐️ Ваш рейтинг: <code>{user_rating}</code>\n"
-            f"📊 Пул: <code>{rating_pool}</code>\n"
-            f"🕒 {time_info}\n" # ✅ ДОБАВЛЕНО
-            f"💵 {stake_info}\n\n"
-            f"⏱ Ищу достойного противника для вас!\n\n"
-            f"💡 Нажмите /cancel для отмены"
-        )
-
-        waiting_pools[pool_key] = {
-            "user_id": user.id,
-            "user_fullname": user.full_name,
-            "user_username": user.username,
-            "chat_id": queue_message.chat.id,
-            "message_id": queue_message.message_id,
-            "stake_cents": stake_cents,
-            "time_control_key": time_control_key # ✅ ДОБАВЛЕНО
-        }
+    async with _MM_LOCK:
+        waiting_pools = await load_waiting_pool()
+        now = time.time()
+        me = {"user_id": user.id, "user_fullname": user.full_name, "user_username": user.username,
+              "elo": user_rating, "joined_at": now, "bucket": bucket,
+              "stake_cents": stake_cents, "time_control_key": time_control_key}
+        best_key, best = None, None
+        for key, e in waiting_pools.items():
+            if not e or str(e.get("user_id")) == user_id_str or _bucket_of(key, e) != bucket:
+                continue
+            if not _can_pair(me, e, now):
+                continue
+            if best is None or (abs(int(e.get("elo") or 1000) - user_rating), float(e.get("joined_at") or 0)) < \
+                    (abs(int(best.get("elo") or 1000) - user_rating), float(best.get("joined_at") or 0)):
+                best_key, best = key, e
+        if best is None:
+            queue_message = await message.answer(
+                f"🔍 <b>Поиск соперника...</b>\n\n"
+                f"⭐️ Ваш рейтинг: <code>{user_rating}</code> · {lvl} уровень\n"
+                f"🕒 {TIME_NAMES.get(time_control_key, time_control_key)}\n"
+                f"💵 {stake_info}\n\n"
+                f"Сначала ищу соперника вашего уровня ±1, со временем диапазон расширяется.\n\n"
+                f"💡 Нажмите /cancel для отмены")
+            me["chat_id"], me["message_id"] = queue_message.chat.id, queue_message.message_id
+            waiting_pools[f"{bucket}:{user_id_str}"] = me
+            await save_waiting_pool(waiting_pools)
+            print(f"[Matchmaking] {user.id} (ELO {user_rating}, ур. {lvl}) в очереди {bucket}")
+            return
+        waiting_pools[best_key] = None
         await save_waiting_pool(waiting_pools)
+    me["chat_id"], me["message_id"] = int(user_id_str), None
+    print(f"[Matchmaking] {user.id} (ELO {user_rating}) ↔ {best.get('user_id')} (ELO {best.get('elo')}) в {bucket}")
+    await create_matched_game(me, best, stake_cents, time_control_key)
 
-        print(f"[Matchmaking] Игрок {user.id} (рейтинг {user_rating}, ставка ${stake_cents/100:.2f}, время {time_control_key}) встал в очередь (пул: {pool_key}).")
-        return
-        # --- (Конец) Код постановки в очередь ---
 
-    # --- (Начало) Код, если соперник найден ---
-    print(f"[Matchmaking] Игрок {user.id} (рейтинг {user_rating}, ставка ${stake_cents/100:.2f}) нашел соперника в пуле {pool_key}.")
-    temp_message_p2 = await message.answer("⌛️ Соперник найден! Создаю игру...")
+async def matchmaking_loop():
+    """Сводит тех, кто уже ждёт: с течением времени их диапазон уровней растёт."""
+    while True:
+        await asyncio.sleep(2)
+        try:
+            pairs = []
+            async with _MM_LOCK:
+                pools = await load_waiting_pool()
+                now = time.time()
+                items = sorted(((k, e) for k, e in pools.items() if e), key=lambda kv: float(kv[1].get("joined_at") or now))
+                used = set()
+                for i, (ka, a) in enumerate(items):
+                    if ka in used:
+                        continue
+                    cand = [(abs(int(b.get("elo") or 1000) - int(a.get("elo") or 1000)), kb, b) for kb, b in items[i + 1:]
+                            if kb not in used and str(b.get("user_id")) != str(a.get("user_id"))
+                            and _bucket_of(kb, b) == _bucket_of(ka, a) and _can_pair(a, b, now)]
+                    if cand:
+                        _, kb, b = min(cand, key=lambda c: c[0])
+                        used.update((ka, kb)); pairs.append((a, b))
+                if pairs:
+                    for k in used:
+                        pools[k] = None
+                    await save_waiting_pool(pools)
+            for a, b in pairs:
+                print(f"[Matchmaking] Подбор из очереди: {a.get('user_id')} (ELO {a.get('elo')}) ↔ {b.get('user_id')} (ELO {b.get('elo')})")
+                try:
+                    await create_matched_game(a, b, int(a.get("stake_cents") or 0), a.get("time_control_key") or "blitz_5_0")
+                except Exception as e:
+                    print(f"[Matchmaking] Ошибка создания партии: {e}")
+        except Exception as e:
+            print(f"[Matchmaking] Ошибка цикла подбора: {e}")
 
-    opponent_user_id = opponent_data["user_id"]
-    opponent_username = opponent_data["user_username"]
-    opponent_fullname = opponent_data["user_fullname"]
-    opponent_chat_id = opponent_data["chat_id"]
-    opponent_message_id = opponent_data["message_id"]
 
-    # ✅ ИЗМЕНЕНО: Достаем time_control_key из данных оппонента
-    opponent_time_control_key = opponent_data.get("time_control_key", time_control_key)
+async def create_matched_game(p1: dict, p2: dict, stake_cents: int, time_control_key: str):
+    """Создаёт партию двух подобранных игроков и просит обоих подтвердить её."""
+    user_id_str = str(p1["user_id"])
+    opponent_user_id = p2["user_id"]
+    opponent_fullname = p2.get("user_fullname") or "Игрок"
+    opponent_chat_id = p2.get("chat_id") or opponent_user_id
+    opponent_message_id = p2.get("message_id")
+    opponent_time_control_key = time_control_key
+    me_chat_id, me_message_id = p1.get("chat_id") or p1["user_id"], p1.get("message_id")
 
-    waiting_pools[pool_key] = None
-    await save_waiting_pool(waiting_pools)
+    import types as _t
+    user = _t.SimpleNamespace(full_name=p1.get("user_fullname") or "Игрок")
+    temp_message_p2 = None
 
     # ... (Код назначения цветов - без изменений) ...
     if random.choice([True, False]):
@@ -1547,8 +1600,8 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
         black_user_name = opponent_fullname
         white_token = uuid.uuid4().hex
         black_token = uuid.uuid4().hex
-        white_msg_to_edit = temp_message_p2
-        white_chat_id, white_message_id = None, None  # ищущий сам — ему пишем через temp_message_p2
+        white_msg_to_edit = None
+        white_chat_id, white_message_id = me_chat_id, me_message_id
         black_chat_id = opponent_chat_id
         black_message_id = opponent_message_id
         black_msg_to_edit = None
@@ -1562,8 +1615,8 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
         white_msg_to_edit = None
         white_chat_id = opponent_chat_id
         white_message_id = opponent_message_id
-        black_msg_to_edit = temp_message_p2
-        black_chat_id, black_message_id = None, None
+        black_msg_to_edit = None
+        black_chat_id, black_message_id = me_chat_id, me_message_id
 
     mid = uuid.uuid4().hex[:8]
 
@@ -1584,7 +1637,6 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
         )
     except Exception as e:
          print(f"[TG] Ошибка создания игры: {e}")
-         await message.answer(f"Ошибка создания игры: {e}")
          return
     finally:
         await db_release(conn)
