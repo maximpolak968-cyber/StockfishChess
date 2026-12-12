@@ -178,11 +178,16 @@ async def credit_invoice(inv: dict) -> bool:
 
 
 async def handle_webhook(body: bytes, signature: Optional[str]) -> bool:
-    if not verify_signature(body, signature):
-        return False
+    ok = verify_signature(body, signature)
     try:
         upd = json.loads(body)
     except ValueError:
+        upd = {}
+    # Строка в журнал для каждого вебхука: так видно, дошёл ли запрос и верен ли токен
+    print(f"[CryptoPay] Вебхук {upd.get('update_type') or '?'}: подпись {'есть' if signature else 'НЕТ'}, "
+          f"токен на сервере {'задан' if CRYPTO_PAY_TOKEN else 'НЕ задан'}, проверка {'пройдена' if ok else 'НЕ пройдена'}, "
+          f"сеть {'тестовая' if CRYPTO_PAY_TESTNET else 'основная'}")
+    if not ok:
         return False
     if upd.get("update_type") == "invoice_paid":
         await credit_invoice(upd.get("payload") or {})
