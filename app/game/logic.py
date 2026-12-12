@@ -476,16 +476,18 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                 if result == "white":
                     # 1. Разблокируем ставку белых (возврат своей ставки)
                     await wallet_unlock(match.white_tg, stake, match.id, "stake_release_winner")
-                    # 2. Добавляем выигрыш (весь банк минус комиссия минус своя ставка)
-                    await wallet_adjust(match.white_tg, winner_payout, "game_win", f"win {match.id}", match.id)
+                    # 2. Выигрыш (банк минус комиссия минус своя ставка) — сначала на проверке (app/core/escrow.py)
+                    from app.core import escrow
+                    await escrow.hold(match.id, match.white_tg, match.black_tg, stake, winner_payout)
                     # 3. Ставка черных сгорает - вычитаем из locked_cents напрямую
                     await wallet_locked_deduct(match.black_tg, stake, match.id, f"loss {match.id}")
 
                 elif result == "black":
                     # 1. Разблокируем ставку черных (возврат своей ставки)
                     await wallet_unlock(match.black_tg, stake, match.id, "stake_release_winner")
-                    # 2. Добавляем выигрыш (весь банк минус комиссия минус своя ставка)
-                    await wallet_adjust(match.black_tg, winner_payout, "game_win", f"win {match.id}", match.id)
+                    # 2. Выигрыш — сначала на проверке (app/core/escrow.py)
+                    from app.core import escrow
+                    await escrow.hold(match.id, match.black_tg, match.white_tg, stake, winner_payout)
                     # 3. Ставка белых сгорает - вычитаем из locked_cents напрямую
                     await wallet_locked_deduct(match.white_tg, stake, match.id, f"loss {match.id}")
 
@@ -593,7 +595,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                     payload = json.dumps({
                         "type": "ended",
                         "reason": reason_code, "result": result, "is_bot_game": bool(is_bot_game),
-                        "payout": payout_w,
+                        "payout": payout_w, "payout_held": payout_w > 0,
                         "new_balance": balance_w,
                         "elo_delta": elo_res.get("white"), "elo_note": "; ".join(elo_res.get("notes") or [])
                     })
@@ -601,7 +603,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                     payload = json.dumps({
                         "type": "ended",
                         "reason": reason_code, "result": result, "is_bot_game": bool(is_bot_game),
-                        "payout": payout_b,
+                        "payout": payout_b, "payout_held": payout_b > 0,
                         "new_balance": balance_b,
                         "elo_delta": elo_res.get("black"), "elo_note": "; ".join(elo_res.get("notes") or [])
                     })
@@ -649,6 +651,8 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                     if not tg_id or tg_id == "BOT" or presence.on_game_page(match, tg_id):
                         continue
                     money = f" · {'+' if payout > 0 else '−'}${abs(payout) / 100:.2f}" if payout else ""
+                    if payout > 0:
+                        money += " (на проверке — придёт через пару минут)"
                     rating = "" if is_bot_game else f"\nРейтинг: <b>{await get_rating(tg_id)}</b> ({delta:+})"
                     try:
                         await bot_instance.send_message(

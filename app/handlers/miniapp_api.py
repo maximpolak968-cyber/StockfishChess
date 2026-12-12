@@ -159,6 +159,7 @@ async def api_me(u: TgUser = Depends(current_user)):
         "ok": True, "id": u.id, "name": u.name, "elo": elo,
         "position": int(pos or 0) + 1, "players": int(total or 0),
         "balance_cents": bal, "locked_cents": locked,
+        "held_cents": await __import__("app.core.escrow", fromlist=["x"]).held_cents(u.id),
         "games": games, "wins": wins, "draws": draws, "losses": games - wins - draws,
         "win_streak": streak, "rating_pool": get_rating_pool(elo),
         **seasonal,   # level, calibration, season, awards, season_history
@@ -633,6 +634,31 @@ async def api_admin_report_resolve(rid: int, body: ReportResolveIn, a: TgUser = 
     if res.get("ok"):
         print(f"[Admin] {a.id} закрыл жалобу #{rid}: {body.action} (Mini App)")
     return _out(res, 409)
+
+
+class HoldIn(BaseModel):
+    action: str   # pay | refund
+
+
+@app.get("/api/app/admin/holds")
+async def api_admin_holds(a: TgUser = Depends(admin_user)):
+    from app.core import escrow
+    return await escrow.list_review()
+
+
+@app.post("/api/app/admin/holds/{match_id}")
+async def api_admin_hold_decide(match_id: str, body: HoldIn, a: TgUser = Depends(admin_user)):
+    from app.core import escrow
+    res = await escrow.decide(match_id, body.action, a.id)
+    if res.get("ok"):
+        print(f"[Admin] {a.id}: выигрыш по партии {match_id} — {body.action}")
+    return _out(res)
+
+
+@app.get("/api/app/admin/collusion")
+async def api_admin_collusion(a: TgUser = Depends(admin_user)):
+    from app.core import escrow
+    return {"ok": True, "items": await escrow.scan_pairs()}
 
 
 @app.get("/api/app/admin/ml")

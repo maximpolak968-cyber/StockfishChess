@@ -396,7 +396,7 @@
   const TX_KIND = { deposit: ['Пополнение', '♜'], withdraw: ['Вывод', '♝'], stake_lock: ['Ставка в партии', '♟︎'],
     stake_release: ['Возврат ставки', '♝'], stake_loss: ['Проигрыш ставки', '♞'], game_win: ['Выигрыш', '♚'],
     tournament_lock: ['Взнос в турнир', '🏆'], tournament_refund: ['Возврат взноса', '🏆'], tournament_entry: ['Взнос списан (был заморожен)', '🏆'],
-    tournament_prize: ['Приз турнира', '🏆'] };
+    tournament_prize: ['Приз турнира', '🏆'], stake_refund: ['Возврат ставки: соперник нарушил правила', '↩'] };
   const TX_STATUS = { pending: 'ждёт оплаты или проверки', processing: 'выплачивается', approved: '', completed: '', rejected: 'отклонено', failed: 'ошибка', cancelled: 'отменено' };
   LOADERS.wallet = async () => {
     renderWallet();
@@ -406,10 +406,10 @@
     $('walHistory').dataset.empty = 'Операций пока нет';
     $('walHistory').innerHTML = tx.items.map((t) => {
       const k = TX_KIND[t.kind] || [t.kind, '♙'];
-      const plus = ['deposit', 'stake_release', 'game_win', 'tournament_refund', 'tournament_prize', 'admin_credit'].includes(t.kind);
+      const plus = ['deposit', 'stake_release', 'game_win', 'tournament_refund', 'tournament_prize', 'admin_credit', 'stake_refund'].includes(t.kind);
       if (t.kind === 'tournament_entry') return `<div class="li"><span class="glyph">🏆</span><span class="grow">${esc(TX_KIND.tournament_entry[0])}<small>${esc(t.at ? new Date(t.at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')}</small></span><span class="val">${usd(t.amount_cents)}</span></div>`;
       const when = t.at ? new Date(t.at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-      const st = TX_STATUS[t.status] !== undefined ? TX_STATUS[t.status] : t.status;
+      const st = t.kind === 'game_win' && t.status === 'pending' ? 'на проверке' : TX_STATUS[t.status] !== undefined ? TX_STATUS[t.status] : t.status;
       return `<div class="li"><span class="glyph">${k[1]}</span><span class="grow">${esc(k[0])}<small>${esc(when)}${st ? ' · ' + esc(st) : ''}</small></span>` +
         `<span class="val ${plus && t.status === 'completed' ? 'pos' : ''}">${plus ? '+' : '−'}${usd(t.amount_cents)}</span></div>`;
     }).join('');
@@ -422,7 +422,8 @@
     const me = state.me;
     $('walBalance').textContent = me ? usd(me.balance_cents) : '—';
     const tr = me && me.trust;
-    $('walLocked').textContent = (me && me.locked_cents ? `Заморожено: ${usd(me.locked_cents)} · ` : '') +
+    $('walLocked').textContent = (me && me.held_cents ? `Выигрыш на проверке: ${usd(me.held_cents)} · ` : '') +
+      (me && me.locked_cents ? `Заморожено: ${usd(me.locked_cents)} · ` : '') +
       (tr ? `Можно вывести: ${usd(tr.withdrawable_cents)}` + (tr.wager_left_cents ? ` · Осталось отыграть: ${usd(tr.wager_left_cents)}` : '') : 'В ставках сейчас ничего');
     document.querySelectorAll('#walTabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.mode === walMode));
     const presets = walMode === 'deposit' ? [5, 10, 20, 50] : [10, 25, 50, 'all'];
@@ -1000,6 +1001,37 @@
     });
   }
   $('admMl').addEventListener('click', () => { haptic('select'); mlSheet(); });
+  // Выплаты: выигрыши на проверке и пары с признаками сговора
+  async function holdsSheet() {
+    sheet('<p>Загружаем…</p>');
+    const [h, c] = await Promise.all([api('/api/app/admin/holds'), api('/api/app/admin/collusion')]);
+    if (!h.ok) { closeSheet(); toast(errText(h)); return; }
+    const review = h.items.filter((x) => x.status === 'review'), waiting = h.items.filter((x) => x.status === 'held');
+    const holdRow = (x) => `<div class="hold"><div class="hold-top"><b>${esc(x.winner.name)}</b> выиграл у <b>${esc(x.loser.name)}</b><span class="val">+${usd(x.amount_cents)}</span></div>` +
+      `<small>ставка ${usd(x.stake_cents)} · партия ${esc(x.match_id)}</small>` +
+      (x.reasons.length ? `<ul>${x.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : '') +
+      (x.status === 'review' ? `<div class="btns"><button class="cta ghost" data-hold="${esc(x.match_id)}" data-act="refund">Вернуть проигравшему</button>` +
+        `<button class="cta" data-hold="${esc(x.match_id)}" data-act="pay">Выплатить</button></div>` : '') + `</div>`;
+    const pairs = (c.ok ? c.items : []).map((p) => `<div class="hold"><div class="hold-top"><b>${esc(p.winner.name)}</b> ← <b>${esc(p.loser.name)}</b><span class="muted-s">${p.games} партий</span></div>` +
+      `<ul>${p.flags.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>`).join('');
+    sheet(`<h3>Выплаты</h3>` +
+      `<p class="muted-s">Выигрыш в партии на деньги приходит после проверки партии. Здесь — те, где проверка нашла причины.</p>` +
+      `<div class="label">НА РУЧНОЙ ПРОВЕРКЕ · ${review.length}</div>${review.map(holdRow).join('') || '<p class="muted-s">Нет</p>'}` +
+      `<div class="label">ЖДУТ АВТОПРОВЕРКИ · ${waiting.length}</div>${waiting.map(holdRow).join('') || '<p class="muted-s">Нет</p>'}` +
+      `<div class="label">ВОЗМОЖНЫЙ СГОВОР ЗА 30 ДНЕЙ</div>${pairs || '<p class="muted-s">Подозрительных пар нет</p>'}` +
+      `<div class="btns"><button class="cta ghost" id="hdClose">Закрыть</button></div>`, (el) => {
+      el.classList.add('tall');
+      el.querySelector('#hdClose').onclick = closeSheet;
+      el.querySelectorAll('[data-hold]').forEach((b) => { b.onclick = async () => {
+        const pay = b.dataset.act === 'pay';
+        if (!confirm(pay ? 'Выплатить выигрыш победителю?' : 'Не выплачивать выигрыш и вернуть ставку проигравшему?')) return;
+        const r = await api(`/api/app/admin/holds/${encodeURIComponent(b.dataset.hold)}`, { action: b.dataset.act });
+        if (!r.ok) { toast(r.error === 'already_decided' ? 'Уже решено' : errText(r)); return; }
+        haptic('ok'); toast(pay ? 'Выигрыш выплачен' : 'Ставка возвращена проигравшему'); holdsSheet();
+      }; });
+    });
+  }
+  $('admHolds').addEventListener('click', () => { haptic('select'); holdsSheet(); });
 
   // досье игрока
   async function dossierSheet(id) {

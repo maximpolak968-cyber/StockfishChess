@@ -652,6 +652,7 @@ function connect() {
       if (msg.payout !== undefined && msg.payout !== 0) {
         if (msg.payout > 0) {
           resultText += `\n💰 Выигрыш: +$${(msg.payout / 100).toFixed(2)}`;
+          if (msg.payout_held) resultText += ' — на проверке, придёт на баланс через пару минут';
         } else {
           resultText += `\n💸 Проигрыш: $${(Math.abs(msg.payout) / 100).toFixed(2)}`;
         }

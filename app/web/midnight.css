@@ -344,3 +344,12 @@ a.cta { display: flex; align-items: center; justify-content: center; text-decora
 /* выбор даты и времени турнира */
 .field[type=datetime-local] { color-scheme: dark; min-height: 48px; }
 .field.err { box-shadow: inset 0 0 0 1.5px var(--loss); }
+
+/* выплаты на проверке (админка) */
+.hold { margin: 0 0 10px; padding: 12px 14px; border-radius: var(--r-l); background: var(--panel); }
+.hold-top { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.hold-top .val, .hold-top .muted-s { margin-left: auto; }
+.hold small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.hold ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.4; }
+.hold .btns { margin-top: 10px; }
+.bottom.tight.row .cta { font-size: 13px; padding-left: 6px; padding-right: 6px; }
