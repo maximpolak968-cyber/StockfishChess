@@ -213,9 +213,9 @@
     const cap = me.trust && me.trust.limits && me.trust.limits.stake_max != null ? me.trust.limits.stake_max : Infinity;
     const max = Math.min(bal, cap);
     const close = (el) => { el.querySelector('[data-close]').onclick = closeSheet; const g = el.querySelector('[data-go]'); if (g) g.addEventListener('click', closeSheet); };
-    if (me.calibration) {   // на деньги — только после калибровки
+    if (me.money_calibration) {   // на деньги — после первой калибровки (перекалибровка после сброса сезона не мешает)
       haptic('warning');
-      return sheet(`<h3>Сначала калибровка</h3><p>На деньги можно играть после 10 партий без ставки. Сыграно ${me.calibration.played} из ${me.calibration.of}.</p>
+      return sheet(`<h3>Сначала калибровка</h3><p>На деньги можно играть после 10 партий без ставки. Сыграно ${me.money_calibration.played} из ${me.money_calibration.of}.</p>
         <div class="btns"><button class="cta" data-close>Понятно</button></div>`, close);
     }
     if (bal < min) {        // на балансе меньше минимальной ставки — сначала пополнить

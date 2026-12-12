@@ -134,6 +134,7 @@ async def apply_game(match_id: str, white: str, black: str, result: str, plies: 
                 await conn.execute(
                     """UPDATE users SET elo = GREATEST($2, elo + $3),
                          placement_left = GREATEST(0, COALESCE(placement_left, 0) - 1),
+                         calibrated_once = calibrated_once OR COALESCE(placement_left, 0) <= 1,
                          season_games = COALESCE(season_games, 0) + 1, season_wins = COALESCE(season_wins, 0) + $4,
                          season_peak = GREATEST(COALESCE(season_peak, 0), elo + $3)
                        WHERE tg_id = $1""", uid, MIN_ELO, d, win)
@@ -162,9 +163,12 @@ def stake_elo_limit(wait_sec: float) -> int:
 
 
 async def calibration_left(uid: str) -> int:
+    """Сколько калибровочных партий осталось до игры на деньги. Только для новичков: кто хоть раз прошёл
+    калибровку, после сброса сезона перекалибровывается, но на деньги играть может."""
     conn = await db_connect()
     try:
-        return int(await conn.fetchval("SELECT COALESCE(placement_left, 0) FROM users WHERE tg_id = $1", str(uid)) or 0)
+        return int(await conn.fetchval(
+            "SELECT CASE WHEN calibrated_once THEN 0 ELSE COALESCE(placement_left, 0) END FROM users WHERE tg_id = $1", str(uid)) or 0)
     finally:
         await db_release(conn)
 
@@ -176,7 +180,8 @@ async def stake_block(a: str, b: str) -> Optional[str]:
     conn = await db_connect()
     try:
         rows = {r["tg_id"]: r for r in await conn.fetch(
-            "SELECT tg_id, elo, COALESCE(placement_left, 0) AS pl FROM users WHERE tg_id = ANY($1::text[])", [str(a), str(b)])}
+            "SELECT tg_id, elo, CASE WHEN calibrated_once THEN 0 ELSE COALESCE(placement_left, 0) END AS pl "
+            "FROM users WHERE tg_id = ANY($1::text[])", [str(a), str(b)])}
     finally:
         await db_release(conn)
     if str(a) not in rows or str(b) not in rows:
@@ -210,7 +215,7 @@ async def profile(conn, uid: str, elo: int) -> dict:
     season = await current_season(conn)
     srow = await conn.fetchrow(
         """SELECT COALESCE(placement_left, 0) AS pl, COALESCE(season_games, 0) AS g, COALESCE(season_wins, 0) AS w,
-                  COALESCE(season_peak, elo) AS peak FROM users WHERE tg_id = $1""", uid)
+                  COALESCE(season_peak, elo) AS peak, calibrated_once AS once FROM users WHERE tg_id = $1""", uid)
     awards = await conn.fetch("SELECT code, title, season_number FROM user_awards WHERE tg_id = $1 ORDER BY created_at DESC", uid)
     history = await conn.fetch(
         """SELECT s.number, r.place, r.elo_end, r.level_end, r.peak_elo, r.games, r.wins FROM season_results r
@@ -219,6 +224,8 @@ async def profile(conn, uid: str, elo: int) -> dict:
     return {
         "level": level_info(elo),
         "calibration": {"played": PLACEMENT_GAMES - left, "of": PLACEMENT_GAMES} if left > 0 else None,
+        # на деньги закрыто только новичкам (калибровка ещё ни разу не пройдена)
+        "money_calibration": {"played": PLACEMENT_GAMES - left, "of": PLACEMENT_GAMES} if left > 0 and srow and not srow["once"] else None,
         "season": {**season, "games": int(srow["g"]) if srow else 0, "wins": int(srow["w"]) if srow else 0,
                    "peak": int(srow["peak"] or elo) if srow else elo},
         "awards": [{"code": a["code"], "title": a["title"], "season": a["season_number"]} for a in awards],

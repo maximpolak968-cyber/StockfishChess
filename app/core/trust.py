@@ -54,7 +54,7 @@ GAMES_SQL = """(SELECT COUNT(*) FROM games g WHERE (g.white_tg_id = u.tg_id OR g
 _VERIFIED_SQL = f"""u.phone_verified_at IS NOT NULL AND u.created_at < NOW() - INTERVAL '{VERIFY_DAYS} days'
             AND COALESCE(u.suspicion_score, 0) < {SUSPICION_LIMIT} AND {GAMES_SQL} >= {VERIFY_GAMES}"""
 _TOP_SQL = f"""(((SELECT COUNT(*) FROM users x WHERE x.elo > u.elo AND COALESCE(x.is_banned, 0) = 0) < {GOLD_TOP}
-               AND u.elo >= {GOLD_TOP_MIN_ELO}) OR u.elo >= {GOLD_ELO}) AND COALESCE(u.placement_left, 0) = 0"""
+               AND u.elo >= {GOLD_TOP_MIN_ELO}) OR u.elo >= {GOLD_ELO}) AND (COALESCE(u.placement_left, 0) = 0 OR u.calibrated_once)"""
 
 
 def badge_sql() -> str:

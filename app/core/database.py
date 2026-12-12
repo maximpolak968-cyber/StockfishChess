@@ -496,6 +496,10 @@ async def _run_db_migration():
             if not await column_exists('users', col):
                 await conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
         await conn.execute("ALTER TABLE users ALTER COLUMN placement_left SET DEFAULT 10")  # новые игроки калибруются
+        # Калибровка хоть раз пройдена: перекалибровка после сброса сезона не закрывает игру на деньги
+        if not await column_exists('users', 'calibrated_once'):
+            await conn.execute("ALTER TABLE users ADD COLUMN calibrated_once BOOLEAN NOT NULL DEFAULT FALSE")
+            await conn.execute("UPDATE users SET calibrated_once = TRUE WHERE COALESCE(placement_left, 0) = 0")
         await conn.execute("ALTER TABLE users ALTER COLUMN elo SET DEFAULT 1000")
         for col, ddl in (("white_elo_delta", "INTEGER"), ("black_elo_delta", "INTEGER"), ("elo_note", "TEXT")):
             if not await column_exists('games', col):
