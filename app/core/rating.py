@@ -170,7 +170,9 @@ async def calibration_left(uid: str) -> int:
 
 
 async def stake_block(a: str, b: str) -> Optional[str]:
-    """Почему этим двоим нельзя играть на деньги: 'calibration', 'level_gap' — или None, если можно."""
+    """Почему этим двоим нельзя играть на деньги: 'calibration' — или None, если можно.
+    Разница в силе здесь не проверяется: с другом (вызов, реванш) можно играть при любом ELO —
+    близкую силу требует только поиск незнакомого соперника (см. stake_elo_limit)."""
     conn = await db_connect()
     try:
         rows = {r["tg_id"]: r for r in await conn.fetch(
@@ -181,8 +183,6 @@ async def stake_block(a: str, b: str) -> Optional[str]:
         return "calibration"
     if rows[str(a)]["pl"] > 0 or rows[str(b)]["pl"] > 0:
         return "calibration"
-    if abs(int(rows[str(a)]["elo"]) - int(rows[str(b)]["elo"])) > STAKE_ELO_DIFF_WAIT:
-        return "level_gap"
     return None
 
 
