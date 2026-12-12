@@ -26,7 +26,8 @@ from app.core.wallet import get_balance
 from app.core.game_store import load_waiting_pool, save_waiting_pool
 from app.game.state import get_rating_pool
 from app.handlers import bot_handlers as bh
-from app.core import admin_ops
+from app.core import admin_ops, reports
+from app.core.ml_anticheat import detector as ml_detector
 
 INIT_DATA_MAX_AGE_SEC = 24 * 3600
 MIN_STAKE_CENTS = 50
@@ -392,6 +393,27 @@ async def api_invite_cancel(u: TgUser = Depends(current_user)):
 
 # ---------------------------------------------------------------- admin
 # Те же операции, что в админ-панели бота (app/core/admin_ops.py).
+# ---------------------------------------------------------------- жалобы игроков
+
+class ReportIn(BaseModel):
+    match_id: str
+    reason: str
+    details: str = ""
+
+
+@app.get("/api/app/report/games")
+async def api_report_games(u: TgUser = Depends(current_user)):
+    return await reports.recent_games(u.id)
+
+
+@app.post("/api/app/report")
+async def api_report(body: ReportIn, u: TgUser = Depends(current_user)):
+    res = await reports.create_report(u.id, body.match_id, body.reason, body.details)
+    if res.get("ok"):
+        print(f"[Reports] {u.id} пожаловался на партию {body.match_id} ({body.reason}), жалоба #{res['id']}")
+    return _out(res, 409 if res.get("error") in ("already_reported", "too_many_reports") else 400)
+
+
 # Доступ только для ADMIN_TG_ID; проверяется на каждом запросе по подписи Telegram.
 
 async def admin_user(u: TgUser = Depends(current_user)) -> TgUser:
@@ -482,6 +504,43 @@ async def api_admin_balance(tg_id: str, body: AdjustIn, a: TgUser = Depends(admi
 @app.post("/api/app/admin/reanalyze")
 async def api_admin_reanalyze(body: MatchIn, a: TgUser = Depends(admin_user)):
     return _out(await admin_ops.re_analyze(body.match_id), 404)
+
+
+class ReportResolveIn(BaseModel):
+    action: str
+    note: str = ""
+
+
+@app.get("/api/app/admin/reports")
+async def api_admin_reports(status: str = "open", a: TgUser = Depends(admin_user)):
+    if status not in ("open", "confirmed", "dismissed", "all"):
+        return fail("bad_status")
+    return await reports.list_reports(status)
+
+
+@app.post("/api/app/admin/reports/{rid}")
+async def api_admin_report_resolve(rid: int, body: ReportResolveIn, a: TgUser = Depends(admin_user)):
+    res = await reports.resolve_report(rid, body.action, a.id, body.note)
+    if res.get("ok"):
+        print(f"[Admin] {a.id} закрыл жалобу #{rid}: {body.action} (Mini App)")
+    return _out(res, 409)
+
+
+@app.get("/api/app/admin/ml")
+async def api_admin_ml(a: TgUser = Depends(admin_user)):
+    return await ml_detector.status()
+
+
+@app.post("/api/app/admin/ml/train")
+async def api_admin_ml_train(a: TgUser = Depends(admin_user)):
+    if ml_detector.training:
+        return fail("already_training", 409)
+    if not ml_detector.sklearn_available():
+        return fail("no_sklearn")
+    import asyncio
+    asyncio.create_task(ml_detector.train())
+    print(f"[Admin] {a.id} запустил обучение ML-модели (Mini App)")
+    return {"ok": True, "started": True}
 
 
 @app.get("/api/app/admin/wallet")

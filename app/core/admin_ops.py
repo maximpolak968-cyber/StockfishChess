@@ -58,7 +58,8 @@ async def overview() -> dict:
                  (SELECT COUNT(*) FROM wallet_tx WHERE status = 'pending' AND kind IN ('deposit','withdraw')) AS pending,
                  (SELECT COALESCE(SUM(balance_cents),0) FROM users) AS balances,
                  (SELECT COALESCE(SUM(locked_cents),0) FROM users) AS locked,
-                 (SELECT COUNT(*) FROM games WHERE ts_start > NOW() - INTERVAL '24 hours') AS games_24h"""
+                 (SELECT COUNT(*) FROM games WHERE ts_start > NOW() - INTERVAL '24 hours') AS games_24h,
+                 (SELECT COUNT(*) FROM reports WHERE status = 'open') AS reports_open"""
         )
     finally:
         await db_release(conn)
@@ -148,6 +149,21 @@ async def player_dossier(tg_id) -> dict:
     finally:
         await db_release(conn)
 
+    conn = await db_connect()
+    try:
+        rep = await conn.fetchrow(
+            """SELECT COUNT(*) AS against, COUNT(*) FILTER (WHERE status = 'open') AS open,
+                      COUNT(*) FILTER (WHERE status = 'confirmed') AS confirmed
+               FROM reports WHERE accused_tg_id = $1""", uid)
+    finally:
+        await db_release(conn)
+    try:
+        from app.core.ml_anticheat import detector
+        ml = await detector.assess(uid)
+    except Exception as e:
+        print(f"[Admin] ML-оценка {uid} не удалась: {e}")
+        ml = {"available": False, "reason": "ошибка оценки"}
+
     def outcome(g):
         if g["result"] in (None, "", "aborted"):
             return g["result"] or "live"
@@ -171,6 +187,8 @@ async def player_dossier(tg_id) -> dict:
             "at": _iso(g["ts_start"]), "analysis": g["analysis"],
             "cpl": round(float(g["cpl"]), 1) if g["cpl"] is not None else None,
         } for g in games],
+        "reports": {k: int(rep[k] or 0) for k in ("against", "open", "confirmed")},
+        "ml": ml,
         "tx": [{"id": t["id"], "kind": t["kind"], "amount_cents": int(t["amount_cents"]), "status": t["status"],
                 "comment": t["comment"], "at": _iso(t["created_at"])} for t in txs],
     }

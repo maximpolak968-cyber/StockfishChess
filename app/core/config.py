@@ -72,6 +72,15 @@ MEDIUM_RATING_CPL_MULTIPLIER = 0.7       # Средние игроки (1400-160
 LOW_RATING_CPL_MULTIPLIER = 1.0          # Слабые игроки (<1400): стандартно
 
 # ✅ УЛУЧШЕНИЕ: Порог бана значительно повышен
+# --- ML-античит (app/core/ml_anticheat.py) ---
+AI_ANTICHEAT_ENABLED: bool = os.getenv("AI_ANTICHEAT_ENABLED", "true").lower() == "true"
+AI_CONFIDENCE_THRESHOLD = 0.80   # от этой вероятности обученная модель добавляет очки подозрения
+AI_STRONG_THRESHOLD = 0.92       # и модель, и правила подозревают — очки усиливаются
+AI_MIN_SAMPLES = 50              # минимум игроков в обучающей выборке
+AI_MIN_CHEATERS = 3              # минимум забаненных среди них
+AI_RETRAIN_INTERVAL_HOURS = 24
+AI_FEATURE_WINDOW = 10           # признаки по последним 10 партиям
+
 SUSPICION_SCORE_BAN_THRESHOLD = 45       # Было 25 - теперь 45! Меньше ложных банов
 
 # ✅ УЛУЧШЕНИЕ: Смягчены пороги временных паттернов

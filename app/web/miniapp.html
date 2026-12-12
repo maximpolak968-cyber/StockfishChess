@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/web/midnight.css?v=3">
+<link rel="stylesheet" href="/web/midnight.css?v=4">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -135,6 +135,7 @@
     <div class="list" id="profToggles"></div>
     <div class="list">
       <button class="row-link" data-go="style"><span>Оформление фигур</span><span class="muted-s" id="profSet"></span></button>
+      <button class="row-link" id="profReport"><span>Пожаловаться на партию</span><span class="muted-s">читы, оскорбления, ошибки</span></button>
     </div>
     <div class="links" id="profLinks"></div>
   </section>
@@ -158,10 +159,11 @@
   <!-- 10 Админ (только ADMIN_TG_ID; сервер проверяет каждый запрос) -->
   <section class="screen" data-screen="admin" hidden>
     <div class="stats" id="admStats"></div>
-    <div class="seg" role="tablist" id="admTabs">
+    <div class="seg five" role="tablist" id="admTabs">
       <button role="tab" data-tab="wallet">Заявки</button>
+      <button role="tab" data-tab="reports">Жалобы</button>
       <button role="tab" data-tab="players">Игроки</button>
-      <button role="tab" data-tab="suspicious">Подозрения</button>
+      <button role="tab" data-tab="suspicious">Риск</button>
       <button role="tab" data-tab="banned">Баны</button>
     </div>
     <label class="search" id="admSearchBox" hidden>
@@ -169,7 +171,7 @@
       <input id="admSearch" placeholder="ID или имя" autocomplete="off" aria-label="Поиск игрока">
     </label>
     <div class="list grow" id="admList"></div>
-    <div class="bottom tight"><button class="cta ghost" id="admReanalyze">Пере-анализ партии по ID</button></div>
+    <div class="bottom tight row"><button class="cta ghost" id="admReanalyze">Пере-анализ</button><button class="cta ghost" id="admMl">ML-античит</button></div>
   </section>
 
   <!-- Нет подписи Telegram -->
@@ -211,6 +213,6 @@
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 
-<script src="/web/miniapp.js?v=3"></script>
+<script src="/web/miniapp.js?v=4"></script>
 </body>
 </html>

@@ -238,6 +238,15 @@ button:disabled { cursor: default; }
 .sheet .label { padding: 0; margin-top: 16px; }
 .sheet .btns.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .sheet-wrap:not([hidden]) ~ .toast { bottom: auto; top: calc(16px + var(--safe-top)); }
+.seg.five button { font-size: 12px; }
+.bottom.row { flex-direction: row; }
+.bottom.row .cta { flex: 1; }
+.li.tap:disabled { opacity: .55; }
+.li.pick .tick { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+.li.pick[aria-selected="true"] { background: var(--card-hi); }
+.li.pick[aria-selected="true"] .tick { border-color: var(--text); background: radial-gradient(circle, var(--text) 0 4px, transparent 5px); }
+.sheet .quote { margin: 12px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--panel); color: var(--text); white-space: pre-wrap; }
+.sheet textarea.err { outline: 2px solid var(--loss); }
 .cta.danger { background: var(--loss); color: var(--deep); }
 .mini-btn { height: 30px; padding: 0 10px; border-radius: 10px; background: var(--card-hi); font-size: 12px; font-weight: 700; color: var(--text); flex-shrink: 0; }
 .sheet textarea { width: 100%; margin-top: 10px; min-height: 64px; border: 0; border-radius: 14px; background: var(--pill); color: var(--text); padding: 12px 14px; font: 500 14px Manrope, sans-serif; resize: none; outline: none; }

@@ -270,7 +270,7 @@ async def _update_suspicion_score(match_id: str, bot_instance):
                 )
                 continue
 
-            user_row = await conn.fetchrow("SELECT suspicion_score, is_banned, name, rating FROM users WHERE tg_id=$1", tg_id)
+            user_row = await conn.fetchrow("SELECT suspicion_score, is_banned, username AS name, elo AS rating FROM users WHERE tg_id=$1", tg_id)
             if not user_row: continue
 
             current_score = user_row['suspicion_score']
@@ -440,6 +440,18 @@ async def _update_suspicion_score(match_id: str, bot_instance):
             # 8. Обновление счета
             new_score = current_score + int(final_change)
             if new_score < 0: new_score = 0
+
+            # ML-античит: обученная модель добавляет очки; без модели вероятность только сохраняется для админа
+            try:
+                from app.core.ml_anticheat import detector as ml_detector
+                ml_points, ml_prob = await ml_detector.score_bonus(tg_id, new_score)
+                if ml_points:
+                    new_score += ml_points
+                    print(f"[ML AntiCheat] {tg_id}: вероятность {ml_prob:.0%}, +{ml_points} очков (итого {new_score})")
+                if ml_prob is not None:
+                    await conn.execute("UPDATE users SET ml_cheat_probability = $1 WHERE tg_id = $2", ml_prob, tg_id)
+            except Exception as e:
+                print(f"[ML AntiCheat] Ошибка для {tg_id}: {e}")
 
             # Ограничиваем счет для новых игроков
             if new_score > max_score_for_new:

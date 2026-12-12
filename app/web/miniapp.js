@@ -40,7 +40,9 @@
     }
   }
   const ERRORS = {
-    not_admin: 'Нет доступа', bad_elo: 'ELO от 100 до 3500', bad_amount: 'Неверная сумма', user_not_found: 'Игрок не найден',
+    not_admin: 'Нет доступа', already_reported: 'Вы уже жаловались на эту партию', too_many_reports: 'Не больше 5 жалоб в сутки',
+    not_your_game: 'Можно жаловаться только на свои партии', bot_game: 'На партии с ботом жаловаться нельзя',
+    need_details: 'Опишите, что произошло', bad_reason: 'Выберите причину', no_sklearn: 'На сервере нет scikit-learn', bad_elo: 'ELO от 100 до 3500', bad_amount: 'Неверная сумма', user_not_found: 'Игрок не найден',
     network: 'Нет связи с сервером', insufficient_funds: 'Не хватает средств на балансе', bad_stake: 'Ставка от $0.50',
     bad_time: 'Такой контроль времени недоступен', banned: 'Доступ к играм ограничен', min_deposit: 'Минимальное пополнение — $5',
     min_withdraw: 'Минимальный вывод — $10', bot_chat_unavailable: 'Сначала напишите боту /start — туда придут уведомления о партии',
@@ -433,6 +435,59 @@
     if (tg && tg.openTelegramLink) tg.openTelegramLink(url);
   });
 
+  // ---------------------------------------------------------------- жалоба на партию (игрок)
+  async function reportSheet() {
+    sheet('<p>Загружаем ваши партии…</p>');
+    const r = await api('/api/app/report/games');
+    if (!r.ok) { closeSheet(); toast(errText(r)); return; }
+    if (!r.items.length) {
+      sheet('<h3>Жалоба на партию</h3><p>Пожаловаться можно на партию с живым соперником. Таких партий у вас пока нет.</p>' +
+        '<div class="btns one"><button class="cta ghost" id="rpClose">Понятно</button></div>', (el) => { el.querySelector('#rpClose').onclick = closeSheet; });
+      return;
+    }
+    const rows = r.items.map((g, i) => {
+      const o = OUTCOME[g.outcome] || [g.outcome, ''];
+      return `<button class="li tap" data-i="${i}"${g.reported ? ' disabled' : ''}><span class="grow"><span class="${o[1]}">${o[0]}</span> · ${esc(g.opponent)}` +
+        `<small>${esc(g.tc)}${g.stake_cents ? ' · ' + usd(g.stake_cents) : ''} · ${esc(fmtWhen(g.at))}</small></span>` +
+        (g.reported ? '<span class="tag">отправлена</span>' : '') + '</button>';
+    }).join('');
+    sheet(`<h3>Жалоба на партию</h3><p>Выберите партию. Жалобу разберёт администратор, результат придёт в чат с ботом.</p>` +
+      `<div class="list">${rows}</div>`, (el) => {
+      el.classList.add('tall');
+      el.querySelector('.list').onclick = (e) => {
+        const b = e.target.closest('.li.tap'); if (!b || b.disabled) return;
+        haptic('select'); reportFormSheet(r.items[+b.dataset.i], r.reasons);
+      };
+    });
+  }
+  function reportFormSheet(g, reasons) {
+    let reason = '';
+    const opts = Object.entries(reasons).map(([k, v]) => `<button class="li tap pick" data-r="${k}"><span class="grow">${esc(v)}</span><span class="tick"></span></button>`).join('');
+    sheet(`<h3>Что случилось?</h3><p>Партия с ${esc(g.opponent)} · ${esc(fmtWhen(g.at))}</p>` +
+      `<div class="list" id="rpReasons">${opts}</div>` +
+      `<textarea id="rpText" maxlength="500" placeholder="Подробности: на каком ходу, что заметили (необязательно)"></textarea>` +
+      `<div class="btns"><button class="cta ghost" id="rpBack">Назад</button><button class="cta" id="rpSend" disabled>Отправить</button></div>`, (el) => {
+      el.querySelector('#rpReasons').onclick = (e) => {
+        const b = e.target.closest('.pick'); if (!b) return;
+        reason = b.dataset.r; haptic('select'); el.querySelector('#rpText').classList.remove('err');
+        el.querySelectorAll('.pick').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+        el.querySelector('#rpText').placeholder = reason === 'other' ? 'Опишите, что произошло (обязательно)' : 'Подробности: на каком ходу, что заметили (необязательно)';
+        el.querySelector('#rpSend').disabled = false;
+      };
+      el.querySelector('#rpText').oninput = (e) => e.target.classList.remove('err');
+      el.querySelector('#rpBack').onclick = reportSheet;
+      el.querySelector('#rpSend').onclick = async () => {
+        const details = el.querySelector('#rpText').value.trim();
+        if (reason === 'other' && !details) { el.querySelector('#rpText').classList.add('err'); haptic('error'); return; }
+        el.querySelector('#rpSend').disabled = true;
+        const r = await api('/api/app/report', { match_id: g.match_id, reason, details });
+        if (!r.ok) { el.querySelector('#rpSend').disabled = false; toast(errText(r)); haptic('error'); return; }
+        haptic('ok'); closeSheet(); toast('Жалоба отправлена. Ответ придёт в чат с ботом');
+      };
+    });
+  }
+  $('profReport').addEventListener('click', () => { haptic('select'); reportSheet(); });
+
   // ---------------------------------------------------------------- 06 оформление
   const SETS = [
     { id: 'classic', name: 'Классика', note: 'как на доске по умолчанию', filter: 'none' },
@@ -469,7 +524,7 @@
   // ---------------------------------------------------------------- 10 админ
   // Видно только ADMIN_TG_ID (флаг is_admin из /api/app/me); сервер проверяет каждый запрос сам.
   const adm = { tab: 'wallet', q: '', items: [], timer: null };
-  const ADM_EMPTY = { wallet: 'Заявок нет', players: 'Игроки не найдены', suspicious: 'Подозрительных нет', banned: 'Банов нет' };
+  const ADM_EMPTY = { reports: 'Открытых жалоб нет', wallet: 'Заявок нет', players: 'Игроки не найдены', suspicious: 'Подозрительных нет', banned: 'Банов нет' };
   const OUTCOME = { win: ['Победа', 'pos'], loss: ['Поражение', 'neg'], draw: ['Ничья', ''], aborted: ['Отменена', ''], live: ['Идёт', ''] };
   const fmtWhen = (iso) => iso ? new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   const toCents = (v) => Math.round(parseFloat(String(v).replace(',', '.')) * 100);
@@ -483,9 +538,10 @@
   async function loadAdmOverview() {
     const o = await api('/api/app/admin/overview');
     if (!o.ok) return;
-    $('admStats').innerHTML = `<div><b>${o.pending}</b><span>заявок</span></div><div><b>${o.players}</b><span>игроков</span></div>` +
+    $('admStats').innerHTML = `<div><b>${o.pending}</b><span>заявок</span></div><div><b>${o.reports_open}</b><span>жалоб</span></div>` +
       `<div><b>${o.games_24h}</b><span>партий за сутки</span></div>`;
-    $('drawAdminBadge').innerHTML = o.pending ? `<span class="badge">${o.pending}</span>` : '';
+    const todo = o.pending + o.reports_open;
+    $('drawAdminBadge').innerHTML = todo ? `<span class="badge">${todo}</span>` : '';
   }
   function renderAdmTabs() {
     document.querySelectorAll('#admTabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === adm.tab)));
@@ -495,14 +551,14 @@
   }
   async function loadAdmList() {
     const tab = adm.tab;
-    const url = { wallet: '/api/app/admin/wallet', players: '/api/app/admin/players?q=', suspicious: '/api/app/admin/suspicious', banned: '/api/app/admin/banned?q=' }[tab]
+    const url = { reports: '/api/app/admin/reports?status=open', wallet: '/api/app/admin/wallet', players: '/api/app/admin/players?q=', suspicious: '/api/app/admin/suspicious', banned: '/api/app/admin/banned?q=' }[tab]
       + (tab === 'players' || tab === 'banned' ? encodeURIComponent(adm.q) : '');
     const r = await api(url);
     if (tab !== adm.tab) return; // пока ждали, переключили вкладку
     if (!r.ok) { toast(errText(r)); return; }
     adm.items = r.items;
     $('admList').dataset.empty = ADM_EMPTY[tab];
-    $('admList').innerHTML = tab === 'wallet' ? r.items.map(walletRow).join('') : r.items.map(playerRow).join('');
+    $('admList').innerHTML = r.items.map(tab === 'wallet' ? walletRow : tab === 'reports' ? reportRow : playerRow).join('');
   }
   function walletRow(t, i) {
     const dep = t.kind === 'deposit';
@@ -528,7 +584,7 @@
     const row = e.target.closest('.li.tap'); if (!row) return;
     const item = adm.items[+row.dataset.i]; if (!item) return;
     haptic('select');
-    if (adm.tab === 'wallet') walletSheet(item); else dossierSheet(item.id);
+    if (adm.tab === 'wallet') walletSheet(item); else if (adm.tab === 'reports') reportAdminSheet(item); else dossierSheet(item.id);
   });
 
   // заявка кошелька
@@ -553,6 +609,81 @@
     });
   }
 
+  // жалоба (админ)
+  function reportRow(r, i) {
+    const tag = r.accused_banned ? '<span class="tag bad">бан</span>' : (r.accused_reports > 1 ? `<span class="tag bad">${r.accused_reports} жалобы</span>` : '');
+    return `<button class="li tap" data-i="${i}"><span class="glyph">⚑</span>` +
+      `<span class="grow">${esc(r.accused)}<small>${esc(r.reason_text)} · от ${esc(r.reporter)} · ${esc(fmtWhen(r.at))}</small></span>${tag}</button>`;
+  }
+  function reportAdminSheet(r) {
+    const an = r.analysis ? ({ done: 'готов', pending: 'в очереди', processing: 'идёт', error: 'ошибка' }[r.analysis] || r.analysis) : 'нет';
+    sheet(`<h3>Жалоба #${r.id}</h3><p>${esc(r.reason_text)} · ${esc(fmtWhen(r.at))}</p>` +
+      `<div class="rows"><div><span>На игрока</span><b>${esc(r.accused)}</b></div>` +
+      `<div><span>Подозрение · жалоб всего</span><b>${r.accused_suspicion} · ${r.accused_reports}</b></div>` +
+      `<div><span>От</span><b>${esc(r.reporter)}</b></div>` +
+      `<div><span>Партия</span><b>${esc(r.match_id)}</b></div>` +
+      `<div><span>Анализ · CPL игрока</span><b>${an}${r.accused_cpl != null ? ' · ' + r.accused_cpl : ''}</b></div></div>` +
+      (r.details ? `<p class="quote">${esc(r.details)}</p>` : '') +
+      `<div class="btns"><button class="cta ghost" id="raUser">Досье игрока</button><button class="cta ghost" id="raRe">Пере-анализ</button></div>` +
+      `<textarea id="raNote" maxlength="500" placeholder="Комментарий автору жалобы (необязательно)"></textarea>` +
+      `<p class="muted-s">«Подтвердить» сообщит автору, что меры приняты. Забанить игрока можно в его досье.</p>` +
+      `<div class="btns"><button class="cta ghost" id="raNo">Отклонить</button><button class="cta" id="raOk">Подтвердить</button></div>`, (el) => {
+      el.classList.add('tall');
+      el.querySelector('#raUser').onclick = () => dossierSheet(r.accused_id);
+      el.querySelector('#raRe').onclick = (e) => reanalyze(r.match_id, e.currentTarget);
+      const act = async (action) => {
+        const r2 = await api(`/api/app/admin/reports/${r.id}`, { action, note: el.querySelector('#raNote').value });
+        if (!r2.ok) { toast(r2.error === 'not_pending' ? 'Жалоба уже закрыта' : errText(r2)); closeSheet(); loadAdmList(); return; }
+        haptic('ok'); closeSheet(); toast(action === 'confirmed' ? 'Жалоба подтверждена, автор получил ответ' : 'Жалоба отклонена');
+        loadAdmList(); loadAdmOverview();
+      };
+      el.querySelector('#raOk').onclick = () => act('confirmed');
+      el.querySelector('#raNo').onclick = () => act('dismissed');
+    });
+  }
+
+  // ML-античит
+  function mlBlock(ml) {
+    if (!ml || !ml.available) return `<div class="label">ML-АНТИЧИТ</div><p class="muted-s">${esc((ml && ml.reason) || 'нет данных')}</p>`;
+    const pct = Math.round(ml.probability * 100);
+    const why = ml.method === 'model'
+      ? (ml.top || []).map((t) => `<div><span>${esc(t.name)}</span><b>${t.value}</b></div>`).join('')
+      : (ml.reasons.length ? ml.reasons.map((t) => `<div><span>${esc(t)}</span><b></b></div>`).join('') : '<div><span>Подозрительных признаков нет</span><b></b></div>');
+    return `<div class="label">ML-АНТИЧИТ</div><div class="rows">` +
+      `<div><span>Риск по ${ml.games} партиям</span><b class="${pct >= 80 ? 'neg' : ''}">${pct}%</b></div>` +
+      `<div><span>Метод</span><b>${ml.method === 'model' ? 'обученная модель' : 'правила (модель не обучена)'}</b></div>${why}</div>`;
+  }
+  async function mlSheet() {
+    sheet('<p>Загружаем статус…</p>');
+    const s = await api('/api/app/admin/ml');
+    if (!s.ok) { closeSheet(); toast(errText(s)); return; }
+    const model = s.trained
+      ? `обучена ${esc(fmtWhen(s.trained_at))}`
+      : 'не обучена';
+    const ready = s.pool_cheaters >= s.need_cheaters && s.pool_cheaters + s.pool_honest >= s.need_samples;
+    sheet(`<h3>ML-античит</h3>` +
+      `<p>Пока модель не обучена, риск считается по правилам и виден только в досье. Обученная модель добавляет очки подозрения после анализа партии, но сама никого не банит.</p>` +
+      `<div class="rows"><div><span>Модель</span><b>${model}</b></div>` +
+      (s.trained ? `<div><span>Примеров · точность</span><b>${s.samples} · ${s.accuracy != null ? Math.round(s.accuracy * 100) + '%' : '—'}</b></div>` : '') +
+      `<div><span>Забаненных для обучения</span><b>${s.pool_cheaters} из ${s.need_cheaters}</b></div>` +
+      `<div><span>Игроков всего (нужно ${s.need_samples})</span><b>${s.pool_cheaters + s.pool_honest}</b></div>` +
+      `<div><span>Переобучение</span><b>раз в ${s.retrain_hours} ч</b></div>` +
+      (s.last_error ? `<div><span>Последняя попытка</span><b class="neg">${s.last_error === 'not_enough_data' ? 'мало данных' : 'ошибка'}</b></div>` : '') + `</div>` +
+      (!s.sklearn ? '<p class="muted-s">На сервере нет scikit-learn — обучение недоступно.</p>' : '') +
+      (s.sklearn && !ready ? '<p class="muted-s">Данных пока мало: модель обучится сама, когда наберётся выборка.</p>' : '') +
+      `<div class="btns"><button class="cta ghost" id="mlBack">Закрыть</button>` +
+      `<button class="cta" id="mlTrain"${!s.sklearn || s.training ? ' disabled' : ''}>${s.training ? 'Обучается…' : 'Обучить сейчас'}</button></div>`, (el) => {
+      el.querySelector('#mlBack').onclick = closeSheet;
+      el.querySelector('#mlTrain').onclick = async () => {
+        const r = await api('/api/app/admin/ml/train', {});
+        if (!r.ok) { toast(r.error === 'already_training' ? 'Модель уже обучается' : errText(r)); return; }
+        haptic('ok'); toast('Обучение запущено');
+        setTimeout(mlSheet, 4000);
+      };
+    });
+  }
+  $('admMl').addEventListener('click', () => { haptic('select'); mlSheet(); });
+
   // досье игрока
   async function dossierSheet(id) {
     sheet('<p>Загружаем досье…</p>');
@@ -573,7 +704,8 @@
       `<div><span>Подозрение · врем. банов</span><b>${p.suspicion} · ${p.temp_bans}</b></div>` +
       `<div><span>Победы / ничьи / поражения</span><b>${s.wins} / ${s.draws} / ${s.losses}</b></div>` +
       `<div><span>Заморожено</span><b>${usd(p.locked_cents)}</b></div>` +
-      `<div><span>Проанализировано</span><b>${s.analyzed}</b></div></div>` +
+      `<div><span>Проанализировано</span><b>${s.analyzed}</b></div>` +
+      `<div><span>Жалоб на игрока (открыто)</span><b>${d.reports.against} (${d.reports.open})</b></div></div>` + mlBlock(d.ml) +
       `<div class="label">ПОСЛЕДНИЕ ПАРТИИ</div><div class="list" data-empty="Партий нет">${games}</div>` +
       `<div class="btns three"><button class="cta ghost" id="dElo">ELO</button><button class="cta ghost" id="dBal">Баланс</button>` +
       `<button class="cta ${p.banned ? '' : 'danger'}" id="dBan">${p.banned ? 'Разбанить' : 'Забанить'}</button></div>`, (el) => {
@@ -695,6 +827,7 @@
     const startParam = tg.initDataUnsafe && tg.initDataUnsafe.start_param;
     // Экран из ссылки: t.me/бот?startapp=wallet или кнопка бота …/app#admin
     const target = startParam || location.hash.slice(1);
+    if (target === 'report') { go('profile'); reportSheet(); return; }
     const deep = { top: 'top', wallet: 'wallet', profile: 'profile', style: 'style', bot: 'lobby:1', invite: 'lobby:2',
       admin: me.is_admin ? 'admin' : '' }[target];
     if (deep && state.screen === 'lobby') { const [sc, m] = deep.split(':'); if (m) setMode(+m); go(sc); }
