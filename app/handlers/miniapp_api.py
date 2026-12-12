@@ -175,12 +175,15 @@ async def api_me(u: TgUser = Depends(current_user)):
 
 @app.get("/api/app/top")
 async def api_top(scope: str = "all", u: TgUser = Depends(current_user)):
+    from app.core import rating as rating_mod
     conn = await db_connect()
     try:
         if scope == "season":
             rows = await conn.fetch(
-                """SELECT tg_id, username, elo FROM users WHERE is_banned = 0 AND COALESCE(season_games, 0) > 0
-                     AND COALESCE(placement_left, 0) = 0 ORDER BY elo DESC LIMIT 20""")
+                """SELECT tg_id, username, elo FROM users WHERE is_banned = 0 AND COALESCE(season_games, 0) >= $1
+                     AND COALESCE(placement_left, 0) = 0
+                     ORDER BY elo DESC, COALESCE(season_wins, 0) DESC, COALESCE(season_peak, elo) DESC, tg_id LIMIT 20""",
+                rating_mod.SEASON_MIN_GAMES)   # те же правила, что и в итогах сезона
         elif scope == "week":
             rows = await conn.fetch(
                 """SELECT u.tg_id, u.username, u.elo FROM users u
