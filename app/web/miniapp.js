@@ -42,6 +42,23 @@
   // Галочки: ✔ «Подтверждён» (синяя), ⭐ «Проверен администрацией» (золотая)
   const vb = (b) => b === 'verified' ? '<span class="vb blue" title="Подтверждён">✔</span>'
     : b === 'admin' ? '<span class="vb gold" title="Золотая галочка">✔</span>' : '';
+  // Уровни как на FACEIT: 1–10 по ELO, кольцо с цветом уровня рядом с ником
+  const LV_MAX = [500, 750, 900, 1050, 1200, 1350, 1530, 1750, 2000, Infinity];
+  const levelOf = (elo) => LV_MAX.findIndex((m) => elo <= m) + 1;
+  const lvColor = (l) => l === 1 ? '#EEEEEE' : l <= 3 ? '#1CE400' : l <= 7 ? '#FFC800' : l <= 9 ? '#FF6309' : '#FE1F00';
+  const lvIcon = (l, cal, big) => {
+    const sz = big ? 64 : 18, r = 7.2, c = 2 * Math.PI * r;
+    if (cal != null) return `<span class="lv cal${big ? ' big' : ''}" title="Калибровка ${cal}/10"><svg viewBox="0 0 18 18" width="${sz}" height="${sz}"><circle cx="9" cy="9" r="${r}" class="trk"/>` +
+      `<circle cx="9" cy="9" r="${r}" fill="none" stroke="#8B8BA7" stroke-width="2.2" stroke-dasharray="${(c * cal / 10).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 9 9)" stroke-linecap="round"/><text x="9" y="12.2">?</text></svg></span>`;
+    if (!l) return '';
+    const frac = 0.12 + (l - 1) * 0.085, col = lvColor(l);
+    return `<span class="lv${big ? ' big' : ''}" title="${l} уровень"><svg viewBox="0 0 18 18" width="${sz}" height="${sz}"><circle cx="9" cy="9" r="${r}" class="trk"/>` +
+      `<circle cx="9" cy="9" r="${r}" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="${(c * frac).toFixed(2)} ${c.toFixed(2)}" transform="rotate(130 9 9)" stroke-linecap="round"/>` +
+      `<text x="9" y="12.2" style="fill:${col}">${l}</text></svg></span>`;
+  };
+  // для игрока из любого списка: уровень с сервера (null — калибровка) или по ELO
+  const lv = (p) => !p ? '' : p.cal != null ? lvIcon(null, p.cal) : ('level' in p) ? lvIcon(p.level)
+    : (p.elo != null || p.rating != null) ? lvIcon(levelOf(Number(p.elo != null ? p.elo : p.rating))) : '';
   const myBadge = () => state.me && state.me.trust ? state.me.trust.badge : null;
   const ERRORS = {
     not_admin: 'Нет доступа', bad_level: 'Выберите уровень бота от 1 до 8', stake_limit: 'Ставка больше лимита вашего уровня', need_badge: 'Только для игроков с галочкой ✔',
@@ -295,7 +312,7 @@
       $('vsMeAv').textContent = initials(me.name);
       $('vsMeSub').textContent = `${me.elo || ''} · ${r.color === 'white' ? 'белые' : 'чёрные'}`;
       $('vsOppAv').textContent = initials(r.opponent.name);
-      $('vsOppName').innerHTML = esc(r.opponent.name) + vb(r.opponent.badge);
+      $('vsOppName').innerHTML = esc(r.opponent.name) + vb(r.opponent.badge) + lv(r.opponent);
       $('vsOppSub').textContent = `${r.opponent.elo || ''} · ${r.color === 'white' ? 'чёрные' : 'белые'}`;
       const fee = (state.me && state.me.limits.commission_bps) || 1000;
       const net = Math.round(r.stake_cents * 2 * (1 - fee / 10000)) - r.stake_cents;
@@ -334,22 +351,23 @@
   });
 
   // ---------------------------------------------------------------- 07 рейтинг
-  let topScope = 'all';
+  let topScope = 'season';
   LOADERS.top = async () => {
     document.querySelectorAll('#topTabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.scope === topScope));
     const r = await api('/api/app/top?scope=' + topScope);
     if (!r.ok) return toast(errText(r));
     const p = r.players;
+    $('topSeason').textContent = r.season ? `Сезон ${r.season.number} · до конца ${r.season.days_left} дн.` + (topScope === 'season' ? ' · в таблице — кто прошёл калибровку' : '') : '';
     const grads = ['linear-gradient(160deg,#FFF3C4 0%,#F2C35A 45%,#9C6A12 100%)', 'var(--piece)', 'linear-gradient(160deg,#FFD8C2 0%,#D98A5B 45%,#7A3F1E 100%)'];
     const glyph = ['♚', '♛', '♜'], h = [176, 150, 136], size = [64, 52, 46];
     $('podium').innerHTML = [1, 0, 2].filter((i) => p[i]).map((i, k) =>
       `<div class="pod" style="height:${h[i]}px;animation-delay:${k * 0.08}s"><div class="g" style="font-size:${size[i]}px;background-image:${grads[i]}">${glyph[i]}</div>` +
-      `<b>${esc(p[i].name)}${vb(p[i].badge)}</b><span>${p[i].elo}</span><i>${i + 1}</i></div>`).join('');
+      `<b>${esc(p[i].name)}${vb(p[i].badge) + lv(p[i])}</b><span>${p[i].elo}</span><i>${i + 1}</i></div>`).join('');
     $('topList').dataset.empty = p.length ? '' : 'Пока никто не сыграл';
     $('topList').innerHTML = p.slice(3).map((x, i) =>
       `<div class="li"><span class="place">${i + 4}</span><span class="avatar${x.me ? ' me' : ''}">${esc(initials(x.name))}</span>` +
-      `<span class="grow">${esc(x.name)}${vb(x.badge)}</span><span class="val">${x.elo}</span></div>`).join('');
-    $('topMe').innerHTML = `<span>#${r.me.position}</span><span class="avatar me">${esc(initials(state.me && state.me.name))}</span><span class="grow">Вы</span><span>${r.me.elo}</span>`;
+      `<span class="grow">${esc(x.name)}${vb(x.badge) + lv(x)}</span><span class="val">${x.elo}</span></div>`).join('');
+    $('topMe').innerHTML = `<span>#${r.me.position}</span><span class="avatar me">${esc(initials(state.me && state.me.name))}</span><span class="grow">Вы${state.me ? lvIcon(state.me.calibration ? null : state.me.level.level, state.me.calibration ? state.me.calibration.played : null) : ''}</span><span>${r.me.elo}</span>`;
   };
   $('topTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; topScope = b.dataset.scope; haptic('select'); LOADERS.top(); });
 
@@ -467,11 +485,17 @@
   function renderProfile() {
     const me = state.me;
     $('profAv').textContent = initials(me && me.name);
-    $('profName').innerHTML = me ? esc(me.name) + vb(me.trust && me.trust.badge) : '';
+    $('profName').innerHTML = me ? esc(me.name) + vb(me.trust && me.trust.badge) + (me.level ? lvIcon(me.calibration ? null : me.level.level, me.calibration ? me.calibration.played : null) : '') : '';
+    renderSeason(me);
     renderTrust(me);
     $('profSub').textContent = me ? `Лига ${me.rating_pool}` : '';
-    $('profElo').textContent = me ? me.elo : '—';
-    $('profPos').textContent = me ? `#${me.position} из ${me.players}` : '';
+    const L = me && me.level, cal = me && me.calibration;
+    $('profLv').innerHTML = L ? lvIcon(cal ? null : L.level, cal ? cal.played : null, true) : '';
+    $('profElo').textContent = !me ? '—' : cal ? 'Калибровка' : me.elo;
+    $('profPos').textContent = !me ? '' : cal ? `сыграно ${cal.played} из ${cal.of} — рейтинг откроется после 10-й партии`
+      : `${L.level} уровень · #${me.position} из ${me.players}`;
+    $('profBar').innerHTML = L && !cal ? (L.next_at ? `<div class="lv-bar"><i style="width:${Math.round(L.progress * 100)}%;background:${lvColor(L.level)}"></i></div>` +
+      `<div class="muted-s">до ${L.level + 1} уровня — ${L.to_next} ELO</div>` : '<div class="muted-s">Высший, 10 уровень</div>') : '';
     const wr = me && me.games ? Math.round((me.wins / me.games) * 100) + '%' : '—';
     $('profStats').innerHTML = `<div><b>${me ? me.games : '—'}</b><span>партий</span></div><div><b>${wr}</b><span>побед</span></div>` +
       `<div><b>${me ? me.win_streak : '—'}</b><span>серия побед</span></div>`;
@@ -482,6 +506,18 @@
     const bot = me && me.bot_username;
     $('profLinks').innerHTML = bot ? ['support', 'tos', 'community'].map((c, i) =>
       `<button data-cmd="${c}">${['Поддержка', 'Правила и ставки', 'Сообщество'][i]}</button>`).join('') : '';
+  }
+  function renderSeason(me) {
+    const s = me && me.season; if (!s) { $('profSeason').innerHTML = ''; return; }
+    const aw = (me.awards || []).map((a) => `<span class="award ${esc(a.code)}">${esc(a.title)}</span>`).join('');
+    const hist = (me.season_history || []).map((h) => `<div class="li"><span class="place">${h.place}</span><span class="grow">Сезон ${h.number}` +
+      `<small>${h.games} партий · ${h.wins} побед · пик ${h.peak_elo}</small></span>${lvIcon(h.level_end)}<span class="val">${h.elo_end}</span></div>`).join('');
+    $('profSeason').innerHTML = `<div class="label">СЕЗОН ${s.number}</div><div class="season-card">` +
+      `<div class="season-row"><div><b>${s.days_left}</b><span>дней до конца</span></div><div><b>${s.games}</b><span>партий</span></div>` +
+      `<div><b>${s.wins}</b><span>побед</span></div><div><b>${s.peak}</b><span>пик ELO</span></div></div>` +
+      `<small>В конце сезона рейтинг мягко сбрасывается к 1000 (чем активнее и лучше играли — тем меньше), затем 10 калибровочных партий. Топ-3 и топ-10 получают значки.</small></div>` +
+      (aw ? `<div class="label">НАГРАДЫ</div><div class="awards">${aw}</div>` : '') +
+      (hist ? `<div class="label">ПРОШЛЫЕ СЕЗОНЫ</div><div class="list">${hist}</div>` : '');
   }
   function renderTrust(me) {
     const t = me && me.trust; if (!t) { $('profTrust').innerHTML = ''; return; }
@@ -644,16 +680,16 @@
     $('tourAction').innerHTML = act;
     if (t.status === 'registration' || !d.rounds.length) {
       $('tourBody').innerHTML = `<div class="label">УЧАСТНИКИ</div><div class="list" data-empty="Пока никто не записался">` +
-        d.players.map((x, i) => `<div class="li"><span class="place">${i + 1}</span><span class="grow">${esc(x.name)}${vb(x.badge)}</span><span class="muted-s">${x.elo}</span></div>`).join('') + '</div>';
+        d.players.map((x, i) => `<div class="li"><span class="place">${i + 1}</span><span class="grow">${esc(x.name)}${vb(x.badge) + lv(x)}</span><span class="muted-s">${x.elo}</span></div>`).join('') + '</div>';
     } else {
       $('tourBody').innerHTML = `<div class="bracket">` + d.rounds.map((r) => `<div class="b-round"><div class="label">${esc(r.name.toUpperCase())}</div><div class="b-col">` +
         r.matches.map((m) => {
-          const side = (s) => s ? `<div class="b-side ${m.winner === s.id ? 'win' : m.winner ? 'lose' : ''}"><span class="seed">${s.seed || ''}</span>${esc(s.name)}${vb(s.badge)}</div>` : '<div class="b-side bye">—</div>';
+          const side = (s) => s ? `<div class="b-side ${m.winner === s.id ? 'win' : m.winner ? 'lose' : ''}"><span class="seed">${s.seed || ''}</span>${esc(s.name)}${vb(s.badge) + lv(s)}</div>` : '<div class="b-side bye">—</div>';
           const info = m.status === 'playing' ? `идёт${m.games ? ' · партия ' + (m.games + 1) : ''}` : (m.note || '');
           return `<div class="b-match ${m.status}">${side(m.a)}${side(m.b)}${info ? `<small>${esc(info)}</small>` : ''}</div>`;
         }).join('') + '</div></div>').join('') + '</div>' +
         (t.status === 'finished' ? `<div class="label">ПРИЗЁРЫ</div><div class="list">` + d.players.filter((x) => x.place).sort((a, b) => a.place - b.place)
-          .map((x) => `<div class="li"><span class="place">${x.place === 1 ? '🏆' : x.place}</span><span class="grow">${esc(x.name)}${vb(x.badge)}</span><b class="pos">${usd(x.prize_cents)}</b></div>`).join('') + '</div>' : '');
+          .map((x) => `<div class="li"><span class="place">${x.place === 1 ? '🏆' : x.place}</span><span class="grow">${esc(x.name)}${vb(x.badge) + lv(x)}</span><b class="pos">${usd(x.prize_cents)}</b></div>`).join('') + '</div>' : '');
     }
     const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
     on('tourJoin', () => tourAct('join', `Взнос ${usd(t.entry_cents)} заморожен. До старта можно выйти — деньги вернутся.`));
@@ -804,7 +840,7 @@
   function playerRow(p, i) {
     const tag = p.banned ? '<span class="tag bad">бан</span>' : (p.suspicion ? `<span class="tag bad">${p.suspicion}</span>` : '');
     return `<button class="li tap" data-i="${i}"><span class="avatar">${esc(initials(p.name))}</span>` +
-      `<span class="grow">${esc(p.name)}${vb(p.badge)}<small>ELO ${p.elo} · ${esc(p.id)} · ${usd(p.balance_cents)}</small></span>${tag}</button>`;
+      `<span class="grow">${esc(p.name)}${vb(p.badge) + lv(p)}<small>ELO ${p.elo} · ${esc(p.id)} · ${usd(p.balance_cents)}</small></span>${tag}</button>`;
   }
   $('admTabs').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || b.dataset.tab === adm.tab) return;
@@ -935,7 +971,7 @@
         `<small>${esc(g.tc)}${g.stake_cents ? ' · ' + usd(g.stake_cents) : ''} · ${esc(fmtWhen(g.at))}${g.cpl != null ? ' · CPL ' + g.cpl : ''}</small></span>${btn}</div>`;
     }).join('');
     const tr = d.trust || {};
-    sheet(`<div class="head"><span class="avatar lg">${esc(initials(p.name))}</span><span class="grow"><b>${esc(p.name)}${vb(p.badge)}</b><small>ID ${esc(p.id)} · ${esc(tr.tier_name || '')}${tr.phone_verified ? ' · номер подтверждён' : ''}</small></span>` +
+    sheet(`<div class="head"><span class="avatar lg">${esc(initials(p.name))}</span><span class="grow"><b>${esc(p.name)}${vb(p.badge) + lv(p)}</b><small>ID ${esc(p.id)} · ${esc(tr.tier_name || '')}${tr.phone_verified ? ' · номер подтверждён' : ''}</small></span>` +
       `<button class="mini-btn" id="dGold">${p.badge === 'admin' ? 'Снять ⭐' : 'Выдать ⭐'}</button></div>` +
       (tr.wager_left_cents ? `<p class="muted-s">Осталось отыграть ${usd(tr.wager_left_cents)}, можно вывести ${usd(tr.withdrawable_cents)}</p>` : '') +
       `<div class="stats"><div><b>${p.elo}</b><span>ELO</span></div><div><b>${usd(p.balance_cents)}</b><span>баланс</span></div>` +

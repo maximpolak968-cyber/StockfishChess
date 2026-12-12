@@ -130,3 +130,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 @keyframes fade { from { opacity: 0; } }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* галочки и уровни 1–10 у имён на доске */
+.vb { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 5px; border-radius: 50%; font-size: 9px; font-weight: 800; color: #fff; vertical-align: 1px; }
+.vb.blue { background: #3D9BF5; } .vb.gold { background: linear-gradient(135deg, #F7D774, #D89B2B); color: #3A2600; }
+.lv { display: inline-flex; vertical-align: -4px; margin-left: 5px; line-height: 0; }
+.lv svg .trk { fill: rgba(0,0,0,.35); stroke: rgba(255,255,255,.12); stroke-width: 2.2; }
+.lv svg text { font: 800 8.5px Manrope, sans-serif; text-anchor: middle; fill: #8B8BA7; }

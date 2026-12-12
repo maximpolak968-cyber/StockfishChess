@@ -323,9 +323,24 @@ function formatTime(ms) {
 function updatePlayerNames(whitePlayer, blackPlayer) {
   const elWhite = document.getElementById('player_w');
   const elBlack = document.getElementById('player_b');
-  const mark = (p) => p.badge === 'verified' ? ' ✔' : p.badge === 'admin' ? ' ⭐' : '';  // галочки подтверждённых
-  if (elWhite && whitePlayer) elWhite.innerText = `${whitePlayer.name}${mark(whitePlayer)} (${whitePlayer.rating})`;
-  if (elBlack && blackPlayer) elBlack.innerText = `${blackPlayer.name}${mark(blackPlayer)} (${blackPlayer.rating})`;
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const mark = (p) => p.badge === 'verified' ? '<span class="vb blue" title="Подтверждён">✔</span>'
+    : p.badge === 'admin' ? '<span class="vb gold" title="Золотая галочка">✔</span>' : '';
+  // уровень 1–10 как на FACEIT: кольцо цвета уровня; во время калибровки — «?» и без рейтинга
+  const LV_MAX = [500, 750, 900, 1050, 1200, 1350, 1530, 1750, 2000, Infinity];
+  const ring = (p) => {
+    const r = 7.2, c = 2 * Math.PI * r;
+    if (p.cal != null) return `<span class="lv" title="Калибровка ${p.cal}/10"><svg viewBox="0 0 18 18" width="18" height="18"><circle cx="9" cy="9" r="${r}" class="trk"/><text x="9" y="12.2">?</text></svg></span>`;
+    const l = p.level || (p.rating != null && String(p.name).indexOf('🤖') < 0 ? LV_MAX.findIndex((m) => p.rating <= m) + 1 : 0);
+    if (!l) return '';
+    const col = l === 1 ? '#EEEEEE' : l <= 3 ? '#1CE400' : l <= 7 ? '#FFC800' : l <= 9 ? '#FF6309' : '#FE1F00';
+    return `<span class="lv" title="${l} уровень"><svg viewBox="0 0 18 18" width="18" height="18"><circle cx="9" cy="9" r="${r}" class="trk"/>` +
+      `<circle cx="9" cy="9" r="${r}" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="${(c * (0.12 + (l - 1) * 0.085)).toFixed(2)} ${c.toFixed(2)}" transform="rotate(130 9 9)" stroke-linecap="round"/>` +
+      `<text x="9" y="12.2" style="fill:${col}">${l}</text></svg></span>`;
+  };
+  const line = (p) => `${esc(p.name)}${mark(p)}${ring(p)} <span class="elo">${p.cal != null ? 'калибровка' : p.rating}</span>`;
+  if (elWhite && whitePlayer) elWhite.innerHTML = line(whitePlayer);
+  if (elBlack && blackPlayer) elBlack.innerHTML = line(blackPlayer);
   setTimeout(fitBoard, 0);
 }
 
@@ -641,6 +656,10 @@ function connect() {
       }
       if (msg.new_balance !== undefined) {
         resultText += `\n💼 Баланс: $${(msg.new_balance / 100).toFixed(2)}`;
+      }
+      if (msg.elo_delta !== undefined && msg.elo_delta !== null && !msg.is_bot_game) {
+        resultText += `\n📈 Рейтинг: ${msg.elo_delta > 0 ? '+' : ''}${msg.elo_delta} ELO`;
+        if (msg.elo_note) resultText += ` (${msg.elo_note})`;
       }
 
       document.getElementById('status').textContent = resultText;

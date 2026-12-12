@@ -15,7 +15,7 @@ _db_pool: Optional[asyncpg.Pool] = None
 # !!! ВАЖНО: DEFAULT_ELO не определена в предоставленном коде, но используется в изменениях.
 # Предполагается, что она должна быть определена где-то еще или должна быть добавлена.
 # В данном случае, я добавлю ее как константу для корректной работы кода.
-DEFAULT_ELO = 1200
+DEFAULT_ELO = 1000   # старт как на FACEIT — 4-й уровень
 
 def normalize_tg_id(value: Union[str, int, None], allow_bot: bool = False) -> Optional[str]:
     """
@@ -490,6 +490,25 @@ async def _run_db_migration():
         await conn.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value JSONB)")
         if not await column_exists('games', 'bot_level'):
             await conn.execute("ALTER TABLE games ADD COLUMN bot_level INTEGER")
+        # Рейтинг как на FACEIT: калибровка, сезоны, награды
+        for col, ddl in (("placement_left", "INTEGER DEFAULT 0"), ("season_games", "INTEGER DEFAULT 0"),
+                         ("season_wins", "INTEGER DEFAULT 0"), ("season_peak", "INTEGER")):
+            if not await column_exists('users', col):
+                await conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+        await conn.execute("ALTER TABLE users ALTER COLUMN placement_left SET DEFAULT 10")  # новые игроки калибруются
+        await conn.execute("ALTER TABLE users ALTER COLUMN elo SET DEFAULT 1000")
+        for col, ddl in (("white_elo_delta", "INTEGER"), ("black_elo_delta", "INTEGER"), ("elo_note", "TEXT")):
+            if not await column_exists('games', col):
+                await conn.execute(f"ALTER TABLE games ADD COLUMN {col} {ddl}")
+        await conn.execute("""CREATE TABLE IF NOT EXISTS seasons (
+            id SERIAL PRIMARY KEY, number INTEGER UNIQUE NOT NULL, starts_at TIMESTAMPTZ NOT NULL,
+            ends_at TIMESTAMPTZ NOT NULL, status TEXT NOT NULL DEFAULT 'active')""")
+        await conn.execute("""CREATE TABLE IF NOT EXISTS season_results (
+            season_id INTEGER NOT NULL, tg_id TEXT NOT NULL, place INTEGER, elo_end INTEGER, level_end INTEGER,
+            peak_elo INTEGER, games INTEGER, wins INTEGER, PRIMARY KEY (season_id, tg_id))""")
+        await conn.execute("""CREATE TABLE IF NOT EXISTS user_awards (
+            tg_id TEXT NOT NULL, code TEXT NOT NULL, title TEXT, season_number INTEGER NOT NULL DEFAULT 0,
+            created_at TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY (tg_id, code, season_number))""")
         if not await column_exists('tournaments', 'verified_only'):
             await conn.execute("ALTER TABLE tournaments ADD COLUMN verified_only BOOLEAN DEFAULT FALSE")
 

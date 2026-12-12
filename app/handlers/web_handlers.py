@@ -406,7 +406,15 @@ async def ws_game(ws: WebSocket, mid: str,
             badge_w, badge_b = bb.get(match_obj.white_tg), bb.get(match_obj.black_tg)
         except Exception as e:
             print(f"[WS] Галочки: {e}")
-        return ({"name": white_name, "rating": white_rating, "badge": badge_w}, {"name": black_name, "rating": black_rating, "badge": badge_b})
+        mk = {}
+        try:
+            from app.core import rating as rating_mod
+            mk = await rating_mod.marks([match_obj.white_tg, match_obj.black_tg])
+        except Exception:
+            pass
+        mw, mb = mk.get(match_obj.white_tg) or {}, mk.get(match_obj.black_tg) or {}
+        return ({"name": white_name, "rating": white_rating, "badge": badge_w, "level": mw.get("level"), "cal": mw.get("cal")},
+                {"name": black_name, "rating": black_rating, "badge": badge_b, "level": mb.get("level"), "cal": mb.get("cal")})
 
     white_player_snap, black_player_snap = await get_player_details(match) # ❗️ await
 

@@ -143,6 +143,8 @@ async def lifespan(app: FastAPI):
     # Турниры: старт по расписанию и неявки
     from app.core.tournaments import scheduler_loop as tournament_loop
     asyncio.create_task(tournament_loop())
+    from app.core.rating import season_loop
+    asyncio.create_task(season_loop())
 
     # ML-античит: загрузка модели и переобучение раз в сутки
     from app.core.ml_anticheat import retrain_loop

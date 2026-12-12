@@ -38,9 +38,9 @@ KASSA_DAY_SHARE = 0.30
 SELF_LIMIT_DELAY_H = 24
 
 GOLD_TOP = 10           # золото автоматически: топ-10 рейтинга…
-GOLD_ELO = 2000         # …или ELO 2000+
+GOLD_ELO = 2001         # …или 10-й уровень (ELO 2001+)
 GOLD_MIN_GAMES = 30     # и не меньше 30 партий (плюс все условия синей галочки)
-GOLD_TOP_MIN_ELO = 1600 # в топ-10 золото — только от этого рейтинга (пока игроков мало)
+GOLD_TOP_MIN_ELO = 1531 # в топ-10 золото — только с 8-го уровня (пока игроков мало)
 
 
 def _admin_ids_sql() -> str:
@@ -54,7 +54,7 @@ GAMES_SQL = """(SELECT COUNT(*) FROM games g WHERE (g.white_tg_id = u.tg_id OR g
 _VERIFIED_SQL = f"""u.phone_verified_at IS NOT NULL AND u.created_at < NOW() - INTERVAL '{VERIFY_DAYS} days'
             AND COALESCE(u.suspicion_score, 0) < {SUSPICION_LIMIT} AND {GAMES_SQL} >= {VERIFY_GAMES}"""
 _TOP_SQL = f"""(((SELECT COUNT(*) FROM users x WHERE x.elo > u.elo AND COALESCE(x.is_banned, 0) = 0) < {GOLD_TOP}
-               AND u.elo >= {GOLD_TOP_MIN_ELO}) OR u.elo >= {GOLD_ELO})"""
+               AND u.elo >= {GOLD_TOP_MIN_ELO}) OR u.elo >= {GOLD_ELO}) AND COALESCE(u.placement_left, 0) = 0"""
 
 
 def badge_sql() -> str:
@@ -122,7 +122,7 @@ async def status(uid: str, conn=None) -> dict:
              "progress": f"{min(int(u['games']), VERIFY_GAMES)}/{VERIFY_GAMES}"},
             {"key": "age", "text": f"Аккаунту {VERIFY_DAYS} дня", "done": float(u["age_days"] or 0) >= VERIFY_DAYS},
             {"key": "fair", "text": "Честная игра без подозрений", "done": int(u["suspicion_score"] or 0) < SUSPICION_LIMIT},
-            {"key": "gold", "text": f"Для золотой: топ-{GOLD_TOP} рейтинга (от {GOLD_TOP_MIN_ELO}) или ELO {GOLD_ELO}+, от {GOLD_MIN_GAMES} партий",
+            {"key": "gold", "text": f"Для золотой: 10-й уровень или топ-{GOLD_TOP} рейтинга с 8-го уровня, от {GOLD_MIN_GAMES} партий; подтверждается каждый сезон",
              "done": badge == "admin", "optional": True},
         ],
         "limits": {**{k: v for k, v in lim.items() if k != "name"}, "deposit_day_effective": dep_cap},

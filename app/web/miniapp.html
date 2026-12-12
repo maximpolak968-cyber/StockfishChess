@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/web/midnight.css?v=12">
+<link rel="stylesheet" href="/web/midnight.css?v=13">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -94,9 +94,10 @@
   <!-- 07 Рейтинг -->
   <section class="screen" data-screen="top" hidden>
     <div class="seg" role="tablist" id="topTabs">
-      <button role="tab" data-scope="week">Неделя</button>
+      <button role="tab" data-scope="season">Сезон</button>
       <button role="tab" data-scope="all">Всё время</button>
     </div>
+    <div class="muted-s top-season" id="topSeason"></div>
     <div class="podium" id="podium"></div>
     <div class="list" id="topList"></div>
     <div class="me-row" id="topMe"></div>
@@ -131,11 +132,13 @@
       <div><div class="h2" id="profName"></div><div class="muted-s" id="profSub"></div></div>
     </div>
     <div class="elo-card">
-      <div class="muted-s">Рейтинг ELO</div>
+      <div class="elo-top"><div id="profLv"></div><div><div class="muted-s">Рейтинг ELO</div>
       <div class="big" id="profElo">—</div>
-      <div class="muted-s" id="profPos"></div>
+      <div class="muted-s" id="profPos"></div></div></div>
+      <div id="profBar"></div>
     </div>
     <div class="stats" id="profStats"></div>
+    <div id="profSeason"></div>
     <div id="profTrust"></div>
     <div class="label">НАСТРОЙКИ ИГРЫ</div>
     <div class="list" id="profToggles"></div>
@@ -230,6 +233,6 @@
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 
-<script src="/web/miniapp.js?v=12"></script>
+<script src="/web/miniapp.js?v=14"></script>
 </body>
 </html>

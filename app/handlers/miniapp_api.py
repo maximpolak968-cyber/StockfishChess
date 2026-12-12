@@ -130,6 +130,8 @@ async def api_me(u: TgUser = Depends(current_user)):
     try:
         pos = await conn.fetchval("SELECT COUNT(*) FROM users WHERE elo > $1 AND is_banned = 0", elo)
         total = await conn.fetchval("SELECT COUNT(*) FROM users WHERE is_banned = 0")
+        from app.core import rating as rating_mod
+        seasonal = await rating_mod.profile(conn, u.id, elo)
         rows = await conn.fetch(
             """SELECT result, white_tg_id FROM games
                WHERE (white_tg_id=$1 OR black_tg_id=$1) AND COALESCE(is_bot_game, FALSE) = FALSE
@@ -159,6 +161,7 @@ async def api_me(u: TgUser = Depends(current_user)):
         "balance_cents": bal, "locked_cents": locked,
         "games": games, "wins": wins, "draws": draws, "losses": games - wins - draws,
         "win_streak": streak, "rating_pool": get_rating_pool(elo),
+        **seasonal,   # level, calibration, season, awards, season_history
         "crypto": __import__("app.core.cryptopay", fromlist=["x"]).enabled(),
         "limits": {"min_deposit_cents": MIN_DEPOSIT_CENTS, "min_withdraw_cents": MIN_WITHDRAW_CENTS,
                    "min_stake_cents": MIN_STAKE_CENTS, "commission_bps": COMMISSION_BPS},
@@ -173,7 +176,11 @@ async def api_me(u: TgUser = Depends(current_user)):
 async def api_top(scope: str = "all", u: TgUser = Depends(current_user)):
     conn = await db_connect()
     try:
-        if scope == "week":
+        if scope == "season":
+            rows = await conn.fetch(
+                """SELECT tg_id, username, elo FROM users WHERE is_banned = 0 AND COALESCE(season_games, 0) > 0
+                     AND COALESCE(placement_left, 0) = 0 ORDER BY elo DESC LIMIT 20""")
+        elif scope == "week":
             rows = await conn.fetch(
                 """SELECT u.tg_id, u.username, u.elo FROM users u
                    WHERE u.is_banned = 0 AND EXISTS (
@@ -188,9 +195,12 @@ async def api_top(scope: str = "all", u: TgUser = Depends(current_user)):
     finally:
         await db_release(conn)
     from app.core import trust
+    from app.core import rating as rating_mod
     b = await trust.badges([r["tg_id"] for r in rows])
-    return {"ok": True, "scope": scope,
-            "players": [{"name": r["username"] or "Игрок", "elo": r["elo"], "me": r["tg_id"] == u.id, "badge": b.get(r["tg_id"])} for r in rows],
+    mk = await rating_mod.marks([r["tg_id"] for r in rows])
+    return {"ok": True, "scope": scope, "season": await rating_mod.current_season(),
+            "players": [{"name": r["username"] or "Игрок", "elo": r["elo"], "me": r["tg_id"] == u.id, "badge": b.get(r["tg_id"]),
+                         "level": (mk.get(r["tg_id"]) or {}).get("level"), "cal": (mk.get(r["tg_id"]) or {}).get("cal")} for r in rows],
             "me": {"elo": elo, "position": int(pos or 0) + 1}}
 
 

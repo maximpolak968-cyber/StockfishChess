@@ -502,18 +502,18 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
 
         # 4. Рассчитываем ELO. Партии с ботом — тренировочные: рейтинг не меняется
         # (иначе рейтинг можно было бы «накрутить» на слабом боте, а BOT попадал бы в таблицу users)
-        rw = await get_rating(match.white_tg); rb = await get_rating(match.black_tg)
-        if result == "white":
-            new_rw, new_rb = elo_update(rw, rb, 1.0); result_text = "Победа белых"
-        elif result == "black":
-            new_rw, new_rb = elo_update(rw, rb, 0.0); result_text = "Победа чёрных"
-        else: # draw
-            new_rw, new_rb = elo_update(rw, rb, 0.5); result_text = "Ничья"
-
-        if is_bot_game:
-            new_rw, new_rb = rw, rb
-        else:
-            await set_rating(match.white_tg, new_rw); await set_rating(match.black_tg, new_rb)
+        # Начисление как на FACEIT (app/core/rating.py): калибровка, повторы с тем же соперником, дневной предел
+        result_text = {"white": "Победа белых", "black": "Победа чёрных"}.get(result, "Ничья")
+        elo_res = {"white": 0, "black": 0, "notes": []}
+        if not is_bot_game and match.white_tg and match.black_tg:
+            try:
+                from app.core import rating as rating_mod
+                fen = getattr(match, "fen", "startpos") or "startpos"
+                plies = 0 if fen == "startpos" else max(0, (chess.Board(fen).fullmove_number - 1) * 2
+                                                        + (0 if chess.Board(fen).turn == chess.WHITE else 1))
+                elo_res = await rating_mod.apply_game(match.id, match.white_tg, match.black_tg, result, plies)
+            except Exception as e:
+                print(f"[ELO] Ошибка начисления по матчу {match.id}: {e}")
 
         # 5. Сохраняем результат в БД
         conn_res = await db_connect()
@@ -590,14 +590,16 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                         "type": "ended",
                         "reason": reason_code, "result": result, "is_bot_game": bool(is_bot_game),
                         "payout": payout_w,
-                        "new_balance": balance_w
+                        "new_balance": balance_w,
+                        "elo_delta": elo_res.get("white"), "elo_note": "; ".join(elo_res.get("notes") or [])
                     })
                 elif ws_uid == match.black_tg:
                     payload = json.dumps({
                         "type": "ended",
                         "reason": reason_code, "result": result, "is_bot_game": bool(is_bot_game),
                         "payout": payout_b,
-                        "new_balance": balance_b
+                        "new_balance": balance_b,
+                        "elo_delta": elo_res.get("black"), "elo_note": "; ".join(elo_res.get("notes") or [])
                     })
                 else:
                     payload = json.dumps({"type": "ended", "reason": reason_code, "result": result})
@@ -637,13 +639,13 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                 from app.core.keyboard_policy import play_keyboard
                 outcome = {"white": ("Победа", "Поражение"), "black": ("Поражение", "Победа")}.get(result, ("Ничья", "Ничья"))
                 why = reason_suffix.strip().strip("()")
-                for tg_id, word, payout, new_r, old_r, bal in (
-                        (match.white_tg, outcome[0], payout_w, new_rw, rw, balance_w),
-                        (match.black_tg, outcome[1], payout_b, new_rb, rb, balance_b)):
+                for tg_id, word, payout, delta, bal in (
+                        (match.white_tg, outcome[0], payout_w, elo_res.get("white") or 0, balance_w),
+                        (match.black_tg, outcome[1], payout_b, elo_res.get("black") or 0, balance_b)):
                     if not tg_id or tg_id == "BOT" or presence.on_game_page(match, tg_id):
                         continue
                     money = f" · {'+' if payout > 0 else '−'}${abs(payout) / 100:.2f}" if payout else ""
-                    rating = "" if is_bot_game else f"\nРейтинг: <b>{new_r}</b> ({new_r - old_r:+})"
+                    rating = "" if is_bot_game else f"\nРейтинг: <b>{await get_rating(tg_id)}</b> ({delta:+})"
                     try:
                         await bot_instance.send_message(
                             int(tg_id), f"♟ Партия завершена: <b>{word}</b>{f' ({why})' if why else ''}{money}{rating}\nБаланс: ${bal / 100:.2f}",

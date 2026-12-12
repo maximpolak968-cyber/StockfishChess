@@ -316,3 +316,24 @@ a.cta { display: flex; align-items: center; justify-content: center; text-decora
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media (max-height: 700px) { .carousel { height: 220px; } .peek { height: 176px; } .hero-piece { font-size: 120px; } .radar { width: 220px; height: 220px; } }
+
+/* Уровни 1–10 (как на FACEIT) и сезоны */
+.lv { display: inline-flex; vertical-align: -3px; margin-left: 5px; line-height: 0; }
+.lv svg .trk { fill: rgba(0,0,0,.35); stroke: rgba(255,255,255,.12); stroke-width: 2.2; }
+.lv svg text { font: 800 8.5px Manrope, sans-serif; text-anchor: middle; fill: #8B8BA7; }
+.lv.big { margin: 0; vertical-align: middle; }
+.lv.big svg text { font-size: 8px; }
+.elo-top { display: flex; align-items: center; gap: 14px; position: relative; }
+.lv-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); margin: 14px 0 6px; overflow: hidden; position: relative; }
+.lv-bar i { display: block; height: 100%; border-radius: 3px; }
+.top-season { margin: 10px 20px 0; text-align: center; }
+.season-card { margin: 0 16px; padding: 14px 16px; border-radius: var(--r-l); background: var(--panel); }
+.season-card small { display: block; margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.season-row { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; }
+.season-row b { display: block; font-size: 20px; font-weight: 800; }
+.season-row span { font-size: 11px; color: var(--muted); }
+.awards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 16px; }
+.award { padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--panel); }
+.award.season_champion { background: linear-gradient(135deg, #F7D774, #D89B2B); color: #3A2600; }
+.award.season_silver { background: linear-gradient(135deg, #EDEDF2, #9FA3B5); color: #22232B; }
+.award.season_bronze { background: linear-gradient(135deg, #F0B58C, #A8622F); color: #2B1608; }
