@@ -15,6 +15,9 @@ from app.core.config import BOT_TOKEN, REDIS_URL
 
 # --- Создаем главные объекты ---
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+# Все кнопки бота ведут в Mini App (см. app/core/keyboard_policy.py)
+from app.core.keyboard_policy import KeyboardPolicy
+bot.session.middleware(KeyboardPolicy())
 storage = MemoryStorage()
 dp = Dispatcher(storage=storage)
 router = Router()

@@ -40,6 +40,7 @@
     }
   }
   const ERRORS = {
+    not_admin: 'Нет доступа', bad_elo: 'ELO от 100 до 3500', bad_amount: 'Неверная сумма', user_not_found: 'Игрок не найден',
     network: 'Нет связи с сервером', insufficient_funds: 'Не хватает средств на балансе', bad_stake: 'Ставка от $0.50',
     bad_time: 'Такой контроль времени недоступен', banned: 'Доступ к играм ограничен', min_deposit: 'Минимальное пополнение — $5',
     min_withdraw: 'Минимальный вывод — $10', bot_chat_unavailable: 'Сначала напишите боту /start — туда придут уведомления о партии',
@@ -58,7 +59,7 @@
   const state = { me: null, screen: 'lobby', mode: 0, opt: [1, 1, 1], stake: [0, 0, 0], customStake: [0, 0, 0] };
 
   // ---------------------------------------------------------------- навигация
-  const TITLES = { lobby: '', search: '', top: 'Рейтинг игроков', wallet: 'Кошелёк', profile: 'Профиль', style: 'Оформление фигур', outside: 'Шахматы' };
+  const TITLES = { lobby: '', search: '', top: 'Рейтинг игроков', wallet: 'Кошелёк', profile: 'Профиль', style: 'Оформление фигур', admin: 'Админ', outside: 'Шахматы' };
   const LOADERS = {};
   function go(screen) {
     if (screen !== 'search') stopPolling();
@@ -86,7 +87,7 @@
     $('sheetWrap').hidden = false;
     if (onMount) onMount($('sheet'));
   }
-  function closeSheet() { $('sheetWrap').hidden = true; $('sheet').innerHTML = ''; }
+  let closeSheet = function () { $('sheetWrap').hidden = true; $('sheet').innerHTML = ''; };
   $('sheetWrap').addEventListener('click', (e) => { if (e.target === $('sheetWrap')) closeSheet(); });
 
   // ---------------------------------------------------------------- профиль пользователя
@@ -98,6 +99,7 @@
     $('balanceChip').textContent = bal; $('drawBal').textContent = bal; $('drawBal2').textContent = bal;
     $('drawName').textContent = me.name; $('drawSub').textContent = `${me.elo} · лига ${me.rating_pool}`;
     $('drawAv').textContent = initials(me.name);
+    $('drawAdminBlock').hidden = !me.is_admin;
     if (state.screen === 'lobby') renderLobby();
     return me;
   }
@@ -464,6 +466,198 @@
   $('pieceTiles').addEventListener('click', (e) => { const t = e.target.closest('.tile'); if (!t) return; styleState.piece = +t.dataset.i; haptic('select'); renderStyle(); });
   $('setApply').addEventListener('click', () => { prefs.pieceSet = SETS[styleState.set].id; savePrefs(); haptic('ok'); toast('Набор поставлен на доску'); renderStyle(); });
 
+  // ---------------------------------------------------------------- 10 админ
+  // Видно только ADMIN_TG_ID (флаг is_admin из /api/app/me); сервер проверяет каждый запрос сам.
+  const adm = { tab: 'wallet', q: '', items: [], timer: null };
+  const ADM_EMPTY = { wallet: 'Заявок нет', players: 'Игроки не найдены', suspicious: 'Подозрительных нет', banned: 'Банов нет' };
+  const OUTCOME = { win: ['Победа', 'pos'], loss: ['Поражение', 'neg'], draw: ['Ничья', ''], aborted: ['Отменена', ''], live: ['Идёт', ''] };
+  const fmtWhen = (iso) => iso ? new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const toCents = (v) => Math.round(parseFloat(String(v).replace(',', '.')) * 100);
+
+  LOADERS.admin = async () => {
+    if (!state.me || !state.me.is_admin) { go('lobby'); return; }
+    renderAdmTabs();
+    loadAdmOverview();
+    loadAdmList();
+  };
+  async function loadAdmOverview() {
+    const o = await api('/api/app/admin/overview');
+    if (!o.ok) return;
+    $('admStats').innerHTML = `<div><b>${o.pending}</b><span>заявок</span></div><div><b>${o.players}</b><span>игроков</span></div>` +
+      `<div><b>${o.games_24h}</b><span>партий за сутки</span></div>`;
+    $('drawAdminBadge').innerHTML = o.pending ? `<span class="badge">${o.pending}</span>` : '';
+  }
+  function renderAdmTabs() {
+    document.querySelectorAll('#admTabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === adm.tab)));
+    const searchable = adm.tab === 'players' || adm.tab === 'banned';
+    $('admSearchBox').hidden = !searchable;
+    if (searchable) $('admSearch').value = adm.q;
+  }
+  async function loadAdmList() {
+    const tab = adm.tab;
+    const url = { wallet: '/api/app/admin/wallet', players: '/api/app/admin/players?q=', suspicious: '/api/app/admin/suspicious', banned: '/api/app/admin/banned?q=' }[tab]
+      + (tab === 'players' || tab === 'banned' ? encodeURIComponent(adm.q) : '');
+    const r = await api(url);
+    if (tab !== adm.tab) return; // пока ждали, переключили вкладку
+    if (!r.ok) { toast(errText(r)); return; }
+    adm.items = r.items;
+    $('admList').dataset.empty = ADM_EMPTY[tab];
+    $('admList').innerHTML = tab === 'wallet' ? r.items.map(walletRow).join('') : r.items.map(playerRow).join('');
+  }
+  function walletRow(t, i) {
+    const dep = t.kind === 'deposit';
+    return `<button class="li tap" data-i="${i}"><span class="glyph">${dep ? '♜' : '♝'}</span>` +
+      `<span class="grow">${esc(t.name)}<small>${dep ? 'Пополнение' : 'Вывод'} · ${esc(fmtWhen(t.at))}</small></span>` +
+      `<span class="val ${dep ? 'pos' : 'neg'}">${dep ? '+' : '−'}${usd(t.amount_cents)}</span></button>`;
+  }
+  function playerRow(p, i) {
+    const tag = p.banned ? '<span class="tag bad">бан</span>' : (p.suspicion ? `<span class="tag bad">${p.suspicion}</span>` : '');
+    return `<button class="li tap" data-i="${i}"><span class="avatar">${esc(initials(p.name))}</span>` +
+      `<span class="grow">${esc(p.name)}<small>ELO ${p.elo} · ${esc(p.id)} · ${usd(p.balance_cents)}</small></span>${tag}</button>`;
+  }
+  $('admTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || b.dataset.tab === adm.tab) return;
+    adm.tab = b.dataset.tab; adm.q = ''; haptic('select');
+    $('admList').innerHTML = ''; renderAdmTabs(); loadAdmList();
+  });
+  $('admSearch').addEventListener('input', () => {
+    adm.q = $('admSearch').value.trim();
+    clearTimeout(adm.timer); adm.timer = setTimeout(loadAdmList, 300);
+  });
+  $('admList').addEventListener('click', (e) => {
+    const row = e.target.closest('.li.tap'); if (!row) return;
+    const item = adm.items[+row.dataset.i]; if (!item) return;
+    haptic('select');
+    if (adm.tab === 'wallet') walletSheet(item); else dossierSheet(item.id);
+  });
+
+  // заявка кошелька
+  function walletSheet(t) {
+    const dep = t.kind === 'deposit';
+    sheet(`<h3>${dep ? 'Пополнение' : 'Вывод'} ${usd(t.amount_cents)}</h3>` +
+      `<p>${esc(t.name)} · <span class="muted-s">${esc(t.user_id)}</span><br>${esc(fmtWhen(t.at))} · баланс ${usd(t.balance_cents)}</p>` +
+      `<p>${dep ? 'Одобрите, когда оплата получена: сумма зачислится на баланс игрока.' : 'Сумма уже заморожена. «Выплачено» — после перевода игроку; «Отклонить» вернёт её на баланс.'}</p>` +
+      `<div class="btns"><button class="cta ghost" id="wxNo">Отклонить</button><button class="cta" id="wxOk">${dep ? 'Зачислить' : 'Выплачено'}</button></div>` +
+      `<div class="btns one"><button class="cta ghost" id="wxUser">Досье игрока</button></div>`, (el) => {
+      const act = async (approve) => {
+        el.querySelectorAll('.cta').forEach((b) => { b.disabled = true; });
+        const r = await api(`/api/app/admin/wallet/${encodeURIComponent(t.id)}`, { approve });
+        if (!r.ok) { toast(r.error === 'not_pending' ? 'Заявка уже обработана' : errText(r)); closeSheet(); loadAdmList(); return; }
+        haptic('ok'); closeSheet();
+        toast(approve ? (dep ? 'Зачислено, игрок получил уведомление' : 'Отмечено как выплачено') : 'Заявка отклонена');
+        loadAdmList(); loadAdmOverview();
+      };
+      el.querySelector('#wxOk').onclick = () => act(true);
+      el.querySelector('#wxNo').onclick = () => act(false);
+      el.querySelector('#wxUser').onclick = () => dossierSheet(t.user_id);
+    });
+  }
+
+  // досье игрока
+  async function dossierSheet(id) {
+    sheet('<p>Загружаем досье…</p>');
+    const d = await api(`/api/app/admin/player/${encodeURIComponent(id)}`);
+    if (!d.ok) { closeSheet(); toast(d.error === 'not_found' ? 'Игрок не найден' : errText(d)); return; }
+    const p = d.player, s = d.stats;
+    const status = p.banned ? '<b class="neg">забанен</b>' : (p.temp_banned_until && new Date(p.temp_banned_until) > new Date() ? `<b class="neg">бан до ${esc(fmtWhen(p.temp_banned_until))}</b>` : '<b>активен</b>');
+    const games = d.games.map((g) => {
+      const o = OUTCOME[g.outcome] || [g.outcome, ''];
+      const btn = g.analysis ? `<button class="mini-btn" data-re="${esc(g.match_id)}">Пере-анализ</button>` : '';
+      return `<div class="li"><span class="grow"><span class="${o[1]}">${o[0]}</span> · ${esc(g.opponent)}` +
+        `<small>${esc(g.tc)}${g.stake_cents ? ' · ' + usd(g.stake_cents) : ''} · ${esc(fmtWhen(g.at))}${g.cpl != null ? ' · CPL ' + g.cpl : ''}</small></span>${btn}</div>`;
+    }).join('');
+    sheet(`<div class="head"><span class="avatar lg">${esc(initials(p.name))}</span><span class="grow"><b>${esc(p.name)}</b><small>ID ${esc(p.id)}</small></span></div>` +
+      `<div class="stats"><div><b>${p.elo}</b><span>ELO</span></div><div><b>${usd(p.balance_cents)}</b><span>баланс</span></div>` +
+      `<div><b>${s.avg_cpl != null ? s.avg_cpl : '—'}</b><span>средний CPL</span></div></div>` +
+      `<div class="rows"><div><span>Статус</span>${status}</div>` +
+      `<div><span>Подозрение · врем. банов</span><b>${p.suspicion} · ${p.temp_bans}</b></div>` +
+      `<div><span>Победы / ничьи / поражения</span><b>${s.wins} / ${s.draws} / ${s.losses}</b></div>` +
+      `<div><span>Заморожено</span><b>${usd(p.locked_cents)}</b></div>` +
+      `<div><span>Проанализировано</span><b>${s.analyzed}</b></div></div>` +
+      `<div class="label">ПОСЛЕДНИЕ ПАРТИИ</div><div class="list" data-empty="Партий нет">${games}</div>` +
+      `<div class="btns three"><button class="cta ghost" id="dElo">ELO</button><button class="cta ghost" id="dBal">Баланс</button>` +
+      `<button class="cta ${p.banned ? '' : 'danger'}" id="dBan">${p.banned ? 'Разбанить' : 'Забанить'}</button></div>`, (el) => {
+      el.classList.add('tall');
+      el.querySelector('#dElo').onclick = () => eloSheet(p);
+      el.querySelector('#dBal').onclick = () => balanceSheet(p);
+      el.querySelector('#dBan').onclick = () => banSheet(p);
+      el.querySelectorAll('[data-re]').forEach((b) => { b.onclick = () => reanalyze(b.dataset.re, b); });
+    });
+  }
+  const _closeSheet = closeSheet;
+  closeSheet = function () { $('sheet').classList.remove('tall'); _closeSheet(); };
+
+  function eloSheet(p) {
+    sheet(`<h3>Рейтинг ${esc(p.name)}</h3><p>Сейчас ${p.elo}. Новое значение от 100 до 3500.</p>` +
+      `<label class="amount"><span>♛</span><input id="eloIn" inputmode="numeric" value="${p.elo}" aria-label="ELO"></label>` +
+      `<div class="btns"><button class="cta ghost" id="eBack">Назад</button><button class="cta" id="eOk">Сохранить</button></div>`, (el) => {
+      el.querySelector('#eBack').onclick = () => dossierSheet(p.id);
+      el.querySelector('#eOk').onclick = async () => {
+        const v = parseInt(el.querySelector('#eloIn').value, 10);
+        if (!(v >= 100 && v <= 3500)) { el.querySelector('.amount').classList.add('err'); haptic('error'); return; }
+        const r = await api(`/api/app/admin/player/${encodeURIComponent(p.id)}/elo`, { elo: v });
+        if (!r.ok) { toast(errText(r)); return; }
+        haptic('ok'); toast(`ELO: ${v}`); dossierSheet(p.id); loadAdmList();
+      };
+    });
+  }
+  function balanceSheet(p) {
+    let sign = 1;
+    sheet(`<h3>Баланс ${esc(p.name)}</h3><p>Сейчас ${usd(p.balance_cents)}. Игрок получит уведомление в чат.</p>` +
+      `<div class="seg" style="margin:14px 0 0"><button data-s="1" aria-selected="true">Зачислить</button><button data-s="-1">Списать</button></div>` +
+      `<label class="amount"><span>$</span><input id="balIn" inputmode="decimal" autocomplete="off" aria-label="Сумма"></label>` +
+      `<textarea id="balNote" placeholder="Комментарий (необязательно)" maxlength="120"></textarea>` +
+      `<div class="btns"><button class="cta ghost" id="bBack">Назад</button><button class="cta" id="bOk">Зачислить</button></div>`, (el) => {
+      const seg = el.querySelector('.seg');
+      seg.onclick = (e) => {
+        const b = e.target.closest('button'); if (!b) return;
+        sign = +b.dataset.s; haptic('select');
+        seg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+        el.querySelector('#bOk').textContent = sign > 0 ? 'Зачислить' : 'Списать';
+      };
+      el.querySelector('#bBack').onclick = () => dossierSheet(p.id);
+      el.querySelector('#bOk').onclick = async () => {
+        const c = toCents(el.querySelector('#balIn').value);
+        if (!(c > 0) || (sign < 0 && c > p.balance_cents)) { el.querySelector('.amount').classList.add('err'); haptic('error'); return; }
+        const r = await api(`/api/app/admin/player/${encodeURIComponent(p.id)}/balance`, { cents: sign * c, comment: el.querySelector('#balNote').value });
+        if (!r.ok) { toast(errText(r)); return; }
+        haptic('ok'); toast(`${sign > 0 ? 'Зачислено' : 'Списано'} ${usd(c)}`); dossierSheet(p.id); loadAdmList(); loadAdmOverview();
+      };
+    });
+  }
+  function banSheet(p) {
+    const ban = !p.banned;
+    sheet(`<h3>${ban ? 'Забанить' : 'Разбанить'} ${esc(p.name)}?</h3>` +
+      `<p>${ban ? 'Бан навсегда: игрок не сможет искать партии, играть с ботом и создавать вызовы.' : 'Полная разблокировка: бан снимается, счётчик подозрений и временные баны сбрасываются.'}</p>` +
+      `<div class="btns"><button class="cta ghost" id="kBack">Назад</button><button class="cta ${ban ? 'danger' : ''}" id="kOk">${ban ? 'Забанить' : 'Разбанить'}</button></div>`, (el) => {
+      el.querySelector('#kBack').onclick = () => dossierSheet(p.id);
+      el.querySelector('#kOk').onclick = async () => {
+        const r = await api(`/api/app/admin/player/${encodeURIComponent(p.id)}/ban`, { banned: ban });
+        if (!r.ok) { toast(r.error === 'self_ban' ? 'Себя забанить нельзя' : errText(r)); return; }
+        haptic(ban ? 'warning' : 'ok'); toast(ban ? 'Игрок забанен' : 'Игрок разбанен'); dossierSheet(p.id); loadAdmList(); loadAdmOverview();
+      };
+    });
+  }
+  async function reanalyze(mid, btn) {
+    if (btn) btn.disabled = true;
+    const r = await api('/api/app/admin/reanalyze', { match_id: mid });
+    if (btn) btn.disabled = false;
+    if (!r.ok) { toast(r.error === 'not_in_queue' ? 'Партии нет в очереди анализа' : errText(r)); return; }
+    haptic('ok'); toast('Партия отправлена на пере-анализ');
+  }
+  $('admReanalyze').addEventListener('click', () => {
+    sheet(`<h3>Пере-анализ партии</h3><p>ID партии — в досье игрока или в логах.</p>` +
+      `<label class="amount"><span>#</span><input id="reIn" autocomplete="off" aria-label="ID партии"></label>` +
+      `<div class="btns"><button class="cta ghost" id="rBack">Отмена</button><button class="cta" id="rOk">Отправить</button></div>`, (el) => {
+      el.querySelector('#rBack').onclick = closeSheet;
+      el.querySelector('#rOk').onclick = async () => {
+        const v = el.querySelector('#reIn').value.trim();
+        if (!v) { el.querySelector('.amount').classList.add('err'); return; }
+        await reanalyze(v); closeSheet();
+      };
+    });
+  });
+
   // ---------------------------------------------------------------- свайп
   function swipe(el, cb) {
     let x0 = null;
@@ -499,7 +693,10 @@
     const st = await api('/api/app/search/status');
     if (st.ok && (st.state === 'queued' || st.state === 'found')) { state.searchStarted = Date.now(); go('search'); applyStatus(st); }
     const startParam = tg.initDataUnsafe && tg.initDataUnsafe.start_param;
-    const deep = { top: 'top', wallet: 'wallet', profile: 'profile', style: 'style', bot: 'lobby:1', invite: 'lobby:2' }[startParam];
+    // Экран из ссылки: t.me/бот?startapp=wallet или кнопка бота …/app#admin
+    const target = startParam || location.hash.slice(1);
+    const deep = { top: 'top', wallet: 'wallet', profile: 'profile', style: 'style', bot: 'lobby:1', invite: 'lobby:2',
+      admin: me.is_admin ? 'admin' : '' }[target];
     if (deep && state.screen === 'lobby') { const [sc, m] = deep.split(':'); if (m) setMode(+m); go(sc); }
   }
   boot();

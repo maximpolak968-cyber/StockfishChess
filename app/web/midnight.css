@@ -219,5 +219,28 @@ button:disabled { cursor: default; }
 .toast { position: fixed; left: 50%; bottom: calc(24px + var(--safe-bottom)); transform: translateX(-50%); max-width: calc(100% - 32px);
   padding: 12px 16px; border-radius: 14px; background: var(--text); color: var(--deep); font-weight: 700; font-size: 14px; z-index: 40; animation: up .25s ease-out; }
 
+/* Админ */
+.search { margin: 10px 16px 0; height: 46px; border-radius: 14px; background: var(--panel); display: flex; align-items: center; gap: 10px; padding: 0 14px; color: var(--muted); }
+.search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font: 600 15px Manrope, sans-serif; }
+.search input::placeholder { color: #77768A; }
+.badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--loss); color: var(--deep); font-size: 11px; font-weight: 800; }
+.li.tap { width: 100%; text-align: left; }
+.li .tag { font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 7px; background: var(--pill); color: var(--muted); }
+.li .tag.bad { background: rgba(255,156,143,.16); color: var(--loss); }
+.sheet.tall { max-height: calc(100vh - 16px - var(--safe-top) - var(--safe-bottom)); overflow: auto; }
+.sheet .head { display: flex; align-items: center; gap: 12px; }
+.sheet .head .grow { flex: 1; min-width: 0; }
+.sheet .head b { display: block; font-size: 18px; } .sheet .head small { font-size: 12px; color: var(--muted); }
+.sheet .stats { margin: 14px 0 0; }
+.sheet .stats div { background: var(--pill); }
+.sheet .rows { width: 100%; }
+.sheet .list { margin: 12px 0 0; background: var(--pill); }
+.sheet .label { padding: 0; margin-top: 16px; }
+.sheet .btns.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sheet-wrap:not([hidden]) ~ .toast { bottom: auto; top: calc(16px + var(--safe-top)); }
+.cta.danger { background: var(--loss); color: var(--deep); }
+.mini-btn { height: 30px; padding: 0 10px; border-radius: 10px; background: var(--card-hi); font-size: 12px; font-weight: 700; color: var(--text); flex-shrink: 0; }
+.sheet textarea { width: 100%; margin-top: 10px; min-height: 64px; border: 0; border-radius: 14px; background: var(--pill); color: var(--text); padding: 12px 14px; font: 500 14px Manrope, sans-serif; resize: none; outline: none; }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media (max-height: 700px) { .carousel { height: 220px; } .peek { height: 176px; } .hero-piece { font-size: 120px; } .radar { width: 220px; height: 220px; } }

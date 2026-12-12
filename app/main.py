@@ -36,45 +36,16 @@ from app.handlers import miniapp_api  # API и страница Telegram Mini Ap
 
 # 3. Настройка команд Telegram
 async def setup_bot_commands():
-    commands_list = [
-        BotCommand(command="start",  description="Начать"),
-        BotCommand(command="new",    description="🚀 Найти игру"),
-        BotCommand(command="bot",    description="🤖 С компьютером"),
-        BotCommand(command="invite", description="🤝 Пригласить друга"),
-        BotCommand(command="cancel", description="❌ Отменить"),
-        BotCommand(command="rating", description="🏆 Мой рейтинг"),
-        BotCommand(command="top",    description="🏅 Топ-10"),
-        BotCommand(command="support", description="💬 Поддержка"),
-        BotCommand(command="community", description="👥 Сообщество"),
-        BotCommand(command="tos",    description="📜 Политика"),
-        BotCommand(command="wallet", description="💼 Кошелёк"),
-        BotCommand(command="deposit", description="➕ Пополнить"),
-        BotCommand(command="withdraw", description="➖ Вывести"),
-        BotCommand(command="tx",     description="🧾 Операции"),
-    ]
+    """Меню команд пустое: вход в игру — кнопка «Играть» (Mini App) у поля ввода."""
+    from aiogram.types import BotCommandScopeDefault
+    scopes = [BotCommandScopeDefault(), BotCommandScopeAllPrivateChats()]
     if ADMIN_TG_ID:
-        admin_extra = [
-            BotCommand(command="setrating", description="👑 Установить рейтинг"),
-            BotCommand(command="check_player", description="🕵️‍♂️ Досье"),
-            BotCommand(command="ban", description="🚫 Забанить"),
-            BotCommand(command="unban", description="✅ Разбанить"),
-            BotCommand(command="re_analyze", description="🔄 Переанализ"),
-            BotCommand(command="banned_list", description="📜 Список банов"),
-            BotCommand(command="search_banned", description="🔍 По банам"),
-            BotCommand(command="audit_cpl", description="🏆 Топ читеров"),
-            BotCommand(command="pending", description="⏳ Заявки"),
-            BotCommand(command="credit", description="💳 Зачислить"),
-            BotCommand(command="setstake", description="🎯 Ставка"),
-        ]
+        scopes.append(BotCommandScopeChat(chat_id=int(ADMIN_TG_ID)))
+    for scope in scopes:
         try:
-            await bot.set_my_commands(commands_list + admin_extra,
-                                      scope=BotCommandScopeChat(chat_id=int(ADMIN_TG_ID)))
-            await bot.set_my_commands(commands_list,
-                                      scope=BotCommandScopeAllPrivateChats())
-        except:
-            await bot.set_my_commands(commands_list)
-    else:
-        await bot.set_my_commands(commands_list)
+            await bot.delete_my_commands(scope=scope)
+        except Exception as e:
+            print(f"[Telegram] Не удалось очистить команды ({scope.type}): {e}")
 
 # 4. Lifespan: стартап и шутдаун
 @asynccontextmanager

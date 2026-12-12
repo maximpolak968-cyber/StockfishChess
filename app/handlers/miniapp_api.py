@@ -26,6 +26,7 @@ from app.core.wallet import get_balance
 from app.core.game_store import load_waiting_pool, save_waiting_pool
 from app.game.state import get_rating_pool
 from app.handlers import bot_handlers as bh
+from app.core import admin_ops
 
 INIT_DATA_MAX_AGE_SEC = 24 * 3600
 MIN_STAKE_CENTS = 50
@@ -154,6 +155,7 @@ async def api_me(u: TgUser = Depends(current_user)):
                    "min_stake_cents": MIN_STAKE_CENTS, "commission_bps": COMMISSION_BPS},
         "ban": await ban_reason(u.id),
         "bot_username": bh.BOT_USERNAME or "",
+        "is_admin": bh._is_admin(u.id),
     }
 
 
@@ -386,3 +388,111 @@ async def api_invite_cancel(u: TgUser = Depends(current_user)):
     if mid:
         await delete_game_state(mid)
     return {"ok": True, "cancelled": mid}
+
+
+# ---------------------------------------------------------------- admin
+# Те же операции, что в админ-панели бота (app/core/admin_ops.py).
+# Доступ только для ADMIN_TG_ID; проверяется на каждом запросе по подписи Telegram.
+
+async def admin_user(u: TgUser = Depends(current_user)) -> TgUser:
+    if not bh._is_admin(u.id):
+        raise HTTPException(status_code=403, detail="not_admin")
+    return u
+
+
+def _out(res: dict, status: int = 400):
+    if res.get("ok"):
+        return res
+    return fail(res.get("error", "error"), 404 if res.get("error") in ("not_found", "user_not_found") else status,
+                **{k: v for k, v in res.items() if k not in ("ok", "error")})
+
+
+class EloIn(BaseModel):
+    elo: int
+
+
+class BanIn(BaseModel):
+    banned: bool
+
+
+class AdjustIn(BaseModel):
+    cents: int
+    comment: str = ""
+
+
+class MatchIn(BaseModel):
+    match_id: str
+
+
+class ResolveIn(BaseModel):
+    approve: bool
+
+
+@app.get("/api/app/admin/overview")
+async def api_admin_overview(a: TgUser = Depends(admin_user)):
+    return await admin_ops.overview()
+
+
+@app.get("/api/app/admin/players")
+async def api_admin_players(q: str = "", a: TgUser = Depends(admin_user)):
+    return await admin_ops.find_players(q)
+
+
+@app.get("/api/app/admin/banned")
+async def api_admin_banned(q: str = "", a: TgUser = Depends(admin_user)):
+    return await admin_ops.banned_players(q)
+
+
+@app.get("/api/app/admin/suspicious")
+async def api_admin_suspicious(a: TgUser = Depends(admin_user)):
+    return await admin_ops.suspicious_players()
+
+
+@app.get("/api/app/admin/player/{tg_id}")
+async def api_admin_player(tg_id: str, a: TgUser = Depends(admin_user)):
+    return _out(await admin_ops.player_dossier(tg_id))
+
+
+@app.post("/api/app/admin/player/{tg_id}/elo")
+async def api_admin_elo(tg_id: str, body: EloIn, a: TgUser = Depends(admin_user)):
+    res = await admin_ops.set_player_elo(tg_id, body.elo)
+    if res.get("ok"):
+        print(f"[Admin] {a.id} установил ELO {body.elo} игроку {tg_id} (Mini App)")
+    return _out(res)
+
+
+@app.post("/api/app/admin/player/{tg_id}/ban")
+async def api_admin_ban(tg_id: str, body: BanIn, a: TgUser = Depends(admin_user)):
+    if body.banned and tg_id == a.id:
+        return fail("self_ban")
+    res = await admin_ops.set_ban(tg_id, body.banned)
+    if res.get("ok"):
+        print(f"[Admin] {a.id} {'забанил' if body.banned else 'разбанил'} {tg_id} (Mini App)")
+    return _out(res)
+
+
+@app.post("/api/app/admin/player/{tg_id}/balance")
+async def api_admin_balance(tg_id: str, body: AdjustIn, a: TgUser = Depends(admin_user)):
+    res = await admin_ops.adjust_balance(tg_id, body.cents, body.comment, admin_id=a.id)
+    if res.get("ok"):
+        print(f"[Admin] {a.id} изменил баланс {tg_id} на {body.cents} центов (Mini App)")
+    return _out(res)
+
+
+@app.post("/api/app/admin/reanalyze")
+async def api_admin_reanalyze(body: MatchIn, a: TgUser = Depends(admin_user)):
+    return _out(await admin_ops.re_analyze(body.match_id), 404)
+
+
+@app.get("/api/app/admin/wallet")
+async def api_admin_wallet(a: TgUser = Depends(admin_user)):
+    return await admin_ops.pending_wallet()
+
+
+@app.post("/api/app/admin/wallet/{txid}")
+async def api_admin_wallet_resolve(txid: str, body: ResolveIn, a: TgUser = Depends(admin_user)):
+    res = await admin_ops.resolve_wallet_tx(txid, body.approve)
+    if res.get("ok"):
+        print(f"[Admin] {a.id} {'одобрил' if body.approve else 'отклонил'} заявку {txid} (Mini App)")
+    return _out(res, 409)
+
