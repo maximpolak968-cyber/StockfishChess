@@ -344,6 +344,9 @@ async def _abort_match(match: Match, reason: str = "aborted", bot_instance=None,
                         "❌ Партия отменена: у соперника не хватило средств для ставки. Ваша ставка возвращена.")
             else:
                 text = "❌ Партия отменена. Ставки возвращены."
+            from app.core import presence
+            if presence.on_game_page(match, tg_id):
+                continue  # игрок видит отмену на странице партии
             try:
                 await bot_instance.send_message(int(tg_id), text)
             except Exception as e:
@@ -626,60 +629,25 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                     payout_w = 0
                     payout_b = 0
 
-                # Создаём клавиатуру только с кнопкой поиска новой игры
-                kb_white = InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text="🔍 Найти игру", callback_data="cmd_new")],
-                    [InlineKeyboardButton(text="🤖 Играть с ботом", callback_data="cmd_bot")]
-                ]) if BOT_USERNAME else None
-
-                kb_black = InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text="🔍 Найти игру", callback_data="cmd_new")],
-                    [InlineKeyboardButton(text="🤖 Играть с ботом", callback_data="cmd_bot")]
-                ]) if BOT_USERNAME else None
-
-                # Уведомление для Белых
-                if match.white_tg and match.white_tg != "BOT":
+                # Итоги приходят в бот только тем, кто ушёл со страницы партии:
+                # на странице результат, выигрыш и баланс и так видны.
+                from app.core import presence
+                from app.core.keyboard_policy import play_keyboard
+                outcome = {"white": ("Победа", "Поражение"), "black": ("Поражение", "Победа")}.get(result, ("Ничья", "Ничья"))
+                why = reason_suffix.strip().strip("()")
+                for tg_id, word, payout, new_r, old_r, bal in (
+                        (match.white_tg, outcome[0], payout_w, new_rw, rw, balance_w),
+                        (match.black_tg, outcome[1], payout_b, new_rb, rb, balance_b)):
+                    if not tg_id or tg_id == "BOT" or presence.on_game_page(match, tg_id):
+                        continue
+                    money = f" · {'+' if payout > 0 else '−'}${abs(payout) / 100:.2f}" if payout else ""
+                    rating = "" if is_bot_game else f"\nРейтинг: <b>{new_r}</b> ({new_r - old_r:+})"
                     try:
-                        payout_text_w = ""
-                        if payout_w > 0:
-                            payout_text_w = f"\n💰 Выигрыш: <b>+${payout_w/100:.2f}</b>"
-                        elif payout_w < 0:
-                            payout_text_w = f"\n💸 Проигрыш: <b>${abs(payout_w)/100:.2f}</b>"
-
-                        msg_w = f"Игра завершена: {full_result_text}\n"
-                        msg_w += f"Ваш новый рейтинг: <b>{new_rw}</b> (изм. {new_rw - rw:+})"
-                        msg_w += payout_text_w
-                        msg_w += f"\nБаланс кошелька: <b>${balance_w/100:.2f}</b>"
-
                         await bot_instance.send_message(
-                            int(match.white_tg), 
-                            msg_w,
-                            reply_markup=kb_white
-                        )
+                            int(tg_id), f"♟ Партия завершена: <b>{word}</b>{f' ({why})' if why else ''}{money}{rating}\nБаланс: ${bal / 100:.2f}",
+                            reply_markup=play_keyboard("♟ Новая партия"))
                     except Exception as e:
-                        print(f"[Notify Error White]: {e}")
-
-                # Уведомление для Черных
-                if match.black_tg and match.black_tg != "BOT":
-                    try:
-                        payout_text_b = ""
-                        if payout_b > 0:
-                            payout_text_b = f"\n💰 Выигрыш: <b>+${payout_b/100:.2f}</b>"
-                        elif payout_b < 0:
-                            payout_text_b = f"\n💸 Проигрыш: <b>${abs(payout_b)/100:.2f}</b>"
-
-                        msg_b = f"Игра завершена: {full_result_text}\n"
-                        msg_b += f"Ваш новый рейтинг: <b>{new_rb}</b> (изм. {new_rb - rb:+})"
-                        msg_b += payout_text_b
-                        msg_b += f"\nБаланс кошелька: <b>${balance_b/100:.2f}</b>"
-
-                        await bot_instance.send_message(
-                            int(match.black_tg), 
-                            msg_b,
-                            reply_markup=kb_black
-                        )
-                    except Exception as e:
-                        print(f"[Notify Error Black]: {e}")
+                        print(f"[Notify] Не удалось уведомить {tg_id}: {e}")
             except Exception as e:
                 print(f"[Notify Error General]: {e}")
 

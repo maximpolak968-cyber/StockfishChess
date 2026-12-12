@@ -64,6 +64,8 @@ async def current_user(request: Request) -> TgUser:
     except ValueError as e:
         raise HTTPException(status_code=401, detail=f"auth:{e}")
     await ensure_user(info["id"], info["name"])
+    from app.core import presence
+    await presence.mark(info["id"])
     return TgUser(info["id"], info["name"], info["username"])
 
 
@@ -96,6 +98,11 @@ class _ChatShim:
         self.uid = int(uid)
 
     async def answer(self, text, **kw):
+        # Игрок в приложении и видит поиск на экране — в чат не пишем
+        from app.core import presence
+        if await presence.in_app(self.uid):
+            import types as _t
+            return _t.SimpleNamespace(chat=_t.SimpleNamespace(id=self.uid), message_id=None)
         return await bot.send_message(self.uid, text, **kw)
 
 

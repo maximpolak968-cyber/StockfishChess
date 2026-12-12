@@ -128,6 +128,14 @@ async def lifespan(app: FastAPI):
     else:
         print(f"[Analyzer] '{STOCKFISH_PATH}' не найден, анализатор не запущен.")
 
+    # Описание бота: показывается в пустом чате до «Старт» и в профиле
+    try:
+        from app.handlers.bot_handlers import BOT_DESCRIPTION, BOT_SHORT_DESCRIPTION
+        await bot.set_my_description(description=BOT_DESCRIPTION)
+        await bot.set_my_short_description(short_description=BOT_SHORT_DESCRIPTION)
+    except Exception as e:
+        print(f"[Telegram] Не удалось обновить описание бота: {e}")
+
     # Турниры: старт по расписанию и неявки
     from app.core.tournaments import scheduler_loop as tournament_loop
     asyncio.create_task(tournament_loop())
