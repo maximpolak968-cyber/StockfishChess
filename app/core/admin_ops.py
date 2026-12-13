@@ -175,6 +175,12 @@ async def player_dossier(tg_id) -> dict:
     except Exception as e:
         print(f"[Admin] ML-оценка {uid} не удалась: {e}")
         ml = {"available": False, "reason": "ошибка оценки"}
+    try:
+        from app.core import verdict
+        card = await verdict.player_verdict(uid, ml)
+    except Exception as e:
+        print(f"[Admin] Карточка проверки {uid} не собрана: {e}")
+        card = None
 
     def outcome(g):
         if g["result"] in (None, "", "aborted"):
@@ -203,6 +209,7 @@ async def player_dossier(tg_id) -> dict:
         "trust": await _trust(uid),
         "anticheat": [_event(e) for e in events],
         "ml": ml,
+        "verdict": card,
         "tx": [{"id": t["id"], "kind": t["kind"], "amount_cents": int(t["amount_cents"]), "status": t["status"],
                 "comment": t["comment"], "at": _iso(t["created_at"])} for t in txs],
     }

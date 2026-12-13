@@ -1011,6 +1011,8 @@
     const holdRow = (x) => `<div class="hold"><div class="hold-top"><b>${esc(x.winner.name)}</b> ${tour(x) ? '— приз турнира' : `выиграл у <b>${esc(x.loser.name)}</b>`}<span class="val">+${usd(x.amount_cents)}</span></div>` +
       `<small>${tour(x) ? `турнир №${esc(String(x.tournament_id))}` : `ставка ${usd(x.stake_cents)} · партия ${esc(x.match_id)}`}</small>` +
       (x.reasons.length ? `<ul>${x.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : '') +
+      (x.status === 'review' ? `<button class="v-chip ${x.verdict ? x.verdict.light : 'gray'}" data-who="${esc(x.winner.id)}">` +
+        `${x.verdict ? V_ICON[x.verdict.light] + ' ' + esc(x.verdict.title) + (x.verdict.light !== 'gray' ? ` · ${x.verdict.score}/10` : '') : 'Карточка проверки'} — открыть ›</button>` : '') +
       (x.status === 'review' ? `<div class="btns"><button class="cta ghost" data-hold="${esc(x.match_id)}" data-act="refund" data-tour="${tour(x) ? 1 : ''}">${tour(x) ? 'Не выплачивать' : 'Вернуть проигравшему'}</button>` +
         `<button class="cta" data-hold="${esc(x.match_id)}" data-act="pay">Выплатить</button></div>` : '') + `</div>`;
     const pairs = (c.ok ? c.items : []).map((p) => `<div class="hold"><div class="hold-top"><b>${esc(p.winner.name)}</b> ← <b>${esc(p.loser.name)}</b><span class="muted-s">${p.games} партий</span></div>` +
@@ -1031,6 +1033,7 @@
       `<div class="btns"><button class="cta ghost" id="hdClose">Закрыть</button></div>`, (el) => {
       el.classList.add('tall');
       el.querySelector('#hdClose').onclick = closeSheet;
+      el.querySelectorAll('[data-who]').forEach((b) => { b.onclick = () => { haptic('select'); dossierSheet(b.dataset.who); }; });
       el.querySelectorAll('[data-hold]').forEach((b) => { b.onclick = async () => {
         const pay = b.dataset.act === 'pay';
         if (!confirm(pay ? 'Выплатить?' : b.dataset.tour ? 'Не выплачивать приз турнира?' : 'Не выплачивать выигрыш и вернуть ставку проигравшему?')) return;
@@ -1059,6 +1062,7 @@
     sheet(`<div class="head"><span class="avatar lg">${esc(initials(p.name))}</span><span class="grow"><b>${esc(p.name)}${vb(p.badge) + lv(p)}</b><small>ID ${esc(p.id)} · ${esc(tr.tier_name || '')}${tr.phone_verified ? ' · номер подтверждён' : ''}</small></span>` +
       `<button class="mini-btn" id="dGold">${p.badge === 'admin' ? 'Снять ⭐' : 'Выдать ⭐'}</button></div>` +
       (tr.wager_left_cents ? `<p class="muted-s">Осталось отыграть ${usd(tr.wager_left_cents)}, можно вывести ${usd(tr.withdrawable_cents)}</p>` : '') +
+      verdictBlock(d.verdict) +
       `<div class="stats"><div><b>${p.elo}</b><span>ELO</span></div><div><b>${usd(p.balance_cents)}</b><span>баланс</span></div>` +
       `<div><b>${s.avg_cpl != null ? s.avg_cpl : '—'}</b><span>средний CPL</span></div></div>` +
       `<div class="rows"><div><span>Статус</span>${status}</div>` +
@@ -1091,6 +1095,34 @@
   }
   // Античит: за что начислены очки в последних партиях
   const AC_LEVEL = ['чисто', 'точнее обычного', 'подозрительно', 'как движок'];
+  // Карточка проверки: светофор, вывод простым языком и признаки «этот игрок / обычно у его уровня»
+  const V_ICON = { red: '🔴', yellow: '🟡', green: '🟢', gray: '⚪️' };
+  function verdictBlock(v) {
+    if (!v) return '';
+    const head = `<div class="verdict ${v.light}"><div class="v-top"><span class="v-ic">${V_ICON[v.light] || ''}</span><b>${esc(v.title)}</b>` +
+      (v.light !== 'gray' ? `<span class="v-score">${v.score} из 10</span>` : '') + `</div><p>${esc(v.advice)}</p></div>`;
+    if (!v.signals || !v.signals.length) return `<div class="label">ПРОВЕРКА НА ЧИТЫ</div>` + head;
+    const bar = (s) => {
+      if (s.you == null || s.norm == null || s.key === 'jump') return '';
+      const max = Math.max(Number(s.you), Number(s.norm), 1) * 1.1;
+      const w = (x) => Math.max(3, Math.round(Number(x) / max * 100));
+      const lbl = s.key === 'flagged' ? 'проверено партий' : 'обычно у его уровня';
+      const pc = s.unit === '%' ? '%' : '';
+      return `<div class="v-bars"><div><span>${lbl}</span><i style="width:${w(s.norm)}%"></i><em>${esc(String(s.norm)) + pc}</em></div>` +
+        `<div class="me"><span>этот игрок</span><i style="width:${w(s.you)}%"></i><em>${esc(String(s.you)) + pc}</em></div>` +
+        (s.unit && !pc ? `<small>${esc(s.unit)}</small>` : '') + `</div>`;
+    };
+    const rows = v.signals.map((s) => `<div class="sig ${s.bad ? (s.strength >= 2 ? 'bad strong' : 'bad') : 'ok'}">` +
+      `<div class="sig-top"><span class="sig-ic">${s.bad ? '✗' : '✓'}</span><b>${esc(s.title)}</b>` +
+      (s.bad ? `<span class="sig-w">${s.strength >= 2 ? 'сильный признак' : 'слабый признак'}</span>` : '') + `</div>` +
+      `<p>${esc(s.text)}</p>${s.bad ? bar(s) : ''}</div>`).join('');
+    return `<div class="label">ПРОВЕРКА НА ЧИТЫ · ПО ${v.games} ПАРТИЯМ</div>` + head + rows +
+      `<details class="v-help"><summary>Как принимать решение</summary><ul>` +
+      `<li>🔴 и 3+ сильных признака — бан, выигрыш не выплачивать, ставки вернуть соперникам.</li>` +
+      `<li>🟡 — задержать выигрыш, дать сыграть ещё 5 партий без денег и открыть карточку снова.</li>` +
+      `<li>🟢 — выплатить.</li>` +
+      `<li>Сомневаетесь — не баньте. Ошибочный бан честного игрока вредит сильнее, чем пропущенный читер.</li></ul></details>`;
+  }
   function acBlock(p, events) {
     const rows = (events || []).map((e) => {
       const lv = e.level == null ? 'не оценена' : AC_LEVEL[e.level];

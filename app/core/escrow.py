@@ -353,7 +353,20 @@ async def list_review() -> dict:
                 "loser": {"id": r["loser"], "name": r["ln"] or r["loser"]} if r["loser"] else None,
                 "kind": r["kind"], "tournament_id": r["tournament_id"],
                 "reasons": rs, "at": r["created_at"].isoformat() if r["created_at"] else None}
-    return {"ok": True, "items": [item(r) for r in rows], "money": money}
+    items = [item(r) for r in rows]
+    # Для выигрышей на ручной проверке — светофор карточки проверки победителя (подробно — в досье)
+    from app.core import verdict
+    cards = {}
+    for it in items:
+        w = it["winner"]["id"]
+        if it["status"] == "review" and w not in cards:
+            try:
+                v = await verdict.player_verdict(w)
+                cards[w] = {"light": v["light"], "title": v["title"], "score": v["score"], "games": v["games"]}
+            except Exception as e:
+                print(f"[Escrow] Карточка {w}: {e}")
+        it["verdict"] = cards.get(w)
+    return {"ok": True, "items": items, "money": money}
 
 
 async def loop():
