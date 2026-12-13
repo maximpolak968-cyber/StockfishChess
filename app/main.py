@@ -200,9 +200,22 @@ dp.include_router(tg_router)
 # 7. Статика и отдача web-файлов
 app.mount("/web/static", StaticFiles(directory="app/web/static"), name="static")
 
+_WEB_ROOT = os.path.realpath("app/web")
+_WEB_TYPES = {".html", ".js", ".css", ".png", ".jpg", ".jpeg", ".svg", ".ico", ".webp", ".gif", ".woff", ".woff2", ".mp3", ".wav", ".ogg", ".json", ".txt"}
+
+
 @app.get("/web/{file_path:path}")
 async def serve_web_files(file_path: str):
-    full = os.path.join("app/web", file_path)
+    # Только файлы внутри app/web: «..», «\\», абсолютные пути и диски не проходят,
+    # иначе через адрес /web/ можно скачать код и переменные окружения сервера (токены)
+    try:
+        full = os.path.realpath(os.path.join(_WEB_ROOT, file_path))
+        inside = os.path.commonpath([full, _WEB_ROOT]) == _WEB_ROOT
+    except ValueError:   # другой диск, нулевой байт и т. п.
+        inside = False
+    if (not inside or os.path.splitext(full)[1].lower() not in _WEB_TYPES
+            or os.path.basename(full).startswith(".")):
+        return JSONResponse({"error": "File not found"}, status_code=404)
     if os.path.isfile(full):
         return FileResponse(full, headers={
             "Cache-Control": "no-cache, no-store, must-revalidate",
