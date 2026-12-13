@@ -16,7 +16,7 @@ ELO_MIN, ELO_MAX = 100, 3500
 MAX_ADJUST_CENTS = 1_000_000  # $10 000 за одну операцию
 
 _PLAYER_COLS = ("tg_id, username, elo, is_banned, suspicion_score, temp_ban_count, "
-                "temp_banned_until, balance_cents, locked_cents")
+                "temp_banned_until, balance_cents, locked_cents, ban_reason")
 
 
 def _iso(ts) -> Optional[str]:
@@ -27,6 +27,7 @@ def _player(r) -> dict:
     return {
         "id": r["tg_id"], "name": r["username"] or f"ID {r['tg_id']}", "elo": int(r["elo"] or 0),
         "banned": int(r["is_banned"] or 0) == 1, "suspicion": int(r["suspicion_score"] or 0),
+        "ban_reason": r["ban_reason"] if "ban_reason" in r.keys() else None,
         "temp_bans": int(r["temp_ban_count"] or 0), "temp_banned_until": _iso(r["temp_banned_until"]),
         "balance_cents": int(r["balance_cents"] or 0), "locked_cents": int(r["locked_cents"] or 0),
     }
@@ -281,8 +282,8 @@ async def set_ban(tg_id, banned: bool) -> dict:
             res = await conn.execute("UPDATE users SET is_banned = 1 WHERE tg_id = $1", uid)
         else:
             res = await conn.execute(
-                "UPDATE users SET is_banned = 0, suspicion_score = 0, temp_ban_count = 0, temp_banned_until = NULL "
-                "WHERE tg_id = $1", uid)
+                "UPDATE users SET is_banned = 0, suspicion_score = 0, temp_ban_count = 0, temp_banned_until = NULL, "
+                "ban_reason = NULL, banned_at = NULL WHERE tg_id = $1", uid)
     finally:
         await db_release(conn)
     if not res.endswith(" 1"):

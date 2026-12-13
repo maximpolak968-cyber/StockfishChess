@@ -1051,7 +1051,7 @@
     const d = await api(`/api/app/admin/player/${encodeURIComponent(id)}`);
     if (!d.ok) { closeSheet(); toast(d.error === 'not_found' ? 'Игрок не найден' : errText(d)); return; }
     const p = d.player, s = d.stats;
-    const status = p.banned ? '<b class="neg">забанен</b>' : (p.temp_banned_until && new Date(p.temp_banned_until) > new Date() ? `<b class="neg">бан до ${esc(fmtWhen(p.temp_banned_until))}</b>` : '<b>активен</b>');
+    const status = p.banned ? `<b class="neg">${p.ban_reason === 'cheat' ? 'забанен за читы' : 'забанен'}</b>` : (p.temp_banned_until && new Date(p.temp_banned_until) > new Date() ? `<b class="neg">бан до ${esc(fmtWhen(p.temp_banned_until))}</b>` : '<b>активен</b>');
     const games = d.games.map((g) => {
       const o = OUTCOME[g.outcome] || [g.outcome, ''];
       const btn = g.analysis ? `<button class="mini-btn" data-re="${esc(g.match_id)}">Пере-анализ</button>` : '';
@@ -1072,6 +1072,7 @@
       `<div><span>Проанализировано</span><b>${s.analyzed}</b></div>` +
       `<div><span>Жалоб на игрока (открыто)</span><b>${d.reports.against} (${d.reports.open})</b></div></div>` + acBlock(p, d.anticheat) + mlBlock(d.ml) +
       `<div class="label">ПОСЛЕДНИЕ ПАРТИИ</div><div class="list" data-empty="Партий нет">${games}</div>` +
+      (p.ban_reason !== 'cheat' ? `<button class="cta danger wide" id="dPunish">⚖️ Наказать за читы</button>` : '') +
       `<div class="btns three"><button class="cta ghost" id="dElo">ELO</button><button class="cta ghost" id="dBal">Баланс</button>` +
       `<button class="cta ${p.banned ? '' : 'danger'}" id="dBan">${p.banned ? 'Разбанить' : 'Забанить'}</button></div>`, (el) => {
       el.classList.add('tall');
@@ -1083,6 +1084,8 @@
       };
       el.querySelector('#dBal').onclick = () => balanceSheet(p);
       el.querySelector('#dBan').onclick = () => banSheet(p);
+      const pun = el.querySelector('#dPunish');
+      if (pun) pun.onclick = () => { haptic('select'); punishSheet(p); };
       el.querySelectorAll('[data-re]').forEach((b) => { b.onclick = () => reanalyze(b.dataset.re, b); });
       const clr = el.querySelector('#dClear');
       if (clr) clr.onclick = async () => {
@@ -1176,6 +1179,46 @@
         const r = await api(`/api/app/admin/player/${encodeURIComponent(p.id)}/balance`, { cents: sign * c, comment: el.querySelector('#balNote').value });
         if (!r.ok) { toast(errText(r)); return; }
         haptic('ok'); toast(`${sign > 0 ? 'Зачислено' : 'Списано'} ${usd(c)}`); dossierSheet(p.id); loadAdmList(); loadAdmOverview();
+      };
+    });
+  }
+  // Наказание за читы: сначала план (кому сколько вернётся), потом подтверждение
+  async function punishSheet(p, days = 30) {
+    sheet('<p>Считаем…</p>');
+    const r = await api(`/api/app/admin/player/${encodeURIComponent(p.id)}/punish?days=${days}`);
+    if (!r.ok) { dossierSheet(p.id); toast(errText(r)); return; }
+    const back = r.victims.reduce((a, v) => a + v.cents, 0);
+    const vrows = r.victims.map((v) => `<div class="li"><span class="grow">${esc(v.name)}<small class="wrap">` +
+      [v.games ? `${v.games} парт. выплачено читеру` : '', v.held ? `${v.held} на проверке` : '', v.elo ? `рейтинг +${v.elo}` : ''].filter(Boolean).join(' · ') +
+      `</small></span><b class="pos">${v.cents ? '+' + usd(v.cents) : ''}</b></div>`).join('');
+    sheet(`<h3>Наказать ${esc(r.name)} за читы?</h3>` +
+      `<div class="seg" id="pDays">${[7, 30, 90].map((d) => `<button aria-selected="${d === days}" data-d="${d}">${d} дней</button>`).join('')}</div>` +
+      `<p class="muted-s">Выигрыши за этот срок вернутся его соперникам.</p>` +
+      `<div class="rows">` +
+      `<div><span>Баланс читера</span><b>${usd(r.balance_cents)}</b></div>` +
+      (r.withdraw_pending_cents ? `<div><span>Заявки на вывод — отменить</span><b>${usd(r.withdraw_pending_cents)}</b></div>` : '') +
+      (r.held_count ? `<div><span>Выигрыши на проверке — не выплачивать</span><b>${r.held_count} · ${usd(r.held_cents)}</b></div>` : '') +
+      `<div><span>Уже выплачено ему за ${r.days} дн.</span><b>${r.paid_games} · ${usd(r.paid_cents)}</b></div>` +
+      `<div><span>Вернётся пострадавшим</span><b class="pos">${usd(back)}</b></div>` +
+      (r.fees_refunded ? `<div><span>— из них комиссия от приложения</span><b>${usd(r.fees_refunded)}</b></div>` : '') +
+      `<div><span>Изъять в пользу приложения</span><b>${usd(r.confiscated_cents)}</b></div></div>` +
+      (r.to_victims_from_balance + (r.withdraw_pending_cents || 0) < r.paid_cents ? `<p class="muted-s">Денег на балансе не хватает, чтобы вернуть всё: пострадавшие получат, сколько есть, начиная с последних партий.</p>` : '') +
+      (r.locked_cents ? `<p class="muted-s">Заморожено в идущих партиях ${usd(r.locked_cents)} — останется до их конца.</p>` : '') +
+      `<div class="label">ПОСТРАДАВШИЕ · ${r.victims.length}</div><div class="list" data-empty="Пострадавших за этот срок нет">${vrows}</div>` +
+      `<p class="muted-s">Игрок будет заблокирован навсегда с отметкой «за читы». Пострадавшие получат уведомление. Отменить деньги потом нельзя.</p>` +
+      `<div class="btns"><button class="cta ghost" id="pBack">Назад</button><button class="cta danger" id="pOk">Наказать</button></div>`, (el) => {
+      el.classList.add('tall');
+      el.querySelectorAll('[data-d]').forEach((b) => { b.onclick = () => punishSheet(p, Number(b.dataset.d)); });
+      el.querySelector('#pBack').onclick = () => dossierSheet(p.id);
+      el.querySelector('#pOk').onclick = async () => {
+        if (!confirm(`Наказать ${r.name}? Деньги вернутся пострадавшим, это нельзя отменить.`)) return;
+        const b = el.querySelector('#pOk'); b.disabled = true;
+        const x = await api(`/api/app/admin/player/${encodeURIComponent(p.id)}/punish`, { days });
+        b.disabled = false;
+        if (!x.ok) { toast(x.error === 'already_punished' ? 'Уже наказан' : errText(x)); return; }
+        haptic('warning');
+        toast(`Наказан. Пострадавшим ${usd(x.victims.reduce((a, v) => a + v.cents, 0))}` + (x.skipped_withdrawals && x.skipped_withdrawals.length ? ', один вывод уже уходит — проверьте заявки' : ''));
+        dossierSheet(p.id); loadAdmList(); loadAdmOverview();
       };
     });
   }

@@ -643,6 +643,26 @@ class HoldIn(BaseModel):
     action: str   # pay | refund
 
 
+class PunishIn(BaseModel):
+    days: int = 30
+
+
+@app.get("/api/app/admin/player/{tg_id}/punish")
+async def api_admin_punish_preview(tg_id: str, days: int = 30, a: TgUser = Depends(admin_user)):
+    """Что будет при наказании за читы: кому сколько вернётся, сколько изъять."""
+    from app.core import punish
+    return _out(await punish.preview(tg_id, max(1, min(int(days), 365))), 404)
+
+
+@app.post("/api/app/admin/player/{tg_id}/punish")
+async def api_admin_punish(tg_id: str, body: PunishIn, a: TgUser = Depends(admin_user)):
+    from app.core import punish
+    res = await punish.execute(tg_id, a.id, max(1, min(int(body.days), 365)))
+    if res.get("ok"):
+        print(f"[Admin] {a.id} наказал {tg_id} за читы")
+    return _out(res, 409)
+
+
 @app.get("/api/app/admin/holds")
 async def api_admin_holds(a: TgUser = Depends(admin_user)):
     from app.core import escrow

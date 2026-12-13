@@ -387,3 +387,6 @@ a.cta { display: flex; align-items: center; justify-content: center; text-decora
   font: inherit; font-size: 13px; color: var(--text); background: var(--pill); cursor: pointer; }
 .v-chip.red { background: rgba(255,107,94,.16); } .v-chip.yellow { background: rgba(242,193,78,.14); } .v-chip.green { background: rgba(95,211,141,.14); }
 .verdict, .verdict p, .sig, .sig p, .v-bars, .v-help { text-align: left; }
+.cta.wide { display: block; width: calc(100% - 32px); margin: 14px auto 0; }
+.sheet .cta.wide { width: 100%; }
+.li small.wrap { white-space: normal; }
