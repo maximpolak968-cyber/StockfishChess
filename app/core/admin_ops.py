@@ -363,6 +363,8 @@ async def resolve_wallet_tx(txid: str, approve: bool) -> dict:
             if not cryptopay.enabled():
                 return {"ok": False, "error": "payment_unavailable"}
             st = await cryptopay.payout(txid, retry=True)
+            if st == "in_progress":
+                return {"ok": False, "error": "in_progress"}
             if st != "completed":
                 return {"ok": False, "error": "payout_failed", "status": st}
         else:
@@ -371,7 +373,7 @@ async def resolve_wallet_tx(txid: str, approve: bool) -> dict:
                     return {"ok": False, "error": "not_pending"}
             except cryptopay.CryptoPayError as e:
                 # перевод уже прошёл — отклонять нельзя; или Crypto Pay не ответил — проверить нельзя
-                return {"ok": False, "error": "already_paid" if e.name == "ALREADY_PAID" else "cannot_verify"}
+                return {"ok": False, "error": {"ALREADY_PAID": "already_paid", "IN_PROGRESS": "in_progress"}.get(e.name, "cannot_verify")}
         return {"ok": True, "kind": "withdraw", "user_id": prov["tg_id"], "cents": int(prov["amount_cents"]),
                 "status": "completed" if approve else "rejected"}
     conn = await db_connect()

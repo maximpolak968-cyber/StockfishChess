@@ -30,6 +30,17 @@ BASE = (os.getenv("CRYPTO_PAY_API_BASE") or ("https://testnet-pay.crypt.bot" if 
 PROVIDER = "cryptopay"
 TRUSTED_MIN_GAMES = 3
 POLL_SEC = int(os.getenv("CRYPTO_POLL_SEC", "60"))
+# Перевод «в пути»: столько секунд заявку нельзя ни повторить, ни отклонить (иначе можно выплатить дважды).
+# Дольше — считаем, что сервер упал посреди перевода, и сверяемся с Crypto Pay.
+STUCK_SEC = int(os.getenv("CRYPTO_STUCK_SEC", "300"))
+
+
+def _in_flight(status: str, meta) -> bool:
+    if status != "processing":
+        return False
+    m = meta if isinstance(meta, dict) else json.loads(meta or "{}")
+    import time as _t
+    return _t.time() - float(m.get("processing_at") or 0) < STUCK_SEC
 
 
 class CryptoPayError(Exception):
@@ -278,7 +289,7 @@ async def kassa_cents() -> int:
     rate = Decimal("1")
     if CRYPTO_WITHDRAW_ASSET not in ("USDT", "USDC"):
         rates = await call("getExchangeRates")
-        r = next((x for x in rates if x.get("source") == CRYPTO_WITHDRAW_ASSET and x.get("target") == "USD"), None)
+        r = next((x for x in rates if x.get("source") == CRYPTO_WITHDRAW_ASSET and x.get("target") == "USD" and x.get("is_valid")), None)
         rate = Decimal(str(r["rate"])) if r else Decimal("0")
     return int(avail * rate * 100)
 
@@ -304,11 +315,15 @@ async def payout(txid: str, retry: bool = False) -> str:
     try:
         async with conn.transaction():
             t = await conn.fetchrow(
-                "SELECT tg_id, amount_cents, status FROM wallet_tx WHERE id = $1 AND kind = 'withdraw' AND provider = $2 FOR UPDATE",
+                "SELECT tg_id, amount_cents, status, meta FROM wallet_tx WHERE id = $1 AND kind = 'withdraw' AND provider = $2 FOR UPDATE",
                 txid, PROVIDER)
             if not t or t["status"] not in (("pending", "processing") if retry else ("pending",)):
                 return t["status"] if t else "not_found"
-            await conn.execute("UPDATE wallet_tx SET status = 'processing' WHERE id = $1", txid)
+            if _in_flight(t["status"], t["meta"]):
+                return "in_progress"
+            import time as _t
+            await conn.execute("UPDATE wallet_tx SET status = 'processing', meta = COALESCE(meta, '{}'::jsonb) || $2::jsonb WHERE id = $1",
+                               txid, json.dumps({"processing_at": _t.time()}))
     finally:
         await db_release(conn)
     uid, cents, asset = t["tg_id"], int(t["amount_cents"]), CRYPTO_WITHDRAW_ASSET
@@ -317,6 +332,12 @@ async def payout(txid: str, retry: bool = False) -> str:
         tr = await call("transfer", user_id=int(uid), asset=asset, amount=str(amount), spend_id=txid,
                         comment=f"Вывод выигрыша {_usd(cents)}")
     except CryptoPayError as e:
+        try:
+            done = await transfer_done(txid)
+        except Exception:
+            done = None
+        if done:   # перевод с этим spend_id уже был (повтор после обрыва связи) — это не ошибка
+            return await _complete(txid, uid, cents, done, asset, done.get("amount"))
         await _set_status(txid, "pending", {"error": e.name})
         hint = ("Игрок ещё не запускал @CryptoBot — попросите нажать «Старт» и повторите." if "USER" in e.name else
                 "В кассе приложения не хватает монет — пополните её в @CryptoBot." if "INSUFFICIENT" in e.name or "FUNDS" in e.name else
@@ -325,19 +346,38 @@ async def payout(txid: str, retry: bool = False) -> str:
         await _notify(uid, "🏧 Заявка на вывод принята, выплата задерживается — администратор уже видит её. "
                            "Убедитесь, что вы запускали @CryptoBot.")
         return "review"
-    except Exception as e:   # сеть: перевод мог пройти — повтор с тем же spend_id безопасен
+    except Exception as e:   # сеть: перевод мог пройти — сверка (reconcile) или повтор с тем же spend_id выяснят
+        try:
+            done = await transfer_done(txid)
+        except Exception:
+            done = None
+        if done:
+            return await _complete(txid, uid, cents, done, asset, done.get("amount"))
         await _set_status(txid, "pending", {"error": f"network: {e}"})
         await _notify_admin(f"⚠️ Вывод {_usd(cents)} игроку <code>{uid}</code>: нет связи с Crypto Pay, повторите из заявок.")
         return "review"
+    return await _complete(txid, uid, cents, tr, asset, amount)
+
+
+async def _complete(txid, uid, cents, tr: dict, asset, amount) -> str:
+    """Перевод прошёл: снять заморозку и закрыть заявку — один раз и только из «в пути»/«ждёт»."""
     conn = await db_connect()
     try:
         async with conn.transaction():
-            await conn.execute("UPDATE users SET locked_cents = GREATEST(0, locked_cents - $1) WHERE tg_id = $2", cents, uid)
-            await conn.execute(
-                "UPDATE wallet_tx SET status = 'completed', meta = COALESCE(meta, '{}'::jsonb) || $1::jsonb WHERE id = $2",
-                json.dumps({"transfer_id": tr.get("transfer_id"), "asset": asset, "amount": str(amount)}), txid)
+            st = await conn.fetchval("SELECT status FROM wallet_tx WHERE id = $1 FOR UPDATE", txid)
+            ok = st in ("processing", "pending")
+            if ok:
+                await conn.execute("UPDATE users SET locked_cents = GREATEST(0, locked_cents - $1) WHERE tg_id = $2", cents, uid)
+                await conn.execute(
+                    "UPDATE wallet_tx SET status = 'completed', meta = COALESCE(meta, '{}'::jsonb) || $1::jsonb WHERE id = $2",
+                    json.dumps({"transfer_id": tr.get("transfer_id"), "asset": asset, "amount": str(amount)}), txid)
     finally:
         await db_release(conn)
+    if not ok:
+        if st != "completed":
+            await _notify_admin(f"🚨 Перевод {_usd(cents)} игроку <code>{uid}</code> прошёл, но заявка {txid} уже «{st}». "
+                                f"Проверьте баланс игрока вручную.")
+        return "completed"
     await _notify(uid, f"🏧 Вывод {_usd(cents)} отправлен: {amount} {asset} уже в вашем @CryptoBot.")
     print(f"[CryptoPay] Выплачено {amount} {asset} игроку {uid} ({txid})")
     return "completed"
@@ -355,9 +395,12 @@ async def reject_withdraw(txid: str) -> bool:
     (например, связь оборвалась после отправки), заявка помечается выплаченной — иначе игрок получил бы деньги дважды."""
     conn = await db_connect()
     try:
-        prov = await conn.fetchval("SELECT provider FROM wallet_tx WHERE id = $1", txid)
+        row = await conn.fetchrow("SELECT provider, status, meta FROM wallet_tx WHERE id = $1", txid)
     finally:
         await db_release(conn)
+    prov = row["provider"] if row else None
+    if row and _in_flight(row["status"], row["meta"]):
+        raise CryptoPayError("IN_PROGRESS")   # перевод прямо сейчас уходит — вернуть деньги на баланс нельзя
     if prov == PROVIDER and enabled():
         try:
             tr = await transfer_done(txid)
@@ -381,9 +424,11 @@ async def reject_withdraw(txid: str) -> bool:
     conn = await db_connect()
     try:
         async with conn.transaction():
-            t = await conn.fetchrow("SELECT tg_id, amount_cents, status FROM wallet_tx WHERE id = $1 AND kind = 'withdraw' FOR UPDATE", txid)
+            t = await conn.fetchrow("SELECT tg_id, amount_cents, status, meta FROM wallet_tx WHERE id = $1 AND kind = 'withdraw' FOR UPDATE", txid)
             if not t or t["status"] not in ("pending", "processing"):
                 return False
+            if _in_flight(t["status"], t["meta"]):
+                raise CryptoPayError("IN_PROGRESS")
             await conn.execute("UPDATE users SET locked_cents = GREATEST(0, locked_cents - $1), balance_cents = balance_cents + $1 "
                                "WHERE tg_id = $2", int(t["amount_cents"]), t["tg_id"])
             await conn.execute("UPDATE wallet_tx SET status = 'rejected' WHERE id = $1", txid)
@@ -416,6 +461,33 @@ async def _paused() -> bool:
         await db_release(conn)
 
 
+async def reconcile_withdrawals():
+    """Выводы, застрявшие «в пути» (сервер перезапустился посреди перевода): спрашиваем Crypto Pay по spend_id.
+    Прошёл — закрываем как выплаченный; не прошёл — возвращаем в «ждёт», админ увидит заявку."""
+    import time as _t
+    conn = await db_connect()
+    try:
+        rows = await conn.fetch(
+            """SELECT id, tg_id, amount_cents, meta FROM wallet_tx WHERE provider = $1 AND kind = 'withdraw' AND status = 'processing'
+               AND COALESCE((meta->>'processing_at')::float, 0) < $2 LIMIT 50""", PROVIDER, _t.time() - STUCK_SEC)
+    finally:
+        await db_release(conn)
+    for r in rows:
+        tr = await transfer_done(r["id"])   # нет ответа — исключение, попробуем в следующий раз
+        if tr:
+            await _complete(r["id"], r["tg_id"], int(r["amount_cents"]), tr, tr.get("asset"), tr.get("amount"))
+            print(f"[CryptoPay] Сверка: вывод {r['id']} уже был выплачен — закрыт")
+        else:
+            conn = await db_connect()
+            try:
+                await conn.execute("UPDATE wallet_tx SET status = 'pending', meta = COALESCE(meta, '{}'::jsonb) || $2::jsonb "
+                                   "WHERE id = $1 AND status = 'processing'", r["id"], json.dumps({"error": "stuck"}))
+            finally:
+                await db_release(conn)
+            await _notify_admin(f"⚠️ Вывод {_usd(int(r['amount_cents']))} игроку <code>{r['tg_id']}</code> завис и не был выплачен — "
+                                f"повторите или отклоните в заявках.")
+
+
 async def poll_loop():
     await asyncio.sleep(20)
     while True:
@@ -424,4 +496,8 @@ async def poll_loop():
                 await poll_deposits()
             except Exception as e:
                 print(f"[CryptoPay] Ошибка сверки: {e}")
+            try:
+                await reconcile_withdrawals()
+            except Exception as e:
+                print(f"[CryptoPay] Ошибка сверки выводов: {e}")
         await asyncio.sleep(POLL_SEC)
