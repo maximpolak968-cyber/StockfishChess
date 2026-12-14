@@ -413,3 +413,6 @@ a.cta { display: flex; align-items: center; justify-content: center; text-decora
 /* Очередь разбора Stockfish в админке */
 .adm-queue { margin: 8px 16px 0; padding: 10px 14px; border-radius: var(--r-m); background: var(--panel); font-size: 13px; line-height: 1.45; color: var(--muted); text-align: left; }
 .adm-queue.warn { background: rgba(255,107,94,.14); color: inherit; }
+/* Связанные аккаунты в досье */
+.links-warn { margin: 0 0 10px; padding: 12px 14px; border-radius: var(--r-m); background: rgba(255,107,94,.14); font-size: 14px; line-height: 1.45; text-align: left; }
+.links-warn .cta { margin-top: 10px; }

@@ -529,6 +529,11 @@ async def _run_db_migration():
             created_at TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY (tg_id, code, season_number))""")
         from app.core.escrow import ensure_schema as _escrow_schema
         await _escrow_schema(conn)
+        from app.core.links import ensure_schema as _links_schema
+        await _links_schema(conn)
+        # Чем закончилась партия (resign, checkmate, timeout…): «сдался в выигранной позиции» — признак сговора
+        if not await column_exists('games', 'end_reason'):
+            await conn.execute("ALTER TABLE games ADD COLUMN end_reason TEXT")
         if not await column_exists('tournaments', 'league'):
             await conn.execute("ALTER TABLE tournaments ADD COLUMN league TEXT")
         if not await column_exists('tournaments', 'verified_only'):

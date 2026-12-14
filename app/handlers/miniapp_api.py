@@ -290,6 +290,9 @@ async def _check_stake(uid: str, stake: int):
         from app.core import fairplay
         if not await fairplay.acked(uid):
             return fail(fairplay.ACK_ERROR)
+        from app.core import links
+        if await links.money_block(uid):
+            return fail("linked_banned", 403)
         top = await trust.max_stake(uid)
         if stake > top:
             return fail("stake_limit", max_cents=top)
@@ -648,6 +651,25 @@ async def api_admin_report_resolve(rid: int, body: ReportResolveIn, a: TgUser = 
 
 class HoldIn(BaseModel):
     action: str   # pay | refund
+
+
+class DeviceIn(BaseModel):
+    device_id: str = ""
+
+
+@app.post("/api/app/device")
+async def api_device(body: DeviceIn, request: Request, u: TgUser = Depends(current_user)):
+    """Приложение открыто: запоминаем устройство и сеть (только хэши) — для поиска вторых аккаунтов."""
+    from app.core import links
+    from app.middleware.rate_limit import client_ip
+    await links.record(u.id, body.device_id, client_ip(request))
+    return {"ok": True}
+
+
+@app.post("/api/app/admin/player/{tg_id}/links/clear")
+async def api_admin_links_clear(tg_id: str, a: TgUser = Depends(admin_user)):
+    from app.core import links
+    return await links.clear(tg_id, a.id)
 
 
 @app.post("/api/app/fairplay/ack")

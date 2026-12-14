@@ -204,6 +204,9 @@ async def register(tid: int, uid: str) -> dict:
                     from app.core import fairplay
                     if not await fairplay.acked(uid, conn):
                         return {"ok": False, "error": fairplay.ACK_ERROR}
+                    from app.core import links
+                    if await links.money_block(uid, conn):
+                        return {"ok": False, "error": "linked_banned"}
                 if t["verified_only"]:
                     from app.core import trust
                     if (await trust.status(uid, conn))["badge"] not in ("verified", "admin"):

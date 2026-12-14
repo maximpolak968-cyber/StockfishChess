@@ -196,7 +196,19 @@ async def player_dossier(tg_id) -> dict:
     n = int(stats["games"] or 0)
     wins = int(stats["wins"] or 0)
     draws = int(stats["draws"] or 0)
+    conn = await db_connect()
+    try:
+        from app.core import links as links_mod
+        linked = await links_mod.linked(conn, uid)
+        banned_link = await links_mod.banned_link(conn, uid)
+        cleared = bool(await conn.fetchval("SELECT links_cleared FROM users WHERE tg_id = $1", uid))
+    except Exception as e:
+        print(f"[Admin] Связи {uid}: {e}")
+        linked, banned_link, cleared = [], None, False
+    finally:
+        await db_release(conn)
     return {
+        "links": {"items": linked, "banned_link": banned_link, "cleared": cleared},
         "ok": True, "player": (await _with_badges([_player(r)]))[0],
         "stats": {"games": n, "wins": wins, "draws": draws, "losses": n - wins - draws,
                   "avg_cpl": round(float(cpl["avg_cpl"]), 1) if cpl["avg_cpl"] is not None else None,

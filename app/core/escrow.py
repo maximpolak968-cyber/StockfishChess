@@ -14,7 +14,10 @@
 • деньги текут в одну сторону: из 3+ партий на ставку один выиграл 80%+, перешло от $5;
 • проигравший 2+ раза быстро сдаётся/проигрывает именно этому сопернику (меньше 10 своих ходов);
 • против этого соперника проигравший играет вдвое хуже своего обычного уровня (по разбору Stockfish);
-• больше половины партий на деньги у победителя — с этим соперником.
+• больше половины партий на деньги у победителя — с этим соперником;
+• проигравший сдался в выигранной позиции (после своего хода был впереди на 3+ пешки);
+• победитель и проигравший заходят с одного телефона (app/core/links.py) — сразу на проверку;
+  одна сеть (IP) — только вместе с другими признаками: дома в одной Wi-Fi играет и честная семья.
 """
 import asyncio
 import json
@@ -34,6 +37,7 @@ CPL_FACTOR = 2.0
 CPL_MIN = 80
 LINKED_MIN_GAMES = 4
 LINKED_SHARE = 0.5
+THROW_CP = 300             # сдался, будучи впереди на столько (после своего последнего хода)
 
 
 async def ensure_schema(conn):
@@ -205,6 +209,24 @@ async def pair_flags(conn, winner: str, loser: str) -> List[str]:
     with_him = sum(int(r["n"]) for r in opps if r["opp"] == loser)
     if total >= LINKED_MIN_GAMES and with_him / total > LINKED_SHARE:
         out.append(f"{with_him} из {total} его партий на деньги — с этим соперником")
+    # Сдался в выигранной позиции: честный игрок так не делает, а «слив» денег — делает
+    thrown = 0
+    for g in w_wins:
+        if await conn.fetchval("SELECT end_reason FROM games WHERE match_id = $1", g["match_id"]) != "resign":
+            continue
+        last = await conn.fetchrow(
+            """SELECT eval_before, cpl FROM game_moves WHERE match_id = $1 AND tg_id = $2 AND eval_before IS NOT NULL
+               ORDER BY move_number DESC LIMIT 1""", g["match_id"], loser)
+        if last and int(last["eval_before"]) - int(last["cpl"] or 0) >= THROW_CP:
+            thrown += 1
+    if thrown:
+        out.append(f"соперник сдался в выигранной позиции ({thrown} раз{'а' if 2 <= thrown <= 4 else ''}) — "
+                   f"после своего хода он был впереди на 3+ пешки")
+    from app.core import links
+    if await links.same_device(conn, winner, loser):
+        out.insert(0, "победитель и проигравший заходят с одного телефона — похоже на второй аккаунт")
+    elif out and await links.same_network(conn, winner, loser):
+        out.append("оба заходят из одной сети (IP)")
     return out
 
 

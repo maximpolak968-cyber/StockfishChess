@@ -524,12 +524,15 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                 await conn_res.execute(
                     """UPDATE games SET 
                        pgn=$1, result=$2, ts_end=NOW(), 
-                       total_blur_sec_w=$3, total_blur_sec_b=$4 
+                       total_blur_sec_w=$3, total_blur_sec_b=$4, end_reason=$6
                        WHERE match_id=$5""", 
                     game_pgn, result, 
                     match.total_blur_duration.get('w', 0.0), 
                     match.total_blur_duration.get('b', 0.0), 
-                    match.id
+                    match.id,
+                    {"(мат)": "checkmate", "(пат)": "stalemate", "(сдался)": "resign", "(по соглашению)": "draw",
+                     "(по времени)": "timeout", "(покинул игру)": "left", "(не подключился)": "noshow"}.get(
+                        reason_suffix.strip(), reason_suffix.strip()[:40] or None)
                 )
         except Exception as e:
             print(f"[Finalize] Ошибка сохранения результатов: {e}")

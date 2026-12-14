@@ -1083,6 +1083,17 @@ async def ws_game(ws: WebSocket, mid: str,
                         }))
                         continue
                     from app.core import fairplay
+                    from app.core import links
+                    _lc = await db_connect()
+                    try:
+                        _blocked = (await links.money_block(requester_id, _lc) or await links.money_block(opponent_id, _lc)
+                                    or await links.same_device(_lc, requester_id, opponent_id))
+                    finally:
+                        await db_release(_lc)
+                    if _blocked:
+                        await ws.send_text(json.dumps({"type": "error", "code": "linked",
+                            "message": "Реванш на деньги недоступен: аккаунты связаны (тот же телефон или блокировка). Сыграйте без ставки."}))
+                        continue
                     if not await fairplay.acked(requester_id) or not await fairplay.acked(opponent_id):
                         await ws.send_text(json.dumps({
                             "type": "error", "code": fairplay.ACK_ERROR,

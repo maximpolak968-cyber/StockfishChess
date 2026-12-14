@@ -71,6 +71,7 @@
     not_your_game: 'Можно жаловаться только на свои партии', bot_game: 'На партии с ботом жаловаться нельзя',
     need_details: 'Опишите, что произошло', bad_reason: 'Выберите причину', no_sklearn: 'На сервере нет scikit-learn', bad_elo: 'ELO от 100 до 3500', bad_amount: 'Неверная сумма', user_not_found: 'Игрок не найден',
     network: 'Нет связи с сервером', insufficient_funds: 'Не хватает средств на балансе', bad_stake: 'Ставка от $0.50',
+    linked_banned: 'Этот телефон связан с аккаунтом, заблокированным за читы. Игра на деньги недоступна — если это ошибка, напишите в поддержку', same_device: 'Нельзя играть на деньги против аккаунта с того же телефона',
     bad_time: 'Такой контроль времени недоступен', banned: 'Доступ к играм ограничен', min_deposit: 'Минимальное пополнение — $5',
     min_withdraw: 'Минимальный вывод — $10', bot_chat_unavailable: 'Сначала напишите боту /start — туда придут уведомления о партии',
     expired: 'Время на подтверждение вышло', not_yours: 'Это не ваш матч', lock_failed: 'Не удалось заморозить сумму',
@@ -121,10 +122,23 @@
   $('sheetWrap').addEventListener('click', (e) => { if (e.target === $('sheetWrap')) closeSheet(); });
 
   // ---------------------------------------------------------------- профиль пользователя
+  // Номер устройства: случайный, создаётся один раз и хранится на телефоне. Сервер хранит только его хэш —
+  // так видно, что два аккаунта Telegram играют с одного телефона (второй аккаунт, слив денег себе).
+  let deviceSent = false;
+  function sendDevice() {
+    if (deviceSent) return; deviceSent = true;
+    let id = null;
+    try {
+      id = localStorage.getItem('chess_did');
+      if (!id) { id = (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')); localStorage.setItem('chess_did', id); }
+    } catch (e) { id = null; }
+    api('/api/app/device', { device_id: id || '' });
+  }
   async function loadMe() {
     const me = await api('/api/app/me');
     if (!me.ok) { toast(errText(me)); return null; }
     state.me = me;
+    sendDevice();
     const bal = usd(me.balance_cents);
     $('balanceChip').textContent = bal; $('drawBal').textContent = bal; $('drawBal2').textContent = bal;
     $('drawName').innerHTML = esc(me.name) + vb(me.trust && me.trust.badge); $('drawSub').textContent = `${me.elo} · лига ${me.rating_pool}`;
@@ -1168,6 +1182,7 @@
       `<div><span>Заморожено</span><b>${usd(p.locked_cents)}</b></div>` +
       `<div><span>Проанализировано</span><b>${s.analyzed}</b></div>` +
       `<div><span>Жалоб на игрока (открыто)</span><b>${d.reports.against} (${d.reports.open})</b></div></div>` + acBlock(p, d.anticheat) + mlBlock(d.ml) +
+      linksBlock(d.links) +
       `<div class="label">ПОСЛЕДНИЕ ПАРТИИ</div><div class="list" data-empty="Партий нет">${games}</div>` +
       (p.ban_reason !== 'cheat' ? `<button class="cta danger wide" id="dPunish">⚖️ Наказать за читы</button>` : '') +
       `<div class="btns three"><button class="cta ghost" id="dElo">ELO</button><button class="cta ghost" id="dBal">Баланс</button>` +
@@ -1181,6 +1196,14 @@
       };
       el.querySelector('#dBal').onclick = () => balanceSheet(p);
       el.querySelector('#dBan').onclick = () => banSheet(p);
+      el.querySelectorAll('[data-dos]').forEach((b) => { b.onclick = () => { haptic('select'); dossierSheet(b.dataset.dos); }; });
+      const lc = el.querySelector('#dLinksOk');
+      if (lc) lc.onclick = async () => {
+        if (!confirm('Разрешить игру на деньги? Подтвердите, что это другой человек с общим телефоном.')) return;
+        const r = await api(`/api/app/admin/player/${encodeURIComponent(p.id)}/links/clear`, {});
+        if (!r.ok) { toast(errText(r)); return; }
+        haptic('ok'); toast('Игра на деньги разрешена'); dossierSheet(p.id);
+      };
       const pun = el.querySelector('#dPunish');
       if (pun) pun.onclick = () => { haptic('select'); punishSheet(p); };
       el.querySelectorAll('[data-re]').forEach((b) => { b.onclick = () => reanalyze(b.dataset.re, b); });
@@ -1192,6 +1215,17 @@
         haptic('ok'); toast('Подозрения обнулены'); dossierSheet(p.id); loadAdmList();
       };
     });
+  }
+  // Связанные аккаунты: тот же телефон (сильная связь) или та же сеть (слабая)
+  function linksBlock(L) {
+    if (!L || (!L.items.length && !L.banned_link)) return '';
+    const rows = L.items.map((x) => `<button class="li tap" data-dos="${esc(x.id)}"><span class="grow">${esc(x.name)}` +
+      `<small>${x.via.includes('dev') ? 'тот же телефон' : 'та же сеть (IP) — бывает у семьи и соседей'}</small></span>` +
+      (x.banned ? `<span class="tag bad">${x.ban_reason === 'cheat' ? 'бан за читы' : 'бан'}</span>` : '') + '</button>').join('');
+    const warn = L.banned_link ? `<div class="links-warn">⛔️ Заходит с того же телефона, что и <b>${esc(L.banned_link.name)}</b>, заблокированный за читы. ` +
+      `Игра на деньги закрыта.<button class="cta ghost wide" id="dLinksOk">Разрешить — это другой человек</button></div>` :
+      (L.cleared ? '<p class="muted-s">Игра на деньги разрешена админом, несмотря на общий телефон.</p>' : '');
+    return `<div class="label">СВЯЗАННЫЕ АККАУНТЫ</div>${warn}${rows ? `<div class="list">${rows}</div>` : ''}`;
   }
   // Античит: за что начислены очки в последних партиях
   const AC_LEVEL = ['чисто', 'точнее обычного', 'подозрительно', 'как движок'];

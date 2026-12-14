@@ -155,6 +155,10 @@ class _NotEnough(Exception):
     """Не хватает денег на ставку при входе по приглашению."""
 
 
+class _LinkBlock(Exception):
+    """Вызов на деньги нельзя принять: второй аккаунт на том же телефоне или связь с заблокированным."""
+
+
 class _NeedAck(Exception):
     """Игрок ещё не принял правила честной игры — а вызов на деньги."""
 
@@ -256,6 +260,14 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
                         if not await fairplay.acked(normalize_tg_id(user_id_str), conn):
                             game_row = None
                             raise _NeedAck()
+                        from app.core import links
+                        creator = game_row['black_tg_id'] if game_row['white_token'] == token else game_row['white_tg_id']
+                        if await links.money_block(normalize_tg_id(user_id_str), conn):
+                            game_row = None
+                            raise _LinkBlock("linked_banned")
+                        if creator and await links.same_device(conn, creator, normalize_tg_id(user_id_str)):
+                            game_row = None
+                            raise _LinkBlock("same_device")
                         bal = await conn.fetchval("SELECT balance_cents FROM users WHERE tg_id = $1", normalize_tg_id(user_id_str))
                         if int(bal or 0) < stake_cents:
                             low_balance = int(bal or 0)
@@ -291,6 +303,13 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
                         await conn.execute("UPDATE games SET black_tg_id = $1, black_token = $3 WHERE match_id = $2", joiner_tg_id, mid, play_token)
                     token = play_token
 
+        except _LinkBlock as e:
+            await m.answer(
+                "⛔️ Этот телефон связан с аккаунтом, заблокированным за нечестную игру. Игра на деньги недоступна.\n"
+                "Если это ошибка (телефон общий с другим человеком) — напишите в поддержку."
+                if str(e) == "linked_banned" else
+                "⛔️ Нельзя играть на деньги против аккаунта с того же телефона. Сыграйте без ставки.")
+            return
         except _NeedAck:
             from app.core import fairplay
             await m.answer(fairplay.RULES_BOT + "\n\nПримите правила — и откройте ссылку-вызов ещё раз.",
@@ -1112,6 +1131,9 @@ async def create_invite(user_id: str, time_code: str, stake_cents: int) -> dict:
         from app.core import fairplay
         if not await fairplay.acked(user_id):
             return {"ok": False, "error": fairplay.ACK_ERROR}
+        from app.core import links
+        if await links.money_block(user_id):
+            return {"ok": False, "error": "linked_banned"}
         balance, _ = await get_balance(user_id)
         if balance < stake_cents:
             return {"ok": False, "error": "insufficient_funds", "balance_cents": balance}
@@ -1562,6 +1584,10 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
         from app.core import fairplay
         if not await fairplay.acked(user_id_str):
             await message.answer(fairplay.RULES_BOT, parse_mode="HTML", reply_markup=fairplay.ack_keyboard())
+            return
+        from app.core import links
+        if await links.money_block(user_id_str):
+            await message.answer("⛔️ Этот телефон связан с аккаунтом, заблокированным за нечестную игру. Игра на деньги недоступна.")
             return
 
     async with _MM_LOCK:
