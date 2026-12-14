@@ -14,6 +14,7 @@
   непростой ход (analysis.hard_only_move) — игрок находит его почти всегда, и часто быстрее, чем думает
   над обычными ходами. Человек в таких позициях ошибается чаще и думает дольше.
 """
+import math
 from statistics import fmean, pstdev
 from typing import Dict, List, Optional
 
@@ -53,6 +54,17 @@ SPOT_STRONG_RATE = 0.9    # и почти всегда (и быстро) — с�
 FAST_SHARE = 0.5          # доля найденных единственных ходов, сделанных быстрее обычного
 TOP3_RATE = 0.97          # почти все ходы — из трёх лучших у движка (маскировка вторым-третьим ходом)
 STREAK = 12               # столько лучших ходов подряд в непростых позициях
+# Потеря шансов на победу (как «точность» на Lichess): работает и в выигранных позициях, где CPL не считаем.
+# Замер на 1317 партиях Lichess (669 игроков, tools/fp_bench.py): по серии из 3+ партий честные игроки
+# теряют не меньше 1,4% шансов за ход, полный читер — 0,25–0,35%. В одной партии честный тоже бывает
+# почти безупречен (соперник быстро зевнул), поэтому одна партия — только слабая отметка.
+WL_GAME_MOVES = 15        # ходов после дебюта, чтобы судить об одной партии
+WL_GAME_MAX = 0.2         # средняя потеря шансов за ход (%) — «почти без потерь»
+WL_GAME_BIG = 5.0         # и ни одного хода, теряющего столько шансов
+WL_SERIES_GAMES = 3
+WL_SERIES_MOVES = 50
+WL_SERIES_STRONG = 0.6    # по серии партий — так честные не играют
+WL_SERIES_WEAK = 0.9
 # «Ушёл из игры — вернулся — сразу сходил» (app/core/fairplay_live.py): ход движка после переключения
 SWITCH_AWAY_MS = 3000
 SWITCH_BACK_MS = 3000
@@ -103,6 +115,58 @@ def spot_metrics(critical: List[Dict], rating: int) -> Dict:
     return out
 
 
+def win_chance(cp: float) -> float:
+    """Шансы на победу (%) по оценке в сантипешках — формула Lichess."""
+    cp = max(-1000.0, min(1000.0, float(cp)))
+    return 50 + 50 * (2 / (1 + math.exp(-0.00368208 * cp)) - 1)
+
+
+def wl_metrics(moves: List[Dict]) -> Dict:
+    """Средняя потеря шансов на победу за ход после дебюта (вынужденные ходы не считаем)."""
+    xs = []
+    for m in moves:
+        if int(m.get("move_number") or 0) <= OPENING_SKIP or m.get("cpl") is None or m.get("eval_before") is None:
+            continue
+        if m.get("legal") is not None and m["legal"] <= FORCED_LEGAL:
+            continue
+        e = float(m["eval_before"])
+        xs.append(max(0.0, win_chance(e) - win_chance(e - min(float(m["cpl"]), 2000.0))))
+    if not xs:
+        return {"wl": None, "wl_n": 0, "wl_max": None}
+    return {"wl": round(fmean(xs), 3), "wl_n": len(xs), "wl_max": round(max(xs), 1)}
+
+
+def series_wl(metrics: List[Dict]):
+    """Средняя потеря шансов за ход по нескольким партиям: (значение, партий, ходов)."""
+    ms = [m for m in metrics if m and m.get("wl") is not None and (m.get("wl_n") or 0) >= 10]
+    n = sum(int(m["wl_n"]) for m in ms)
+    if not n:
+        return None, 0, 0
+    return sum(float(m["wl"]) * int(m["wl_n"]) for m in ms) / n, len(ms), n
+
+
+def apply_series(res: Dict, previous: List[Dict]) -> Dict:
+    """Серия партий почти без потерь шансов — уровень 2 (выплата на проверку, очки к автобану).
+    previous — metrics прошлых партий игрока, от новых к старым."""
+    cur = res.get("metrics") or {}
+    pooled, games, moves = series_wl([cur] + list(previous[:9]))
+    res["metrics"].update(wl_series=round(pooled, 3) if pooled is not None else None, wl_series_games=games)
+    if (pooled is None or games < WL_SERIES_GAMES or moves < WL_SERIES_MOVES or pooled > WL_SERIES_STRONG
+            or cur.get("wl") is None or (cur.get("wl_n") or 0) < 10 or cur["wl"] > WL_SERIES_STRONG * 1.5):
+        return res
+    old = res["level"] if res.get("assessed") else 0
+    text = (f"{games} партий подряд почти без потерь: теряет {pooled:.2f}% шансов на победу за ход, "
+            f"а честные игроки по серии партий — не меньше 1,4%")
+    if old >= 2:
+        if len(res["reasons"]) < 1 + MAX_BOOSTS:
+            res["reasons"].append(text)
+            res["points"] += BOOST_POINTS
+        return res
+    res.update(assessed=True, level=2, decay=0, points=res.get("points", 0) - LEVEL_POINTS[old] + LEVEL_POINTS[2])
+    res["reasons"] = [text] + [r for r in res["reasons"] if not r.startswith(("точность в норме", "мало значимых"))]
+    return res
+
+
 def switch_metrics(moves: List[Dict]) -> Dict:
     """Ходы, сделанные сразу после возвращения в игру, и сколько из них — лучший ход движка.
     Дебют, вынужденные ходы и уже решённые позиции не считаем: там лучший ход очевиден и честному игроку."""
@@ -131,11 +195,21 @@ def assess_game(moves: List[Dict], *, rating: int, base_sec: int, blur_sec: floa
     out = {"assessed": False, "level": 0, "points": 0, "decay": 0, "metrics": {"critical": len(critical)}, "reasons": []}
     sw = switch_metrics(moves)
     out["metrics"].update(sw)
+    wl = wl_metrics(moves)
+    out["metrics"].update(wl)
+    wl_text = None
+    if (wl["wl_n"] >= WL_GAME_MOVES and wl["wl"] <= WL_GAME_MAX and wl["wl_max"] < WL_GAME_BIG):
+        wl_text = (f"почти без потерь: {wl['wl_n']} ходов после дебюта, теряет {wl['wl']:.2f}% шансов на победу за ход "
+                   f"(у людей обычно 3–5%)")
     switch_text = None
     if sw["switch_n"] >= SWITCH_MIN and sw["switch_best"] / sw["switch_n"] >= SWITCH_BEST:
         switch_text = (f"выходил из игры во время своего хода и сразу после возвращения делал лучший ход движка — "
                        f"{sw['switch_best']} из {sw['switch_n']} таких ходов")
     if len(critical) < MIN_CRITICAL:
+        if not switch_text and wl_text:
+            # позиция быстро стала выигранной — CPL не судит, но потеря шансов видна
+            out.update(assessed=True, level=1, points=LEVEL_POINTS[1], reasons=[wl_text])
+            return out
         if not switch_text:
             out["reasons"].append(f"мало значимых ходов ({len(critical)})")
             return out
@@ -186,13 +260,18 @@ def assess_game(moves: List[Dict], *, rating: int, base_sec: int, blur_sec: floa
     switch_main = False
     if level == 0 and switch_text:
         level, switch_main = (2 if sw["switch_n"] >= SWITCH_STRONG else 1), True
+    wl_main = False
+    if level == 0 and wl_text:
+        level, wl_main = 1, True
 
     if level == 0:
         out["decay"] = HUMAN_DECAY if blunders >= 2 else CLEAN_DECAY
         out["reasons"].insert(0, f"точность в норме: CPL {acpl:.0f} при ожидаемом {exp:.0f}")
         return out
 
-    if switch_main:
+    if wl_main:
+        out["reasons"].insert(0, f"{wl_text}; CPL {acpl:.0f} при ожидаемом {exp:.0f}")
+    elif switch_main:
         out["reasons"].insert(0, f"подсказки с того же телефона: {switch_text}; в остальном CPL {acpl:.0f} при ожидаемом {exp:.0f}")
     elif spot_main:
         out["reasons"].insert(0, f"точечная помощь движка: {spot_text}; в остальном CPL {acpl:.0f} при ожидаемом {exp:.0f}")
@@ -222,6 +301,8 @@ def assess_game(moves: List[Dict], *, rating: int, base_sec: int, blur_sec: floa
     if mouse and (mouse.get("total_movements") or 0) >= 100:
         if (mouse.get("linearity_score") or 0) > 0.9 and (mouse.get("micro_jitter_score") or 1) < 0.03:
             boosts.append("мышь движется как программа (прямо и без дрожания)")
+    if wl_text and not wl_main:          # последним: не вытесняет более конкретные признаки
+        boosts.append(wl_text)
     boosts = boosts[:MAX_BOOSTS]
     out["reasons"] += boosts
     out["level"] = level

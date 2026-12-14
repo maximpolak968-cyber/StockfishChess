@@ -201,6 +201,15 @@ async def _update_suspicion_score(match_id: str, bot_instance):
             res = rules.assess_game([dict(m) for m in moves], rating=int(user["elo"] or 1200),
                                     base_sec=int(game["base_sec"] or 600), blur_sec=float(blur or 0.0),
                                     mouse=dict(mouse) if mouse else None)
+            # Серия партий почти без потерь шансов (ловит и тех, у кого позиция быстро стала выигранной)
+            prev = []
+            for r in await conn.fetch(
+                    """SELECT details FROM anticheat_events WHERE tg_id = $1 AND match_id <> $2
+                       ORDER BY created_at DESC LIMIT 9""", tg_id, match_id):
+                d = r["details"]
+                d = json.loads(d) if isinstance(d, str) else (d or {})
+                prev.append(d.get("metrics") or {})
+            res = rules.apply_series(res, prev)
             old_score = int(user["suspicion_score"] or 0)
             new_score = rules.next_score(old_score, res, new_player=total_games < rules.BAN_MIN_GAMES)
 

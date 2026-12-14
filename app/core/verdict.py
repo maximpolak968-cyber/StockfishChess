@@ -39,11 +39,39 @@ def _pct(x) -> int:
     return int(round(float(x) * 100))
 
 
+def _wl_signal(events: List[Dict]):
+    """Потеря шансов на победу за ход по последним партиям (считается и там, где точность не оценивали)."""
+    from app.core.anticheat_rules import series_wl, WL_SERIES_GAMES, WL_SERIES_MOVES, WL_SERIES_STRONG, WL_SERIES_WEAK
+    pooled, games, moves = series_wl([e.get("metrics") or {} for e in events[:10]])
+    if pooled is None or games < WL_SERIES_GAMES or moves < WL_SERIES_MOVES:
+        return None, 0, games
+    pts = 3 if pooled <= WL_SERIES_STRONG else 2 if pooled <= WL_SERIES_WEAK else 1 if pooled <= 1.2 else 0
+    if pts:
+        txt = (f"Почти не теряет шансов на победу: в среднем {pooled:.2f}% за ход в {games} последних партиях, "
+               f"включая уже выигранные позиции. У честных игроков по серии партий — не меньше 1,4% "
+               f"(замер на 669 игроках Lichess), обычно 3–5%.")
+    else:
+        txt = f"Теряет {pooled:.1f}% шансов на победу за ход — как обычные игроки (обычно 3–5%)."
+    return _sig("wl", "Почти без потерь", pts > 0, 2 if pts >= 2 else 1, txt,
+                round(pooled, 2), 1.4, "% шансов за ход"), pts, games
+
+
 def build(events: List[Dict], *, rating: int, elo_gain_recent: Optional[int] = None,
           ml: Optional[Dict] = None, reports_confirmed: int = 0, reports_open: int = 0) -> Dict:
     """events — оценки партий от новых к старым: {"level", "metrics": {...}} (как в anticheat_events.details)."""
     assessed = [e for e in events if (e.get("metrics") or {}).get("acpl") is not None][:WINDOW]
     out = {"games": len(assessed), "score": 0, "light": "gray", "title": "Мало данных", "signals": [], "advice": ""}
+    wl_sig, wl_pts, wl_games = _wl_signal(events)
+    if len(assessed) < MIN_GAMES and wl_pts:
+        strong = wl_pts >= 3 and wl_games >= 5
+        out.update(games=wl_games, score=wl_pts * 2, signals=[wl_sig], strong=1 if wl_pts >= 2 else 0,
+                   light="red" if strong else "yellow",
+                   title="Скорее всего читер" if strong else "Неясно — нужно понаблюдать",
+                   advice=("Партии быстро становятся выигранными, поэтому обычная проверка точности их пропускает, "
+                           "но по потере шансов видно: так безошибочно люди не играют. " +
+                           ("Решение по правилам: бан, выигрыши не выплачивать." if strong else
+                            "Задержите выигрыш и посмотрите ещё несколько партий.")))
+        return out
     if len(assessed) < MIN_GAMES:
         out["advice"] = (f"Проверено партий: {len(assessed)} из {MIN_GAMES} нужных. Если есть выигрыш на проверке — "
                          f"лучше подождать ещё несколько партий без денег.")
@@ -175,6 +203,11 @@ def build(events: List[Dict], *, rating: int, elo_gain_recent: Optional[int] = N
                f"возможно, смотрит ход в другой программе.") if pts else "Во время партии из игры почти не уходит."
         sig.append(_sig("blur", "Уходы из игры", pts > 0, 1, txt, round(b, 1), 0.5, "с на ход"))
 
+    # 6б. Потеря шансов на победу по серии партий (и в выигранных позициях)
+    if wl_sig:
+        score += wl_pts
+        sig.append(wl_sig)
+
     # 7. ML-модель и жалобы
     if ml and ml.get("available") and ml.get("probability") is not None:
         p = float(ml["probability"])
@@ -190,7 +223,7 @@ def build(events: List[Dict], *, rating: int, elo_gain_recent: Optional[int] = N
 
     score = min(10, score)
     strong = sum(1 for s in sig if s["bad"] and s["strength"] >= 2)
-    if score >= 7 and strong >= 3:
+    if (score >= 7 and strong >= 3) or (wl_pts >= 3 and wl_games >= 5):
         light, title = "red", "Скорее всего читер"
         advice = ("Признаки сильные и сходятся. Решение по правилам: бан, выигрыши не выплачивать, ставки вернуть соперникам. "
                   "Если сомневаетесь — задержите выплату и посмотрите ещё несколько партий.")
