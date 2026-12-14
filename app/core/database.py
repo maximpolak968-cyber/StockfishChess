@@ -534,6 +534,11 @@ async def _run_db_migration():
         # Чем закончилась партия (resign, checkmate, timeout…): «сдался в выигранной позиции» — признак сговора
         if not await column_exists('games', 'end_reason'):
             await conn.execute("ALTER TABLE games ADD COLUMN end_reason TEXT")
+        # Проверка во время партии: сколько своего хода игрок был вне игры и как быстро сходил после возвращения
+        if not await column_exists('game_moves', 'away_ms'):
+            await conn.execute("ALTER TABLE game_moves ADD COLUMN away_ms INTEGER")
+        if not await column_exists('game_moves', 'back_ms'):
+            await conn.execute("ALTER TABLE game_moves ADD COLUMN back_ms INTEGER")
         if not await column_exists('tournaments', 'league'):
             await conn.execute("ALTER TABLE tournaments ADD COLUMN league TEXT")
         if not await column_exists('tournaments', 'verified_only'):

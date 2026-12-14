@@ -188,7 +188,8 @@ async def _update_suspicion_score(match_id: str, bot_instance):
             if not user:
                 continue
             moves = await conn.fetch(
-                """SELECT move_number, cpl, duration_ms, legal_moves AS legal, eval_before, best_match, top3, gap, only_move
+                """SELECT move_number, cpl, duration_ms, legal_moves AS legal, eval_before, best_match, top3, gap, only_move,
+                          away_ms, back_ms
                    FROM game_moves WHERE match_id = $1 AND tg_id = $2 ORDER BY move_number""", match_id, tg_id)
             mouse = await conn.fetchrow(
                 "SELECT * FROM mouse_stats WHERE match_id = $1 AND tg_id = $2 ORDER BY recorded_at DESC LIMIT 1",

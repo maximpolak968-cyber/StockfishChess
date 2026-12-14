@@ -53,6 +53,12 @@ SPOT_STRONG_RATE = 0.9    # и почти всегда (и быстро) — с�
 FAST_SHARE = 0.5          # доля найденных единственных ходов, сделанных быстрее обычного
 TOP3_RATE = 0.97          # почти все ходы — из трёх лучших у движка (маскировка вторым-третьим ходом)
 STREAK = 12               # столько лучших ходов подряд в непростых позициях
+# «Ушёл из игры — вернулся — сразу сходил» (app/core/fairplay_live.py): ход движка после переключения
+SWITCH_AWAY_MS = 3000
+SWITCH_BACK_MS = 3000
+SWITCH_MIN = 3            # меньше таких ходов — признак не считаем
+SWITCH_BEST = 0.8         # доля лучших ходов движка среди них
+SWITCH_STRONG = 5         # столько и больше — сильный признак
 
 LEVEL_TEXT = {0: "чисто", 1: "немного точнее обычного", 2: "подозрительно точно", 3: "точность уровня движка"}
 
@@ -97,6 +103,19 @@ def spot_metrics(critical: List[Dict], rating: int) -> Dict:
     return out
 
 
+def switch_metrics(moves: List[Dict]) -> Dict:
+    """Ходы, сделанные сразу после возвращения в игру, и сколько из них — лучший ход движка.
+    Дебют, вынужденные ходы и уже решённые позиции не считаем: там лучший ход очевиден и честному игроку."""
+    sw = [m for m in moves
+          if (m.get("away_ms") or 0) >= SWITCH_AWAY_MS and m.get("back_ms") is not None and m["back_ms"] <= SWITCH_BACK_MS
+          and m.get("cpl") is not None
+          and int(m.get("move_number") or 0) > OPENING_SKIP
+          and (m.get("legal") is None or m["legal"] > FORCED_LEGAL)
+          and (m.get("eval_before") is None or abs(m["eval_before"]) <= DECIDED_CP)]
+    best = sum(1 for m in sw if m.get("best_match") or (m.get("best_match") is None and float(m["cpl"]) <= 5))
+    return {"switch_n": len(sw), "switch_best": best}
+
+
 def assess_game(moves: List[Dict], *, rating: int, base_sec: int, blur_sec: float = 0.0,
                 mouse: Optional[Dict] = None) -> Dict:
     """moves: [{move_number, cpl, duration_ms, legal, eval_before, best_match}] — ходы одного игрока.
@@ -110,8 +129,20 @@ def assess_game(moves: List[Dict], *, rating: int, base_sec: int, blur_sec: floa
                 and (m.get("legal") is None or m["legal"] > FORCED_LEGAL)
                 and (m.get("eval_before") is None or abs(m["eval_before"]) <= DECIDED_CP)]
     out = {"assessed": False, "level": 0, "points": 0, "decay": 0, "metrics": {"critical": len(critical)}, "reasons": []}
+    sw = switch_metrics(moves)
+    out["metrics"].update(sw)
+    switch_text = None
+    if sw["switch_n"] >= SWITCH_MIN and sw["switch_best"] / sw["switch_n"] >= SWITCH_BEST:
+        switch_text = (f"выходил из игры во время своего хода и сразу после возвращения делал лучший ход движка — "
+                       f"{sw['switch_best']} из {sw['switch_n']} таких ходов")
     if len(critical) < MIN_CRITICAL:
-        out["reasons"].append(f"мало значимых ходов ({len(critical)})")
+        if not switch_text:
+            out["reasons"].append(f"мало значимых ходов ({len(critical)})")
+            return out
+        # короткая партия, но подсказки после переключения видны и без общей точности
+        level = 2 if sw["switch_n"] >= SWITCH_STRONG else 1
+        out.update(assessed=True, level=level, points=LEVEL_POINTS[level],
+                   reasons=[f"подсказки с того же телефона: {switch_text}"])
         return out
 
     cpls = [min(float(m["cpl"]), CPL_CAP) for m in critical]
@@ -152,18 +183,25 @@ def assess_game(moves: List[Dict], *, rating: int, base_sec: int, blur_sec: floa
     spot_main = False
     if level == 0 and spot_text:
         level, spot_main = (2 if spot_strong else 1), True
+    switch_main = False
+    if level == 0 and switch_text:
+        level, switch_main = (2 if sw["switch_n"] >= SWITCH_STRONG else 1), True
 
     if level == 0:
         out["decay"] = HUMAN_DECAY if blunders >= 2 else CLEAN_DECAY
         out["reasons"].insert(0, f"точность в норме: CPL {acpl:.0f} при ожидаемом {exp:.0f}")
         return out
 
-    if spot_main:
+    if switch_main:
+        out["reasons"].insert(0, f"подсказки с того же телефона: {switch_text}; в остальном CPL {acpl:.0f} при ожидаемом {exp:.0f}")
+    elif spot_main:
         out["reasons"].insert(0, f"точечная помощь движка: {spot_text}; в остальном CPL {acpl:.0f} при ожидаемом {exp:.0f}")
     else:
         out["reasons"].insert(0, f"{LEVEL_TEXT[level]}: CPL {acpl:.0f} при ожидаемом {exp:.0f}, "
                                  f"первая линия движка {match:.0%}")
     boosts = []
+    if switch_text and not switch_main:
+        boosts.append(switch_text)
     if spot_text and not spot_main:
         boosts.append(spot_text)
     if sp.get("top3") is not None and sp["top3"] >= TOP3_RATE and len(critical) >= CONFIDENT_CRITICAL:

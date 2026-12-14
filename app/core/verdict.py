@@ -107,6 +107,21 @@ def build(events: List[Dict], *, rating: int, elo_gain_recent: Optional[int] = N
                    f"как люди его уровня (около {_pct(norm)}%).")
         sig.append(_sig("only", "Ключевые моменты", pts > 0, pts, txt, _pct(rate), _pct(norm), "%"))
 
+    # 2в. Выходит из игры во время своего хода и возвращается с ходом движка (подсказка на том же телефоне)
+    sn = sum(int(m.get("switch_n") or 0) for m in M)
+    sb = sum(int(m.get("switch_best") or 0) for m in M)
+    if sn >= 3:
+        rate = sb / sn
+        pts = 2 if sn >= 5 and rate >= 0.8 else 1 if rate >= 0.7 else 0
+        score += pts
+        if pts:
+            txt = (f"{sn} раз выходил из игры во время своего хода и сходил сразу после возвращения — и {sb} из этих "
+                   f"ходов лучшие у движка. Так выглядит подсказка из шахматной программы на том же телефоне.")
+        else:
+            txt = (f"Выходил из игры во время своего хода {sn} раз, но после возвращения обычно играл не как движок "
+                   f"(лучший ход в {sb} из {sn}) — похоже, просто отвлекался.")
+        sig.append(_sig("switch", "Выход из игры перед ходом", pts > 0, pts, txt, sb, sn, "ходов"))
+
     # 3. Сколько партий античит пометил как подозрительные
     flagged = sum(1 for e in assessed[:10] if (e.get("level") or 0) >= 2)
     engine = sum(1 for e in assessed[:10] if (e.get("level") or 0) >= 3)

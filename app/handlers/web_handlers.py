@@ -745,12 +745,18 @@ async def ws_game(ws: WebSocket, mid: str,
                     else: match.pgn += f"{san_move} "
                     try:
                         # ✅ ИСПОЛЬЗУЕМ ТОЛЬКО СЕРВЕРНОЕ ВРЕМЯ
+                        from app.core import fairplay_live
+                        _c = 'w' if is_white_move else 'b'
+                        away_ms, back_ms, switched = fairplay_live.on_move(match, _c, server_move_start)
                         match.move_times.append({
                         "match_id": match.id, "tg_id": match.sockets.get(ws),
-                        "color": 'w' if is_white_move else 'b',
+                        "color": _c,
                         "move_number": move_number, "move_san": san_move,
-                        "duration_ms": int(server_elapsed_since_last_move)
+                        "duration_ms": int(server_elapsed_since_last_move),
+                        "away_ms": away_ms, "back_ms": back_ms
                         })
+                        if switched:
+                            asyncio.create_task(fairplay_live.on_switch(match, _c, match.sockets.get(ws), ws))
                     except Exception as e:
                         print(f"[MoveTime] Ошибка: {e}")
                 except Exception as e:
@@ -1441,6 +1447,10 @@ async def ws_game(ws: WebSocket, mid: str,
                         timestamp_to_check = match.white_blur_timestamp
                     else:
                         timestamp_to_check = match.black_blur_timestamp
+
+                    # Проверка во время партии: сколько своего хода он провёл вне игры
+                    from app.core import fairplay_live
+                    fairplay_live.on_focus(match, player_color_char, timestamp_to_check, current_time)
 
                     # Если есть метка времени "ухода"
                     if timestamp_to_check > 0.0:

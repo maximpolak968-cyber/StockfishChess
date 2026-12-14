@@ -398,12 +398,14 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
             try:
                 moves_data = [
                     # ❗️ ИЗМЕНЕНИЕ: executemany ожидает кортежи
-                    (m['match_id'], m['tg_id'], m['color'], m['move_number'], m['move_san'], m['duration_ms'])
+                    (m['match_id'], m['tg_id'], m['color'], m['move_number'], m['move_san'], m['duration_ms'],
+                     m.get('away_ms'), m.get('back_ms'))
                     for m in match.move_times
                 ]
                 # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$N'
                 await conn_mv.executemany(
-                    "INSERT INTO game_moves (match_id, tg_id, color, move_number, move_san, duration_ms) VALUES ($1, $2, $3, $4, $5, $6)",
+                    "INSERT INTO game_moves (match_id, tg_id, color, move_number, move_san, duration_ms, away_ms, back_ms) "
+                    "VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
                     moves_data
                 )
                 print(f"[Finalize] Сохранено {len(moves_data)} записей о времени ходов для матча {match.id}.")

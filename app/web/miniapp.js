@@ -1240,10 +1240,11 @@
       if (s.you == null || s.norm == null || s.key === 'jump') return '';
       const max = Math.max(Number(s.you), Number(s.norm), 1) * 1.1;
       const w = (x) => Math.max(3, Math.round(Number(x) / max * 100));
-      const lbl = s.key === 'flagged' ? 'проверено партий' : 'обычно у его уровня';
+      const lbl = s.key === 'flagged' ? 'проверено партий' : s.key === 'switch' ? 'ходов сразу после выхода' : 'обычно у его уровня';
+      const me = s.key === 'switch' ? 'из них ход движка' : 'этот игрок';
       const pc = s.unit === '%' ? '%' : '';
       return `<div class="v-bars"><div><span>${lbl}</span><i style="width:${w(s.norm)}%"></i><em>${esc(String(s.norm)) + pc}</em></div>` +
-        `<div class="me"><span>этот игрок</span><i style="width:${w(s.you)}%"></i><em>${esc(String(s.you)) + pc}</em></div>` +
+        `<div class="me"><span>${me}</span><i style="width:${w(s.you)}%"></i><em>${esc(String(s.you)) + pc}</em></div>` +
         (s.unit && !pc ? `<small>${esc(s.unit)}</small>` : '') + `</div>`;
     };
     const rows = v.signals.map((s) => `<div class="sig ${s.bad ? (s.strength >= 2 ? 'bad strong' : 'bad') : 'ok'}">` +
