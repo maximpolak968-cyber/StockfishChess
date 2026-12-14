@@ -410,3 +410,6 @@ a.cta { display: flex; align-items: center; justify-content: center; text-decora
 .fp-rules span { display: block; margin-top: 3px; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .fp-check { display: flex; gap: 12px; align-items: center; padding: 4px 2px 12px; font-size: 14px; line-height: 1.4; cursor: pointer; }
 .fp-check input { width: 22px; height: 22px; flex: none; accent-color: var(--accent, #8B7CF6); }
+/* Очередь разбора Stockfish в админке */
+.adm-queue { margin: 8px 16px 0; padding: 10px 14px; border-radius: var(--r-m); background: var(--panel); font-size: 13px; line-height: 1.45; color: var(--muted); text-align: left; }
+.adm-queue.warn { background: rgba(255,107,94,.14); color: inherit; }

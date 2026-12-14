@@ -22,7 +22,16 @@ from app.core.config import (
     FAST_COMPLEX_SUSPICION_HIGH, FAST_COMPLEX_SUSPICION_BASE
 )
 
-ANALYSIS_WORKER_COUNT = 4
+import os
+
+# Сколько партий разбирается одновременно: не больше ядер процессора — иначе движки делят одно ядро
+# и каждый считает мельче, а оценка ходов «плывёт» от нагрузки.
+ANALYSIS_WORKER_COUNT = max(1, int(os.getenv("ANALYSIS_WORKERS", "0")) or min(4, os.cpu_count() or 1))
+# Глубина разбора — фиксированное число позиций на ход (а не секунды): результат одинаков
+# при любой нагрузке на сервер. ~250 тыс. ≈ глубина 16–18, хватает для любительских партий.
+ANALYSIS_NODES = int(os.getenv("ANALYSIS_NODES", "250000"))
+STALE_MIN = 15        # «в работе» дольше — значит сервер перезапускался, берём партию заново
+MAX_ATTEMPTS = 3      # столько раз пробуем разобрать партию, потом — «ошибка» (выплата уйдёт на ручную проверку)
 
 async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[float], Optional[list]]:
     """
@@ -43,8 +52,11 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
 
         print(f"[Analyzer] PGN прочитан. Всего {len(mainline_moves)} ходов. Запускаю Stockfish...")
         transport, engine = await chess.engine.popen_uci(STOCKFISH_PATH)
-
-        analysis_limit = chess.engine.Limit(time=2.0)
+        try:
+            await engine.configure({"Threads": 1, "Hash": 32})
+        except Exception:
+            pass
+        analysis_limit = chess.engine.Limit(nodes=ANALYSIS_NODES)
         boards = []
         board = game.board()
         for move in mainline_moves:
@@ -57,11 +69,14 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
         legal_counts = []
         best_moves = []
         for i, b in enumerate(boards):
-            # Адаптивный лимит: 1 сек для простых позиций, 2 сек для сложных
             complexity = len(list(b.legal_moves))
             legal_counts.append(complexity)
-            time_limit = 1.0 if complexity < 20 else 2.0
-            info = await engine.analyse(b, chess.engine.Limit(time=time_limit))
+            if b.is_game_over():   # мат или пат на доске: движку нечего считать
+                outcome = b.outcome()
+                scores_pov.append(-10000 if outcome and outcome.winner is not None else 0)
+                best_moves.append(None)
+                continue
+            info = await engine.analyse(b, analysis_limit)
             score_val = info["score"].relative.score(mate_score=10000)
             scores_pov.append(score_val)
             pv = info.get("pv") or []
@@ -259,7 +274,7 @@ async def analyze_job(match_id, pgn_str, bot_instance):
             await _update_suspicion_score(match_id, bot_instance)
         else:
             print(f"[Analyzer] Ошибка анализа матча {match_id}.")
-            status = 'error'
+            status = await _failed_status(match_id)
 
         conn_status = await db_connect()
         try:
@@ -277,7 +292,7 @@ async def analyze_job(match_id, pgn_str, bot_instance):
             conn_err = await db_connect()
             try:
                 # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-                await conn_err.execute("UPDATE analysis_queue SET status='error' WHERE match_id=$1", match_id)
+                await conn_err.execute("UPDATE analysis_queue SET status=$2 WHERE match_id=$1", match_id, await _failed_status(match_id))
             finally:
                 await db_release(conn_err)
         except: pass
@@ -611,16 +626,64 @@ async def detect_anomalies(tg_id: str, recent_games_count: int = 5) -> int:
         await db_release(conn)
 
 
+async def _failed_status(match_id: str) -> str:
+    """Разбор не удался: ещё одна попытка позже ('pending') или окончательно 'error'."""
+    conn = await db_connect()
+    try:
+        n = await conn.fetchval("SELECT attempts FROM analysis_queue WHERE match_id = $1", match_id)
+    finally:
+        await db_release(conn)
+    return "pending" if int(n or 0) < MAX_ATTEMPTS else "error"
+
+
+# Очередь: сначала партии на деньги и турнирные (от них зависят выплаты), потом обычные с людьми,
+# в последнюю очередь — партии с ботом. Внутри — по времени. Забираем атомарно (SKIP LOCKED),
+# чтобы одну партию не разбирали дважды; «зависшие» после перезапуска берутся заново.
+CLAIM_SQL = """
+    UPDATE analysis_queue q SET status = 'processing', started_at = NOW(), attempts = q.attempts + 1
+    WHERE q.match_id IN (
+        SELECT q2.match_id FROM analysis_queue q2 LEFT JOIN games g ON g.match_id = q2.match_id
+        WHERE q2.status = 'pending'
+           OR (q2.status = 'processing' AND q2.started_at < NOW() - make_interval(mins => $2))
+        ORDER BY (COALESCE(g.stake_cents, 0) > 0 OR g.tournament_id IS NOT NULL) DESC,
+                 COALESCE(g.is_bot_game, FALSE) ASC,
+                 q2.added_at
+        LIMIT $1 FOR UPDATE OF q2 SKIP LOCKED)
+    RETURNING q.match_id, q.pgn"""
+
+
+async def queue_stats(conn) -> dict:
+    """Для админки: сколько ждёт разбора, из них на деньги, и сколько ждёт самая старая партия на деньги."""
+    r = await conn.fetchrow(
+        """SELECT COUNT(*) AS total,
+                  COUNT(*) FILTER (WHERE COALESCE(g.stake_cents, 0) > 0 OR g.tournament_id IS NOT NULL) AS money,
+                  COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(q.added_at) FILTER (
+                      WHERE COALESCE(g.stake_cents, 0) > 0 OR g.tournament_id IS NOT NULL)) / 60, 0) AS oldest_min
+           FROM analysis_queue q LEFT JOIN games g ON g.match_id = q.match_id
+           WHERE q.status IN ('pending', 'processing')""")
+    return {"total": int(r["total"]), "money": int(r["money"]), "oldest_money_min": int(r["oldest_min"]),
+            "workers": ANALYSIS_WORKER_COUNT}
+
+
 async def analysis_worker_pool(bot_instance):
     """Асинхронный воркер."""
-    print(f"[Analyzer] Пул воркеров ({ANALYSIS_WORKER_COUNT}) запущен.")
+    print(f"[Analyzer] Пул воркеров ({ANALYSIS_WORKER_COUNT}) запущен, глубина {ANALYSIS_NODES} позиций на ход.")
+    try:   # сервер только что запустился — всё «в работе» осталось от прошлого запуска
+        conn = await db_connect()
+        try:
+            n = await conn.execute("UPDATE analysis_queue SET status = 'pending' WHERE status = 'processing'")
+            if n and n != "UPDATE 0":
+                print(f"[Analyzer] Возвращено в очередь после перезапуска: {n}")
+        finally:
+            await db_release(conn)
+    except Exception as e:
+        print(f"[Analyzer] Сброс очереди: {e}")
     while True:
         try:
             conn = await db_connect()
             jobs = []
             try:
-                # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1', .fetchall() -> .fetch()
-                jobs = await conn.fetch("SELECT match_id, pgn FROM analysis_queue WHERE status='pending' LIMIT $1", ANALYSIS_WORKER_COUNT)
+                jobs = await conn.fetch(CLAIM_SQL, ANALYSIS_WORKER_COUNT, STALE_MIN)
             finally:
                 await db_release(conn)
 

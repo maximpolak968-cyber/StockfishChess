@@ -7,7 +7,8 @@
 2. Когда Stockfish разобрал партию (или её и не нужно разбирать — короткая), проверка решает:
    • всё чисто → выигрыш зачисляется сам, обычно через пару минут;
    • есть причины (античит, сговор) → ждёт решения админа: «Выплатить» или «Вернуть проигравшему».
-3. Если разбор не успел за HOLD_MAX_MIN минут, решение принимается без него (по сговору и счёту подозрений).
+3. Без разбора Stockfish выигрыш сам не выплачивается никогда. Если разбор не готов за HOLD_MAX_MIN минут
+   (большая очередь) или не удался — выигрыш уходит на ручную проверку, админ получает сообщение.
 
 Сговор («слив» денег одному аккаунту) ищется по паре игроков за 30 дней:
 • деньги текут в одну сторону: из 3+ партий на ставку один выиграл 80%+, перешло от $5;
@@ -21,7 +22,8 @@ from typing import Dict, List, Optional
 
 from app.core.database import db_connect, db_release
 
-HOLD_MAX_MIN = 20          # дольше разбор не ждём — решаем по остальным признакам
+HOLD_MAX_MIN = 60          # разбор не готов дольше — на ручную проверку (сам выигрыш без разбора не уходит)
+SLOW_PREFIX = "разбор Stockfish не готов"   # такая проверка решится сама, когда разбор будет готов
 DAYS = 30
 FLOW_MIN_GAMES = 3
 FLOW_SHARE = 0.8
@@ -257,15 +259,19 @@ async def _reasons(conn, h) -> List[str]:
     return out
 
 
-async def _analysis_pending(conn, h) -> bool:
-    """Ещё идёт разбор Stockfish партии (или партий турнира) победителя."""
+async def _analysis_state(conn, h) -> str:
+    """Разбор Stockfish партии (или партий турнира) победителя: 'pending' — ещё идёт,
+    'error' — не удался ни с одной попытки, 'done' — готов или партия слишком короткая для разбора."""
     if h["kind"] == "tournament":
-        return bool(await conn.fetchval(
-            """SELECT 1 FROM analysis_queue q JOIN games g ON g.match_id = q.match_id
-               WHERE g.tournament_id = $1 AND $2 IN (g.white_tg_id, g.black_tg_id) AND q.status IN ('pending', 'processing') LIMIT 1""",
-            h["tournament_id"], h["winner"]))
-    return bool(await conn.fetchval(
-        "SELECT 1 FROM analysis_queue WHERE match_id = $1 AND status IN ('pending', 'processing')", h["match_id"]))
+        rows = await conn.fetch(
+            """SELECT q.status FROM analysis_queue q JOIN games g ON g.match_id = q.match_id
+               WHERE g.tournament_id = $1 AND $2 IN (g.white_tg_id, g.black_tg_id)""", h["tournament_id"], h["winner"])
+        st = {r["status"] for r in rows}
+    else:
+        st = {await conn.fetchval("SELECT status FROM analysis_queue WHERE match_id = $1", h["match_id"])}
+    if st & {"pending", "processing"}:
+        return "pending"
+    return "error" if "error" in st else "done"
 
 
 async def review_due():
@@ -274,21 +280,35 @@ async def review_due():
     try:
         rows = await conn.fetch(
             """SELECT h.*, EXTRACT(EPOCH FROM (NOW() - h.created_at)) / 60 AS age_min
-               FROM payout_holds h WHERE h.status = 'held' ORDER BY h.created_at LIMIT 50""")
-        waiting = {h["match_id"] for h in rows if float(h["age_min"]) < HOLD_MAX_MIN and await _analysis_pending(conn, h)}
+               FROM payout_holds h
+               WHERE h.status = 'held' OR (h.status = 'review' AND h.reasons->>0 LIKE $1)
+               ORDER BY h.created_at LIMIT 50""", SLOW_PREFIX + "%")
+        state = {h["match_id"]: await _analysis_state(conn, h) for h in rows}
+        from app.core import analysis
+        queue = await analysis.queue_stats(conn)
     finally:
         await db_release(conn)
     for h in rows:
-        if h["match_id"] in waiting:
-            continue   # ждём разбор Stockfish
+        extra = []
+        if state[h["match_id"]] == "pending":
+            if float(h["age_min"]) < HOLD_MAX_MIN or h["status"] == "review":
+                continue   # ждём разбор Stockfish (или уже ждёт у админа — повторно не пишем)
+            extra = [f"{SLOW_PREFIX} за {HOLD_MAX_MIN} мин (в очереди {queue['total']}, на деньги {queue['money']}) — "
+                     "откройте досье игрока или подождите разбор"]
+        elif state[h["match_id"]] == "error":
+            extra = ["разбор Stockfish не удался — проверьте партию вручную"]
         conn = await db_connect()
         paid = False
         try:
             async with conn.transaction():
                 cur = await conn.fetchrow("SELECT * FROM payout_holds WHERE match_id = $1 FOR UPDATE", h["match_id"])
-                if not cur or cur["status"] != "held":
+                if not cur or cur["status"] != h["status"]:
+                    continue   # админ уже решил
+                reasons = extra + await _reasons(conn, cur)
+                if reasons and cur["status"] == "review":   # разбор пришёл, но есть причины — уточняем их, админ уже знает
+                    await conn.execute("UPDATE payout_holds SET reasons = $2 WHERE match_id = $1",
+                                       cur["match_id"], json.dumps(reasons, ensure_ascii=False))
                     continue
-                reasons = await _reasons(conn, cur)
                 if reasons:
                     await conn.execute("UPDATE payout_holds SET status = 'review', reasons = $2 WHERE match_id = $1",
                                        cur["match_id"], json.dumps(reasons, ensure_ascii=False))

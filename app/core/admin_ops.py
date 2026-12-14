@@ -71,9 +71,11 @@ async def overview() -> dict:
                  (SELECT COUNT(*) FROM games WHERE ts_start > NOW() - INTERVAL '24 hours') AS games_24h,
                  (SELECT COUNT(*) FROM reports WHERE status = 'open') AS reports_open"""
         )
+        from app.core import analysis
+        queue = await analysis.queue_stats(conn)
     finally:
         await db_release(conn)
-    return {"ok": True, **{k: int(row[k]) for k in row.keys()}}
+    return {"ok": True, **{k: int(row[k]) for k in row.keys()}, "analysis": queue}
 
 
 async def find_players(q: str = "", limit: int = 20) -> dict:

@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/web/midnight.css?v=22">
+<link rel="stylesheet" href="/web/midnight.css?v=23">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -179,6 +179,7 @@
   <!-- 10 Админ (только ADMIN_TG_ID; сервер проверяет каждый запрос) -->
   <section class="screen" data-screen="admin" hidden>
     <div class="stats" id="admStats"></div>
+    <div id="admQueue"></div>
     <div class="seg five" role="tablist" id="admTabs">
       <button role="tab" data-tab="wallet">Заявки</button>
       <button role="tab" data-tab="reports">Жалобы</button>
@@ -234,6 +235,6 @@
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 
-<script src="/web/miniapp.js?v=29"></script>
+<script src="/web/miniapp.js?v=30"></script>
 </body>
 </html>

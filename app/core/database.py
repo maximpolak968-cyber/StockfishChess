@@ -500,6 +500,10 @@ async def _run_db_migration():
         for col, ddl in (("ban_reason", "TEXT"), ("banned_at", "TIMESTAMPTZ")):
             if not await column_exists('users', col):
                 await conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+        # Очередь разбора: сколько раз пробовали и когда взяли в работу (зависшие после перезапуска берутся заново)
+        for col, ddl in (("attempts", "INTEGER NOT NULL DEFAULT 0"), ("started_at", "TIMESTAMPTZ")):
+            if not await column_exists('analysis_queue', col):
+                await conn.execute(f"ALTER TABLE analysis_queue ADD COLUMN {col} {ddl}")
         # Когда игрок принял правила честной игры (экран перед первой игрой на деньги)
         if not await column_exists('users', 'fairplay_ack_at'):
             await conn.execute("ALTER TABLE users ADD COLUMN fairplay_ack_at TIMESTAMPTZ")

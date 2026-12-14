@@ -905,6 +905,12 @@
     if (!o.ok) return;
     $('admStats').innerHTML = `<div><b>${o.pending}</b><span>заявок</span></div><div><b>${o.reports_open}</b><span>жалоб</span></div>` +
       `<div><b>${o.games_24h}</b><span>партий за сутки</span></div>`;
+    // Очередь разбора Stockfish: если партии на деньги ждут долго — выигрыши задерживаются
+    const q = o.analysis;
+    $('admQueue').innerHTML = !q || !q.total ? '' :
+      `<div class="adm-queue ${q.oldest_money_min >= 20 ? 'warn' : ''}">♟ На разборе ${q.total} ${q.total === 1 ? 'партия' : 'партий'}` +
+      (q.money ? `, из них на деньги ${q.money} — самая старая ждёт ${q.oldest_money_min} мин` : '') +
+      (q.oldest_money_min >= 20 ? '. Выигрыши задерживаются: серверу не хватает мощности для разбора.' : '') + `</div>`;
     const todo = o.pending + o.reports_open;
     $('drawAdminBadge').innerHTML = todo ? `<span class="badge">${todo}</span>` : '';
   }
