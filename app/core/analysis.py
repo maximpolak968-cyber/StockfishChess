@@ -30,6 +30,30 @@ ANALYSIS_WORKER_COUNT = max(1, int(os.getenv("ANALYSIS_WORKERS", "0")) or min(4,
 # Глубина разбора — фиксированное число позиций на ход (а не секунды): результат одинаков
 # при любой нагрузке на сервер. ~250 тыс. ≈ глубина 16–18, хватает для любительских партий.
 ANALYSIS_NODES = int(os.getenv("ANALYSIS_NODES", "250000"))
+ONLY_GAP_CP = 150     # лучший ход лучше второго на 1.5 пешки и больше — «единственный ход»
+MULTIPV = 3           # смотрим три лучших хода: читер, который маскируется, берёт второй-третий ход движка
+_VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
+
+
+def hard_only_move(board: chess.Board, best: Optional[chess.Move], gap: Optional[int],
+                   prev: Optional[chess.Move]) -> bool:
+    """Позиция, где спасает только один ход, и найти его непросто. Очевидные «единственные» ходы
+    не считаем — их находит любой: уйти от шаха, отыграть фигуру, увести атакованную фигуру,
+    забрать незащищённую фигуру."""
+    if best is None or gap is None or gap < ONLY_GAP_CP or board.is_check():
+        return False
+    if prev is not None and board.is_capture(best) and best.to_square == prev.to_square:
+        return False                                   # размен: взять в ответ
+    piece = board.piece_at(best.from_square)
+    if piece and _VALUE[piece.piece_type] >= 3 and board.is_attacked_by(not board.turn, best.from_square):
+        return False                                   # увести атакованную фигуру
+    if board.is_capture(best):
+        victim = board.piece_at(best.to_square)
+        if victim is None or not board.is_attacked_by(not board.turn, best.to_square):
+            return False                               # забрать то, что висит
+    return True
+
+
 STALE_MIN = 15        # «в работе» дольше — значит сервер перезапускался, берём партию заново
 MAX_ATTEMPTS = 3      # столько раз пробуем разобрать партию, потом — «ошибка» (выплата уйдёт на ручную проверку)
 
@@ -68,16 +92,26 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
         scores_pov = []
         legal_counts = []
         best_moves = []
+        top3s, gaps = [], []
         for i, b in enumerate(boards):
             complexity = len(list(b.legal_moves))
             legal_counts.append(complexity)
             if b.is_game_over():   # мат или пат на доске: движку нечего считать
                 outcome = b.outcome()
                 scores_pov.append(-10000 if outcome and outcome.winner is not None else 0)
-                best_moves.append(None)
+                best_moves.append(None); top3s.append(set()); gaps.append(None)
                 continue
-            info = await engine.analyse(b, analysis_limit)
+            infos = await engine.analyse(b, analysis_limit, multipv=MULTIPV)
+            if isinstance(infos, dict):
+                infos = [infos]
+            info = infos[0]
             score_val = info["score"].relative.score(mate_score=10000)
+            top3s.append({ln["pv"][0] for ln in infos if ln.get("pv")})
+            if len(infos) >= 2:
+                second = infos[1]["score"].relative.score(mate_score=10000)
+                gaps.append(max(0, min(2000, int(score_val - second))))
+            else:
+                gaps.append(2000 if complexity == 1 else None)
             scores_pov.append(score_val)
             pv = info.get("pv") or []
             best_moves.append(pv[0] if pv else None)
@@ -102,6 +136,9 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
                 "eval": max(-10000, min(10000, int(best_move_score))),
                 "legal": legal_counts[i],
                 "best": (best_moves[i] == mainline_moves[i]) if best_moves[i] is not None else None,
+                "top3": (mainline_moves[i] in top3s[i]) if top3s[i] else None,
+                "gap": gaps[i],
+                "only": hard_only_move(boards[i], best_moves[i], gaps[i], mainline_moves[i - 1] if i else None),
             })
             if is_white_move:
                 white_cpl_total += cpl
@@ -151,7 +188,7 @@ async def _update_suspicion_score(match_id: str, bot_instance):
             if not user:
                 continue
             moves = await conn.fetch(
-                """SELECT move_number, cpl, duration_ms, legal_moves AS legal, eval_before, best_match
+                """SELECT move_number, cpl, duration_ms, legal_moves AS legal, eval_before, best_match, top3, gap, only_move
                    FROM game_moves WHERE match_id = $1 AND tg_id = $2 ORDER BY move_number""", match_id, tg_id)
             mouse = await conn.fetchrow(
                 "SELECT * FROM mouse_stats WHERE match_id = $1 AND tg_id = $2 ORDER BY recorded_at DESC LIMIT 1",
@@ -257,11 +294,13 @@ async def analyze_job(match_id, pgn_str, bot_instance):
                 conn_cpl = await db_connect()
                 try:
                     update_data = [
-                        (move['cpl'], match_id, move['num'], move['color'], move.get('eval'), move.get('legal'), move.get('best'))
+                        (move['cpl'], match_id, move['num'], move['color'], move.get('eval'), move.get('legal'), move.get('best'),
+                         move.get('top3'), move.get('gap'), move.get('only'))
                         for move in move_cpl_data
                     ]
                     await conn_cpl.executemany(
-                        "UPDATE game_moves SET cpl = $1, eval_before = $5, legal_moves = $6, best_match = $7 "
+                        "UPDATE game_moves SET cpl = $1, eval_before = $5, legal_moves = $6, best_match = $7, "
+                        "top3 = $8, gap = $9, only_move = $10 "
                         "WHERE match_id = $2 AND move_number = $3 AND color = $4",
                         update_data
                     )

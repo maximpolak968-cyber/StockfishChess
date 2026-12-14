@@ -465,7 +465,10 @@ async def _run_db_migration():
             await conn.execute("ALTER TABLE games ADD COLUMN total_blur_sec_b REAL DEFAULT 0.0")
 
         # Античит: данные Stockfish по каждому ходу и штрафы за затягивание
-        for col, ddl in (('eval_before', 'INTEGER'), ('legal_moves', 'INTEGER'), ('best_match', 'BOOLEAN')):
+        # top3 — ход из трёх лучших у движка; gap — насколько лучший ход лучше второго;
+        # only_move — «единственный ход» в непростой позиции (см. analysis.hard_only_move)
+        for col, ddl in (('eval_before', 'INTEGER'), ('legal_moves', 'INTEGER'), ('best_match', 'BOOLEAN'),
+                         ('top3', 'BOOLEAN'), ('gap', 'INTEGER'), ('only_move', 'BOOLEAN')):
             if not await column_exists('game_moves', col):
                 print(f"[DB Migration] ... ♟ Добавляю '{col}' в game_moves")
                 await conn.execute(f"ALTER TABLE game_moves ADD COLUMN {col} {ddl}")

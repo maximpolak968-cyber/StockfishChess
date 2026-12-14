@@ -86,6 +86,27 @@ def build(events: List[Dict], *, rating: int, elo_gain_recent: Optional[int] = N
                if pts else f"С движком совпадает в {_pct(match)}% позиций — как у людей его уровня (около {_pct(norm)}%).")
         sig.append(_sig("match", "Совпадение с движком", pts > 0, pts, txt, _pct(match), _pct(norm), "%"))
 
+    # 2б. Ключевые моменты: единственный непростой ход (ловит тех, кто подсматривает только иногда)
+    on = sum(int(m.get("only_n") or 0) for m in A)
+    of = sum(int(m.get("only_found") or 0) for m in A)
+    if on >= 10:
+        from app.core.anticheat_rules import only_norm
+        rate, norm = of / on, only_norm(rating)
+        fasts = [m["fast_only"] for m in A if m.get("fast_only") is not None]
+        fast = fmean(fasts) if fasts else None
+        pts = 2 if rate - norm >= 0.30 else 1 if rate - norm >= 0.20 else 0
+        score += pts
+        if pts:
+            txt = (f"В ключевых моментах, где спасает только один непростой ход, находит его в {_pct(rate)}% случаев "
+                   f"({of} из {on}){period}. Люди его уровня — около {_pct(norm)}%. Так играет тот, кто подсматривает "
+                   f"в движок только в решающие моменты, а остальные ходы делает сам.")
+            if fast is not None and fast >= 0.5:
+                txt += " И такие ходы он делает быстрее, чем обычные, — человек над ними обычно думает дольше."
+        else:
+            txt = (f"В ключевых моментах находит единственный ход в {_pct(rate)}% случаев ({of} из {on}) — "
+                   f"как люди его уровня (около {_pct(norm)}%).")
+        sig.append(_sig("only", "Ключевые моменты", pts > 0, pts, txt, _pct(rate), _pct(norm), "%"))
+
     # 3. Сколько партий античит пометил как подозрительные
     flagged = sum(1 for e in assessed[:10] if (e.get("level") or 0) >= 2)
     engine = sum(1 for e in assessed[:10] if (e.get("level") or 0) >= 3)
