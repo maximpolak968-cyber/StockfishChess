@@ -37,7 +37,8 @@ async def recent_games(uid: str, limit: int = RECENT_GAMES) -> dict:
                       COALESCE(g.ts_end, g.ts_start) AS at,
                       CASE WHEN g.white_tg_id = $1 THEN ub.username ELSE uw.username END AS opp_name,
                       CASE WHEN g.white_tg_id = $1 THEN g.black_tg_id ELSE g.white_tg_id END AS opp_id,
-                      EXISTS(SELECT 1 FROM reports r WHERE r.reporter_tg_id = $1 AND r.match_id = g.match_id) AS reported
+                      EXISTS(SELECT 1 FROM reports r WHERE r.reporter_tg_id = $1 AND r.match_id = g.match_id) AS reported,
+                      (CASE WHEN g.white_tg_id = $1 THEN ub.ban_reason ELSE uw.ban_reason END) = 'cheat' AS opp_cheat
                FROM games g
                LEFT JOIN users uw ON uw.tg_id = g.white_tg_id
                LEFT JOIN users ub ON ub.tg_id = g.black_tg_id
@@ -58,6 +59,7 @@ async def recent_games(uid: str, limit: int = RECENT_GAMES) -> dict:
             "match_id": r["match_id"], "opponent": r["opp_name"] or f"ID {r['opp_id']}", "opponent_id": r["opp_id"],
             "outcome": outcome, "tc": f"{(r['base_sec'] or 0) // 60}+{r['inc_sec'] or 0}",
             "stake_cents": int(r["stake_cents"] or 0), "at": _iso(r["at"]), "reported": bool(r["reported"]),
+            "opponent_cheat": bool(r.get("opp_cheat")),   # соперник наказан за читы
         })
     return {"ok": True, "items": items, "reasons": REASONS}
 

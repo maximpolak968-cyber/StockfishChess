@@ -132,6 +132,7 @@ async def api_me(u: TgUser = Depends(current_user)):
         total = await conn.fetchval("SELECT COUNT(*) FROM users WHERE is_banned = 0")
         from app.core import rating as rating_mod
         seasonal = await rating_mod.profile(conn, u.id, elo)
+        ban_kind = await conn.fetchval("SELECT ban_reason FROM users WHERE tg_id = $1 AND is_banned = 1", u.id)
         rows = await conn.fetch(
             """SELECT result, white_tg_id FROM games
                WHERE (white_tg_id=$1 OR black_tg_id=$1) AND COALESCE(is_bot_game, FALSE) = FALSE
@@ -167,6 +168,7 @@ async def api_me(u: TgUser = Depends(current_user)):
         "limits": {"min_deposit_cents": MIN_DEPOSIT_CENTS, "min_withdraw_cents": MIN_WITHDRAW_CENTS,
                    "min_stake_cents": MIN_STAKE_CENTS, "commission_bps": COMMISSION_BPS},
         "ban": await ban_reason(u.id),
+        "ban_kind": ban_kind,   # "cheat" — заблокирован за читы
         "trust": await __import__("app.core.trust", fromlist=["x"]).status(u.id),
         "bot_username": bh.BOT_USERNAME or "",
         "is_admin": bh._is_admin(u.id),
@@ -641,6 +643,26 @@ async def api_admin_report_resolve(rid: int, body: ReportResolveIn, a: TgUser = 
 
 class HoldIn(BaseModel):
     action: str   # pay | refund
+
+
+@app.get("/api/app/fairplay")
+async def api_fairplay(u: TgUser = Depends(current_user)):
+    """Честная игра: сколько заблокировано за читы и сколько возвращено игрокам (без имён)."""
+    from app.core import fairplay
+    return await fairplay.stats(7)
+
+
+@app.get("/api/app/admin/fairplay")
+async def api_admin_fairplay(a: TgUser = Depends(admin_user)):
+    from app.core import fairplay
+    s = await fairplay.stats(7)
+    return {**s, "text": fairplay.post_text(s), "channel": fairplay.CHANNEL or None}
+
+
+@app.post("/api/app/admin/fairplay/post")
+async def api_admin_fairplay_post(a: TgUser = Depends(admin_user)):
+    from app.core import fairplay
+    return _out(await fairplay.post_now(), 409)
 
 
 class PunishIn(BaseModel):

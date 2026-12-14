@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/web/midnight.css?v=20">
+<link rel="stylesheet" href="/web/midnight.css?v=21">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -140,6 +140,7 @@
     <div class="stats" id="profStats"></div>
     <div id="profSeason"></div>
     <div id="profTrust"></div>
+    <div id="profFair"></div>
     <div class="label">НАСТРОЙКИ ИГРЫ</div>
     <div class="list" id="profToggles"></div>
     <div class="list">
@@ -190,7 +191,7 @@
       <input id="admSearch" placeholder="ID или имя" autocomplete="off" aria-label="Поиск игрока">
     </label>
     <div class="list grow" id="admList"></div>
-    <div class="bottom tight row"><button class="cta ghost" id="admReanalyze">Пере-анализ</button><button class="cta ghost" id="admMl">ML-античит</button><button class="cta ghost" id="admHolds">Выплаты</button><button class="cta ghost" id="admTour">Турнир</button></div>
+    <div class="bottom tight row"><button class="cta ghost" id="admReanalyze">Пере-анализ</button><button class="cta ghost" id="admMl">ML-античит</button><button class="cta ghost" id="admHolds">Выплаты</button><button class="cta ghost" id="admFair">🛡 Пост</button><button class="cta ghost" id="admTour">Турнир</button></div>
   </section>
 
   <!-- Нет подписи Telegram -->
@@ -233,6 +234,6 @@
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 
-<script src="/web/miniapp.js?v=27"></script>
+<script src="/web/miniapp.js?v=28"></script>
 </body>
 </html>

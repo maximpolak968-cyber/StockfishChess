@@ -509,6 +509,7 @@
     $('profName').innerHTML = me ? esc(me.name) + vb(me.trust && me.trust.badge) + (me.level ? lvIcon(me.calibration ? null : me.level.level, me.calibration ? me.calibration.played : null) : '') : '';
     renderSeason(me);
     renderTrust(me);
+    renderFair(me);
     $('profSub').textContent = me ? `Лига ${me.rating_pool}` : '';
     const L = me && me.level, cal = me && me.calibration;
     $('profLv').innerHTML = L ? lvIcon(cal ? null : L.level, cal ? cal.played : null, true) : '';
@@ -539,6 +540,25 @@
       `<small>В конце сезона рейтинг мягко сбрасывается к 1000 (чем активнее и лучше играли — тем меньше), затем 10 калибровочных партий. Топ-3 и топ-10 получают значки.</small></div>` +
       (aw ? `<div class="label">НАГРАДЫ</div><div class="awards">${aw}</div>` : '') +
       (hist ? `<div class="label">ПРОШЛЫЕ СЕЗОНЫ</div><div class="list">${hist}</div>` : '');
+  }
+  // Честная игра: публичная статистика банов (без имён) и баннер, если аккаунт заблокирован за читы
+  let fairCache = null;
+  async function renderFair(me) {
+    const banned = me && me.ban_kind === 'cheat';
+    const draw = (f) => {
+      const w = f && f.week, a = f && f.all;
+      $('profFair').innerHTML = (banned ? `<div class="fair-ban">⛔️ <b>Аккаунт заблокирован за нечестную игру.</b>` +
+          `<span>Выигрыши возвращены соперникам, баланс изъят. Если это ошибка — напишите в поддержку.</span></div>` : '') +
+        (f ? `<div class="label">ЧЕСТНАЯ ИГРА</div><div class="fair-card"><div class="fair-nums">` +
+          `<div><b>${w.banned}</b><span>заблокировано<br>за неделю</span></div>` +
+          `<div><b>${usd(w.refunded_cents)}</b><span>возвращено<br>игрокам</span></div>` +
+          `<div><b>${f.money_games}</b><span>партий на деньги<br>проверено</span></div></div>` +
+          `<p>Каждую партию на деньги проверяет движок. Читер теряет баланс и аккаунт навсегда, а его соперники получают ставки назад.` +
+          (a.banned ? ` Всего с запуска заблокировано ${a.banned}, возвращено ${usd(a.refunded_cents)}.` : '') + `</p></div>` : '');
+    };
+    draw(fairCache);
+    const f = await api('/api/app/fairplay');
+    if (f && f.ok) { fairCache = f; draw(f); }
   }
   function renderTrust(me) {
     const t = me && me.trust; if (!t) { $('profTrust').innerHTML = ''; return; }
@@ -604,9 +624,10 @@
     }
     const rows = r.items.map((g, i) => {
       const o = OUTCOME[g.outcome] || [g.outcome, ''];
-      return `<button class="li tap" data-i="${i}"${g.reported ? ' disabled' : ''}><span class="grow"><span class="${o[1]}">${o[0]}</span> · ${esc(g.opponent)}` +
+      const off = g.reported || g.opponent_cheat;
+      return `<button class="li tap" data-i="${i}"${off ? ' disabled' : ''}><span class="grow"><span class="${o[1]}">${o[0]}</span> · ${esc(g.opponent)}` +
         `<small>${esc(g.tc)}${g.stake_cents ? ' · ' + usd(g.stake_cents) : ''} · ${esc(fmtWhen(g.at))}</small></span>` +
-        (g.reported ? '<span class="tag">отправлена</span>' : '') + '</button>';
+        (g.opponent_cheat ? '<span class="tag bad">наказан<br>за читы</span>' : g.reported ? '<span class="tag">отправлена</span>' : '') + '</button>';
     }).join('');
     sheet(`<h3>Жалоба на партию</h3><p>Выберите партию. Жалобу разберёт администратор, результат придёт в чат с ботом.</p>` +
       `<div class="list">${rows}</div>`, (el) => {
@@ -1044,6 +1065,33 @@
     });
   }
   $('admHolds').addEventListener('click', () => { haptic('select'); holdsSheet(); });
+  // Пост «Честная игра» для канала: текст, копирование, публикация (если задан FAIRPLAY_CHANNEL)
+  async function fairSheet() {
+    sheet('<p>Загружаем…</p>');
+    const f = await api('/api/app/admin/fairplay');
+    if (!f.ok) { closeSheet(); toast(errText(f)); return; }
+    const plain = f.text.replace(/<[^>]+>/g, '');
+    const html = esc(f.text).replace(/&lt;b&gt;/g, '<b>').replace(/&lt;\/b&gt;/g, '</b>').replace(/\n/g, '<br>');
+    sheet(`<h3>Пост «Честная игра»</h3>` +
+      `<p class="muted-s">${f.channel ? `Публикуется сам каждый понедельник в ${esc(f.channel)}.` : 'Канал не задан: чтобы бот публиковал сам, добавьте его админом канала и укажите FAIRPLAY_CHANNEL на сервере. Пока — скопируйте текст.'}</p>` +
+      `<div class="fair-post">${html}</div>` +
+      `<div class="btns"><button class="cta ghost" id="fpCopy">Скопировать</button>` +
+      (f.channel ? `<button class="cta" id="fpPost">Опубликовать сейчас</button>` : `<button class="cta ghost" id="fpClose">Закрыть</button>`) + `</div>`, (el) => {
+      el.querySelector('#fpCopy').onclick = async () => {
+        try { await navigator.clipboard.writeText(plain); toast('Текст скопирован'); }
+        catch (e) { toast('Не удалось скопировать — выделите текст вручную'); }
+      };
+      const c = el.querySelector('#fpClose'); if (c) c.onclick = closeSheet;
+      const pb = el.querySelector('#fpPost');
+      if (pb) pb.onclick = async () => {
+        if (!confirm('Опубликовать пост в канал сейчас?')) return;
+        pb.disabled = true; const r = await api('/api/app/admin/fairplay/post', {}); pb.disabled = false;
+        if (!r.ok) { toast(r.error === 'send_failed' ? 'Не отправилось: бот админ канала?' : errText(r)); return; }
+        haptic('ok'); toast('Опубликовано');
+      };
+    });
+  }
+  $('admFair').addEventListener('click', () => { haptic('select'); fairSheet(); });
 
   // досье игрока
   async function dossierSheet(id) {
@@ -1299,7 +1347,7 @@
     go('lobby');
     const me = await loadMe();
     if (!me) return;
-    if (me.ban) toast('Доступ к играм ограничен');
+    if (me.ban) toast(me.ban_kind === 'cheat' ? 'Аккаунт заблокирован за нечестную игру' : 'Доступ к играм ограничен');
     // Вернулись в приложение во время поиска — продолжаем с того же места
     const st = await api('/api/app/search/status');
     if (st.ok && (st.state === 'queued' || st.state === 'found')) { state.searchStarted = Date.now(); go('search'); applyStatus(st); }
