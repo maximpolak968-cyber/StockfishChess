@@ -500,6 +500,9 @@ async def _run_db_migration():
         for col, ddl in (("ban_reason", "TEXT"), ("banned_at", "TIMESTAMPTZ")):
             if not await column_exists('users', col):
                 await conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+        # Когда игрок принял правила честной игры (экран перед первой игрой на деньги)
+        if not await column_exists('users', 'fairplay_ack_at'):
+            await conn.execute("ALTER TABLE users ADD COLUMN fairplay_ack_at TIMESTAMPTZ")
         # Калибровка хоть раз пройдена: перекалибровка после сброса сезона не закрывает игру на деньги
         if not await column_exists('users', 'calibrated_once'):
             await conn.execute("ALTER TABLE users ADD COLUMN calibrated_once BOOLEAN NOT NULL DEFAULT FALSE")

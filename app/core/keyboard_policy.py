@@ -8,6 +8,8 @@
   прямо внутри Telegram;
 - кнопки админских заявок (adm_*) → «Открыть в приложении» на разделе «Админ»;
 - ответ админа в поддержку (support_reply_*) остаётся: это не меню, а рабочий инструмент;
+- согласие с правилами честной игры (fp_ack*) и ссылка-вызов на партию остаются: без них
+  друг не войдёт в партию на деньги;
 - остальные кнопки (меню, выбор времени, подтверждения) убираются; если под сообщением
   были кнопки и ничего не осталось — ставится одна кнопка «Играть».
 """
@@ -16,9 +18,9 @@ from typing import Optional
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
-from app.core.config import PUBLIC_BASE
+from app.core.config import PUBLIC_BASE, BOT_USERNAME
 
-KEEP_CALLBACK_PREFIXES = ("support_reply_",)
+KEEP_CALLBACK_PREFIXES = ("support_reply_", "fp_ack")
 ADMIN_CALLBACK_PREFIXES = ("adm_dep_", "adm_wd_", "admin_")
 
 
@@ -39,7 +41,8 @@ def play_keyboard(text: str = "♟ Играть", screen: str = "") -> InlineKey
 
 # Ссылки, которые бот может показывать как есть: оплата и выплаты в @CryptoBot
 KEEP_URL_PREFIXES = ("https://t.me/CryptoBot", "https://t.me/CryptoTestnetBot", "https://t.me/send?",
-                     "https://pay.crypt.bot", "https://testnet-pay.crypt.bot")
+                     "https://pay.crypt.bot", "https://testnet-pay.crypt.bot",
+                     f"https://t.me/{BOT_USERNAME}?start=join_")
 
 
 def rewrite_markup(markup) -> Optional[InlineKeyboardMarkup]:

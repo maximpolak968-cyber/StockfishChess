@@ -243,6 +243,46 @@
     });
   }
 
+  // Перед первой игрой на деньги — правила честной игры. Принять нужно один раз (сервер это помнит).
+  function fairplayGate() {
+    return new Promise((resolve) => {
+      let done = false;
+      const orig = closeSheet;   // закрыли шторку любым способом — значит «не сейчас»
+      const finish = (v) => { if (!done) { done = true; closeSheet = orig; resolve(v); } };
+      closeSheet = function () { orig(); finish(false); };
+      const lim = state.me && state.me.limits, pct = lim && lim.commission_bps != null ? lim.commission_bps / 100 : 10;
+      sheet(`<div class="fp-gate"><div class="fp-ic">🛡</div><h3>Перед первой игрой на деньги</h3>
+        <p>Здесь играют на настоящие деньги, поэтому правила строгие.</p>
+        <div class="fp-rules">
+          <div><b>Играйте только сами.</b><span>Нельзя: шахматные движки и подсказки, помощь другого человека, второй аккаунт, договорные партии.</span></div>
+          <div><b>Каждую партию проверяем.</b><span>Ходы сверяет движок и античит. Выигрыш может задержаться на проверку.</span></div>
+          <div class="bad"><b>Если поймаем — бан навсегда.</b><span>Выигрыши вернутся соперникам, баланс изымается.</span></div>
+          <div><b>Комиссия — ${pct}% банка.</b><span>Остальное получает победитель.</span></div>
+        </div>
+        <label class="fp-check"><input type="checkbox" id="fpOk"><span>Я буду играть честно и согласен с правилами</span></label></div>
+        <div class="btns"><button class="cta ghost" id="fpNo">Не сейчас</button><button class="cta" id="fpYes" disabled>Принимаю</button></div>`, (el) => {
+        el.classList.add('tall');
+        const yes = el.querySelector('#fpYes');
+        el.querySelector('#fpOk').onchange = (e) => { yes.disabled = !e.target.checked; haptic('select'); };
+        el.querySelector('#fpNo').onclick = () => closeSheet();
+        yes.onclick = async () => {
+          yes.disabled = true;
+          const r = await api('/api/app/fairplay/ack', {});
+          if (!r.ok) { yes.disabled = false; toast(errText(r)); return; }
+          if (state.me) state.me.fairplay_ack = true;
+          haptic('ok'); finish(true); orig();
+        };
+      });
+    });
+  }
+  // Вызов API игры на деньги: если сервер просит принять правила — показываем экран и повторяем
+  async function apiMoney(path, body) {
+    const r = await api(path, body);
+    if (r.ok || r.error !== 'fairplay_ack_required') return r;
+    if (!(await fairplayGate())) return { ok: true, cancelled: true };
+    return api(path, body);
+  }
+
   $('modeCta').addEventListener('click', async () => {
     const m = state.mode, mode = MODES[m], tc = mode.opts[state.opt[m]][0];
     const btn = $('modeCta'); btn.disabled = true; haptic('medium');
@@ -252,7 +292,8 @@
         if (!r.ok) return toast(errText(r));
         location.href = r.url;
       } else if (m === 0) {
-        const r = await api('/api/app/search', { tc, stake_cents: stakeCents(0) });
+        const r = await apiMoney('/api/app/search', { tc, stake_cents: stakeCents(0) });
+        if (r.cancelled) return;
         if (!r.ok) return toast(errText(r));
         state.searchStarted = Date.now();
         go('search'); applyStatus(r);
@@ -263,7 +304,8 @@
   });
 
   async function createInvite(tc, stake) {
-    let r = await api('/api/app/invite', { tc, stake_cents: stake });
+    let r = await apiMoney('/api/app/invite', { tc, stake_cents: stake });
+    if (r.cancelled) return;
     if (!r.ok && r.error === 'invite_exists') {
       return sheet(`<h3>У вас уже есть вызов</h3><p>Друг ещё не принял прошлый вызов. Отменить его и создать новый?</p>
         <div class="btns"><button class="cta ghost" data-close>Оставить</button><button class="cta" id="reinv">Создать новый</button></div>`, (el) => {
@@ -754,7 +796,8 @@
   }
   async function tourAct(kind, okText) {
     const path = kind.startsWith('admin/') ? `/api/app/admin/tournaments/${state.tour}/${kind.slice(6)}` : `/api/app/tournaments/${state.tour}/${kind}`;
-    const r = await api(path, {});
+    const r = await apiMoney(path, {});
+    if (r.cancelled) return;
     if (!r.ok) { haptic('error'); toast(errText(r)); return; }
     haptic('ok'); toast(okText); loadMe(); LOADERS.tournament();
   }

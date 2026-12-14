@@ -155,6 +155,31 @@ class _NotEnough(Exception):
     """Не хватает денег на ставку при входе по приглашению."""
 
 
+class _NeedAck(Exception):
+    """Игрок ещё не принял правила честной игры — а вызов на деньги."""
+
+
+@router.callback_query(F.data == "fp_ack")
+@router.callback_query(F.data.startswith("fp_ack_j_"))
+async def cb_fairplay_ack(c: types.CallbackQuery):
+    """Игрок принял правила честной игры в чате бота."""
+    from app.core import fairplay
+    await fairplay.ack(str(c.from_user.id))
+    await c.answer("Спасибо! Правила приняты")
+    kb = None
+    if c.data.startswith("fp_ack_j_"):   # пришёл по ссылке-вызову — даём открыть её снова
+        token = c.data[len("fp_ack_j_"):]
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text="♟ Принять вызов", url=f"https://t.me/{BOT_USERNAME}?start=join_{token}")]])
+    try:
+        await c.message.edit_text(
+            c.message.html_text.split("\n\nПримите")[0] + "\n\n✅ <b>Правила приняты.</b> " +
+            ("Нажмите «Принять вызов»." if kb else "Теперь выберите ставку ещё раз."),
+            parse_mode="HTML", reply_markup=kb)
+    except Exception:
+        pass
+
+
 def play_keyboard_for(screen: str):
     from app.core.keyboard_policy import play_keyboard
     return play_keyboard("💰 Открыть кошелёк", screen)
@@ -227,6 +252,10 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
 
                     stake_cents = int(game_row['stake_cents'] or 0)
                     if stake_cents > 0:
+                        from app.core import fairplay
+                        if not await fairplay.acked(normalize_tg_id(user_id_str), conn):
+                            game_row = None
+                            raise _NeedAck()
                         bal = await conn.fetchval("SELECT balance_cents FROM users WHERE tg_id = $1", normalize_tg_id(user_id_str))
                         if int(bal or 0) < stake_cents:
                             low_balance = int(bal or 0)
@@ -262,6 +291,11 @@ async def on_start_unified(m: types.Message, command: Optional[CommandObject] = 
                         await conn.execute("UPDATE games SET black_tg_id = $1, black_token = $3 WHERE match_id = $2", joiner_tg_id, mid, play_token)
                     token = play_token
 
+        except _NeedAck:
+            from app.core import fairplay
+            await m.answer(fairplay.RULES_BOT + "\n\nПримите правила — и откройте ссылку-вызов ещё раз.",
+                           parse_mode="HTML", reply_markup=fairplay.ack_keyboard(f"fp_ack_j_{token}"[:64]))
+            return
         except _NotEnough:
             await m.answer(
                 f"❌ Недостаточно средств для ставки {_to_usd(stake_cents)}. Ваш баланс: {_to_usd(low_balance)}.\n"
@@ -1075,6 +1109,9 @@ async def create_invite(user_id: str, time_code: str, stake_cents: int) -> dict:
     base_sec, inc_sec, time_name = INVITE_TIME_DATA[time_code]
 
     if stake_cents > 0:
+        from app.core import fairplay
+        if not await fairplay.acked(user_id):
+            return {"ok": False, "error": fairplay.ACK_ERROR}
         balance, _ = await get_balance(user_id)
         if balance < stake_cents:
             return {"ok": False, "error": "insufficient_funds", "balance_cents": balance}
@@ -1138,7 +1175,10 @@ async def cb_invite_stake(c: types.CallbackQuery):
 
     if not res["ok"]:
         err = res["error"]
-        if err == "bad_time":
+        if err == "fairplay_ack_required":
+            from app.core import fairplay
+            await c.message.edit_text(fairplay.RULES_BOT, parse_mode="HTML", reply_markup=fairplay.ack_keyboard())
+        elif err == "bad_time":
             await c.message.edit_text("❌ Неверный выбор времени. Попробуйте /invite снова.")
         elif err == "insufficient_funds":
             await c.message.edit_text(
@@ -1518,6 +1558,10 @@ async def start_matchmaking_with_stake(message: types.Message, user: types.User,
         from app.core.rating import calibration_left
         if await calibration_left(user_id_str):
             await message.answer("💵 Игры на деньги открываются после 10 калибровочных партий без ставки.")
+            return
+        from app.core import fairplay
+        if not await fairplay.acked(user_id_str):
+            await message.answer(fairplay.RULES_BOT, parse_mode="HTML", reply_markup=fairplay.ack_keyboard())
             return
 
     async with _MM_LOCK:

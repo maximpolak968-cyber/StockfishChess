@@ -133,6 +133,7 @@ async def api_me(u: TgUser = Depends(current_user)):
         from app.core import rating as rating_mod
         seasonal = await rating_mod.profile(conn, u.id, elo)
         ban_kind = await conn.fetchval("SELECT ban_reason FROM users WHERE tg_id = $1 AND is_banned = 1", u.id)
+        fp_ack = await conn.fetchval("SELECT fairplay_ack_at IS NOT NULL FROM users WHERE tg_id = $1", u.id)
         rows = await conn.fetch(
             """SELECT result, white_tg_id FROM games
                WHERE (white_tg_id=$1 OR black_tg_id=$1) AND COALESCE(is_bot_game, FALSE) = FALSE
@@ -169,6 +170,7 @@ async def api_me(u: TgUser = Depends(current_user)):
                    "min_stake_cents": MIN_STAKE_CENTS, "commission_bps": COMMISSION_BPS},
         "ban": await ban_reason(u.id),
         "ban_kind": ban_kind,   # "cheat" — заблокирован за читы
+        "fairplay_ack": bool(fp_ack),   # правила честной игры приняты (иначе перед игрой на деньги — экран правил)
         "trust": await __import__("app.core.trust", fromlist=["x"]).status(u.id),
         "bot_username": bh.BOT_USERNAME or "",
         "is_admin": bh._is_admin(u.id),
@@ -285,6 +287,9 @@ async def _check_stake(uid: str, stake: int):
         left = await calibration_left(uid)
         if left:
             return fail("calibration_required", played=PLACEMENT_GAMES - left, of=PLACEMENT_GAMES)
+        from app.core import fairplay
+        if not await fairplay.acked(uid):
+            return fail(fairplay.ACK_ERROR)
         top = await trust.max_stake(uid)
         if stake > top:
             return fail("stake_limit", max_cents=top)
@@ -643,6 +648,12 @@ async def api_admin_report_resolve(rid: int, body: ReportResolveIn, a: TgUser = 
 
 class HoldIn(BaseModel):
     action: str   # pay | refund
+
+
+@app.post("/api/app/fairplay/ack")
+async def api_fairplay_ack(u: TgUser = Depends(current_user)):
+    from app.core import fairplay
+    return await fairplay.ack(u.id)
 
 
 @app.get("/api/app/fairplay")

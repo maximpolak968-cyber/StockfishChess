@@ -200,6 +200,10 @@ async def register(tid: int, uid: str) -> dict:
                     return {"ok": False, "error": "not_found"}
                 if t["status"] != "registration":
                     return {"ok": False, "error": "registration_closed"}
+                if int(t["entry_cents"] or 0) > 0:
+                    from app.core import fairplay
+                    if not await fairplay.acked(uid, conn):
+                        return {"ok": False, "error": fairplay.ACK_ERROR}
                 if t["verified_only"]:
                     from app.core import trust
                     if (await trust.status(uid, conn))["badge"] not in ("verified", "admin"):

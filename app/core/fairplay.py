@@ -11,6 +11,7 @@ import os
 from typing import Dict
 
 from app.core.database import db_connect, db_release
+from app.core.config import COMMISSION_BPS
 
 CHANNEL = os.getenv("FAIRPLAY_CHANNEL", "").strip()     # @имя_канала или -100…; бот должен быть админом канала
 POST_WEEKDAY = int(os.getenv("FAIRPLAY_POST_WEEKDAY", "0"))   # 0 — понедельник
@@ -93,3 +94,45 @@ async def loop():
         except Exception as e:
             print(f"[FairPlay] Ошибка недельного поста: {e}")
         await asyncio.sleep(600)
+
+
+# ---------------------------------------------------------------- согласие с правилами перед первой игрой на деньги
+# Игрок один раз подтверждает, что понял правила честной игры. Без этого сервер не пускает
+# ни в одну игру на деньги: поиск, вызов другу и его приём, реванш со ставкой, турнир со взносом.
+
+ACK_ERROR = "fairplay_ack_required"
+
+RULES_BOT = (
+    "🛡 <b>Перед первой игрой на деньги</b>\n\n"
+    "Играйте только сами. Запрещено:\n"
+    "• шахматные движки и подсказки в любом виде;\n"
+    "• помощь другого человека во время партии;\n"
+    "• второй аккаунт и договорные партии.\n\n"
+    "Каждую партию на деньги проверяют движок и античит. Выигрыш может задержаться на проверку.\n\n"
+    "Если поймаем: <b>бан навсегда</b>, выигрыши вернутся соперникам, баланс изымается.\n"
+    f"Комиссия приложения — {COMMISSION_BPS / 100:g}% банка партии.")
+
+
+async def acked(uid: str, conn=None) -> bool:
+    own = conn is None
+    if own:
+        conn = await db_connect()
+    try:
+        return bool(await conn.fetchval("SELECT fairplay_ack_at IS NOT NULL FROM users WHERE tg_id = $1", str(uid)))
+    finally:
+        if own:
+            await db_release(conn)
+
+
+async def ack(uid: str) -> dict:
+    conn = await db_connect()
+    try:
+        await conn.execute("UPDATE users SET fairplay_ack_at = COALESCE(fairplay_ack_at, NOW()) WHERE tg_id = $1", str(uid))
+    finally:
+        await db_release(conn)
+    return {"ok": True}
+
+
+def ack_keyboard(callback: str = "fp_ack"):
+    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Буду играть честно", callback_data=callback)]])

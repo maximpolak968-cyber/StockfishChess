@@ -1082,6 +1082,13 @@ async def ws_game(ws: WebSocket, mid: str,
                             "message": f"Недостаточно средств. Требуется: ${stake_cents/100:.2f}"
                         }))
                         continue
+                    from app.core import fairplay
+                    if not await fairplay.acked(requester_id) or not await fairplay.acked(opponent_id):
+                        await ws.send_text(json.dumps({
+                            "type": "error", "code": fairplay.ACK_ERROR,
+                            "message": "Реванш на деньги — после того, как оба игрока примут правила честной игры (лобби → ставка)"
+                        }))
+                        continue
 
                     if bal_opponent < stake_cents:
                         await ws.send_text(json.dumps({
