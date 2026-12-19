@@ -24,9 +24,11 @@ from app.core.config import (
 
 import os
 
+from app.core.review import cpu_limit, wait_free
+
 # Сколько партий разбирается одновременно: не больше ядер процессора — иначе движки делят одно ядро
 # и каждый считает мельче, а оценка ходов «плывёт» от нагрузки.
-ANALYSIS_WORKER_COUNT = max(1, int(os.getenv("ANALYSIS_WORKERS", "0")) or min(4, os.cpu_count() or 1))
+ANALYSIS_WORKER_COUNT = max(1, int(os.getenv("ANALYSIS_WORKERS", "0")) or min(4, cpu_limit()))
 # Глубина разбора — фиксированное число позиций на ход (а не секунды): результат одинаков
 # при любой нагрузке на сервер. ~250 тыс. ≈ глубина 16–18, хватает для любительских партий.
 ANALYSIS_NODES = int(os.getenv("ANALYSIS_NODES", "250000"))
@@ -102,6 +104,7 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
                 scores_pov.append(-10000 if outcome and outcome.winner is not None else 0)
                 best_moves.append(None); top3s.append(set()); gaps.append(None); lines.append([]); alts.append([])
                 continue
+            await wait_free()      # игрок ждёт разбор на экране — пропускаем его вперёд
             infos = await engine.analyse(b, analysis_limit, multipv=MULTIPV)
             if isinstance(infos, dict):
                 infos = [infos]
@@ -723,7 +726,9 @@ async def queue_stats(conn) -> dict:
 
 async def analysis_worker_pool(bot_instance):
     """Асинхронный воркер."""
-    from app.core import history, puzzle_factory
+    from app.core import history, puzzle_factory, review
+    asyncio.create_task(history.review_worker())      # разборы по просьбе игроков идут отдельно и сразу
+    asyncio.create_task(review.measure())
     print(f"[Analyzer] Пул воркеров ({ANALYSIS_WORKER_COUNT}) запущен, глубина {ANALYSIS_NODES} позиций на ход.")
     try:   # сервер только что запустился — всё «в работе» осталось от прошлого запуска
         conn = await db_connect()
@@ -755,8 +760,8 @@ async def analysis_worker_pool(bot_instance):
                 await asyncio.gather(*tasks)
                 print(f"[Analyzer] Пачка из {len(jobs)} игр обработана.")
                 await asyncio.sleep(1) 
-            elif not await history.work_one():   # основная очередь пуста — разборы по просьбе игроков
-                # и их нет — составляем новые задачи дня, по одной партии за раз
+            else:
+                # основная очередь пуста — составляем новые задачи дня, по одной партии за раз
                 await asyncio.sleep(puzzle_factory.PAUSE if await puzzle_factory.step() else 5)
         except Exception as e:
             print(f"[Analyzer] Ошибка в цикле пула воркеров: {e}")

@@ -1,28 +1,28 @@
 """
 История своих партий и разбор ошибок.
 
-Разбор берётся из той же проверки Stockfish, что и античит: отдельно движок второй раз не запускается.
-Партии, которые проверка пропускает (с ботом, слишком короткие, сыгранные до появления разбора), игрок
-может отправить на разбор сам — они идут в последнюю очередь, когда нет партий на проверку.
+Игрок нажимает «Разобрать» — партию сразу берёт быстрый разбор (review.py), ждать проверку античита не нужно.
+Если проверка успела раньше, показываем её оценки: второй раз движок не запускается.
 
 Игрок видит только свои завершённые партии и только шахматное содержание: оценку, лучший ход, ошибки.
 Ничего из выводов античита (счётчик подозрений, признаки) сюда не попадает.
 """
+import asyncio
 import io
 import json
-import math
+import time
 from typing import Dict, List, Optional
 
 import chess
 import chess.pgn
 
+from app.core.report import MARKS, build, mark_of
 from app.core.database import db_connect, db_release
 
 PAGE = 20
-DAILY_REQUESTS = 10          # столько партий в сутки можно отправить на разбор самому
+DAILY_REQUESTS = 30          # столько партий в сутки можно отправить на разбор самому
 MIN_PLIES = 6                # короче разбирать нечего
-# Потеря шансов на победу за ход, в процентных пунктах (пороги Lichess)
-MARKS = ((15.0, "blunder"), (10.0, "mistake"), (5.0, "inaccuracy"))
+PROGRESS: Dict[str, int] = {}    # готовность разборов, которые идут сейчас, в процентах
 
 
 async def ensure_schema(conn):
@@ -39,10 +39,6 @@ async def ensure_schema(conn):
 
 # ---------------------------------------------------------------- разбор
 
-def mark_of(loss: float) -> Optional[str]:
-    return next((name for lim, name in MARKS if loss >= lim), None)
-
-
 def pack(move_data: List[Dict]) -> List[list]:
     """Из результата анализатора — [оценка до хода глазами ходящего, потеря в сантипешках, лучший ход,
     лучшая линия, ответ соперника на сделанный ход, три лучших хода с оценками]."""
@@ -54,64 +50,13 @@ def _has_lines(data) -> bool:
     return bool(data) and all(len(r) > 3 for r in data)
 
 
-async def save(conn, match_id: str, move_data: List[Dict]) -> None:
+async def save(conn, match_id: str, move_data: List[Dict], asked: bool = False) -> None:
+    """asked — разбор по просьбе игрока. Проверка античита готовый разбор не меняет: игрок его уже видел."""
     await conn.execute(
         """INSERT INTO game_review (match_id, status, data) VALUES ($1, 'done', $2::jsonb)
-           ON CONFLICT (match_id) DO UPDATE SET status = 'done', data = EXCLUDED.data, mined = FALSE""", match_id, json.dumps(pack(move_data)))
-
-
-def accuracy(losses: List[float]) -> Optional[int]:
-    """Точность игры 0–100 % — формула Lichess по средней потере шансов каждого хода."""
-    if not losses:
-        return None
-    xs = [max(0.0, min(100.0, 103.1668 * math.exp(-0.04354 * x) - 3.1669)) for x in losses]
-    return round(sum(xs) / len(xs))
-
-
-def build(pgn: str, data: Optional[List[list]], me: str = "w") -> Dict:
-    """Ходы партии с позициями; если есть разбор — с оценками, ошибками и лучшими ходами."""
-    from app.core import coach
-    from app.core.anticheat_rules import win_chance
-    game = chess.pgn.read_game(io.StringIO(pgn or ""))
-    board = game.board() if game else chess.Board()
-    plies, losses = [], {"w": [], "b": []}
-    counts = {c: {"blunder": 0, "mistake": 0, "inaccuracy": 0} for c in "wb"}
-    for i, mv in enumerate(game.mainline_moves() if game else []):
-        side = "w" if board.turn else "b"
-        p = {"san": board.san(mv), "from": chess.square_name(mv.from_square), "to": chess.square_name(mv.to_square), "side": side}
-        row = data[i] if data and i < len(data) else None
-        if row and row[0] is not None and row[1] is not None:
-            before, win_after = win_chance(row[0]), win_chance(row[0] - row[1])
-            loss = max(0.0, before - win_after)
-            losses[side].append(loss)
-            p["win"] = [round(before), round(win_after)]                    # шансы того, кто ходил: до и после
-            p["white"] = round(win_after if side == "w" else 100 - win_after)   # шансы белых после хода — для шкалы
-            mark = mark_of(loss)
-            if mark:
-                counts[side][mark] += 1
-                p["mark"] = mark
-                best = coach.parse(board, row[2]) if row[2] and row[2] != mv.uci() else None
-                if best:
-                    p["best"] = {"san": board.san(best), "from": row[2][:2], "to": row[2][2:4]}
-                if best and len(row) > 3:
-                    mine, after = side == me, board.copy(stack=False)
-                    after.push(mv)
-                    p["why"] = coach.why_bad(board, mv, row[4], row[3], before, win_after, mine)
-                    threat = coach.stops(board, mv, row[4], best)
-                    p["best_why"] = coach.why_good(board, row[3] or [row[2]], mine, threat)
-                    p["reply"] = coach.view_line(after, row[4], 5)
-                    p["best_line"] = coach.view_line(board, row[3] or [row[2]], 5)
-                    if mine:
-                        p["dests"] = coach.dests(board)
-                        p["hints"] = coach.hints(board, row[3] or [row[2]], False, threat)
-        board.push(mv)
-        p["fen"] = board.fen().split(" ")[0]
-        if board.is_check():
-            p["check"] = chess.square_name(board.king(board.turn))
-        plies.append(p)
-    reviewed = bool(losses["w"] or losses["b"])
-    return {"plies": plies, "reviewed": reviewed,
-            "summary": {c: {"accuracy": accuracy(losses[c]), **counts[c]} for c in "wb"} if reviewed else None}
+           ON CONFLICT (match_id) DO UPDATE SET status = 'done', data = EXCLUDED.data, mined = FALSE
+           WHERE $3 OR game_review.status <> 'done' OR COALESCE(jsonb_array_length(game_review.data->0), 0) < 6""",
+        match_id, json.dumps(pack(move_data)), asked)
 
 
 # ---------------------------------------------------------------- для приложения
@@ -133,9 +78,7 @@ def _review_state(r) -> str:
         return "pending"
     if r["review"] == "done" or r["queued"] == "done":
         return "done"
-    if r["queued"] in ("pending", "processing"):
-        return "pending"
-    return "none"
+    return "none"                # партия ждёт проверку — игроку ждать её незачем, он может разобрать сразу
 
 
 def _card(r, uid: str) -> Dict:
@@ -177,7 +120,8 @@ async def game(uid: str, match_id: str) -> Dict:
     finally:
         await db_release(conn)
     card = _card(r, uid)
-    body = build(r["pgn"], data, card["color"])
+    # много шахматных расчётов: в отдельном потоке, чтобы не тормозить идущие партии
+    body = await asyncio.to_thread(build, r["pgn"], data, card["color"], card["outcome"], r["end_reason"] or "")
     for i in fixed:
         if 0 < i <= len(body["plies"]):
             body["plies"][i - 1]["fixed"] = True
@@ -297,11 +241,71 @@ async def request(uid: str, match_id: str) -> Dict:
                    WHERE game_review.status <> 'processing'""", match_id, uid)
     finally:
         await db_release(conn)
+    _wake_event().set()
     return {"ok": True, "review": "pending"}
 
 
+async def progress(uid: str, match_id: str) -> Dict:
+    """Готовность разбора — приложение спрашивает раз в секунду, поэтому ответ лёгкий."""
+    conn = await db_connect()
+    try:
+        r = await conn.fetchrow(
+            """SELECT r.status, (SELECT COUNT(*) FROM game_review x WHERE x.status IN ('pending', 'processing')
+                                 AND x.match_id <> r.match_id AND x.created_at < r.created_at) AS ahead
+               FROM game_review r JOIN games g ON g.match_id = r.match_id
+               WHERE r.match_id = $2 AND (g.white_tg_id = $1 OR g.black_tg_id = $1)""", uid, match_id)
+    finally:
+        await db_release(conn)
+    if not r:
+        return {"ok": False, "error": "not_found"}
+    return {"ok": True, "status": r["status"], "percent": PROGRESS.get(match_id, 0), "ahead": r["ahead"] if r["status"] == "pending" else 0}
+
+
+_wake: Optional[asyncio.Event] = None
+
+
+def _wake_event() -> asyncio.Event:
+    global _wake
+    if _wake is None:
+        _wake = asyncio.Event()
+    return _wake
+
+
+async def review_worker() -> None:
+    """Разборы по просьбе игроков, по одному, сразу как попросили."""
+    from app.core import review
+    while True:
+        try:
+            _wake_event().clear()
+            t0 = time.monotonic()
+            async with review.foreground():
+                again = await work_one()
+            if again:            # под потоком просьб выплаты всё равно должны двигаться: проверке — столько же времени
+                if await _money_waits():
+                    await asyncio.sleep(time.monotonic() - t0)
+                continue
+        except Exception as e:
+            print(f"[Review] Ошибка воркера: {type(e).__name__}: {e}")
+            await asyncio.sleep(3)
+        try:
+            await asyncio.wait_for(_wake_event().wait(), 20)
+        except asyncio.TimeoutError:
+            pass
+
+
+async def _money_waits() -> bool:
+    conn = await db_connect()
+    try:
+        return await conn.fetchval(
+            """SELECT EXISTS (SELECT 1 FROM analysis_queue q JOIN games g ON g.match_id = q.match_id WHERE q.status IN ('pending', 'processing')
+                              AND (COALESCE(g.stake_cents, 0) > 0 OR g.tournament_id IS NOT NULL))""")
+    finally:
+        await db_release(conn)
+
+
 async def work_one() -> bool:
-    """Разобрать одну партию по просьбе игрока. Вызывает воркер анализа, когда основная очередь пуста."""
+    """Разобрать одну партию по просьбе игрока. False — просьб нет."""
+    from app.core import review
     conn = await db_connect()
     try:
         job = await conn.fetchrow(
@@ -313,17 +317,19 @@ async def work_one() -> bool:
         await db_release(conn)
     if not job:
         return False
-    from app.core import analysis
-    _, _, moves = await analysis.analyze_game_cpl(job["pgn"] or "")
-    conn = await db_connect()
+    mid = job["match_id"]
     try:
-        if moves:
-            await save(conn, job["match_id"], moves)
-        else:
-            await conn.execute("UPDATE game_review SET status = $2 WHERE match_id = $1", job["match_id"],
-                               "pending" if job["attempts"] < 3 else "failed")
+        moves = await review.analyze(job["pgn"] or "", lambda p: PROGRESS.__setitem__(mid, p))
+        conn = await db_connect()
+        try:
+            if moves:
+                await save(conn, mid, moves, asked=True)
+            else:
+                await conn.execute("UPDATE game_review SET status = $2 WHERE match_id = $1", mid, "pending" if job["attempts"] < 3 else "failed")
+        finally:
+            await db_release(conn)
     finally:
-        await db_release(conn)
+        PROGRESS.pop(mid, None)
     return True
 
 

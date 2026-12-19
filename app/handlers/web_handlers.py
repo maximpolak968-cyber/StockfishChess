@@ -127,7 +127,8 @@ async def root():
 @app.get("/health")
 async def health():
     """Health check для мониторинга."""
-    return {"status": "ok", "timestamp": datetime.datetime.now().isoformat()}
+    from app.core.review import SPEED
+    return {"status": "ok", "timestamp": datetime.datetime.now().isoformat(), "engine": SPEED}
 
 @app.get("/api/match_info/{match_id}")
 async def get_match_info(match_id: str):

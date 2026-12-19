@@ -61,7 +61,7 @@
     : (p.elo != null || p.rating != null) ? lvIcon(levelOf(Number(p.elo != null ? p.elo : p.rating))) : '';
   const myBadge = () => state.me && state.me.trust ? state.me.trust.badge : null;
   const ERRORS = {
-    not_admin: 'Нет доступа', adult_required: 'Играть на деньги можно только с 18 лет', terms_required: 'Нужно принять условия игры', game_too_short: 'Партия слишком короткая для разбора', review_limit: 'Сегодня уже 10 разборов — продолжим завтра', puzzle_expired: 'Появились новые задачи', puzzle_locked: 'Сначала пройдите предыдущую задачу', engine_busy: 'Тренер задумался — попробуйте ещё раз', backup_failed: 'Копия не удалась — подробности в логах Render', backup_running: 'Копия уже делается', no_backup_password: 'Не задан BACKUP_PASSWORD', short_backup_password: 'Пароль копии короче 12 символов', bad_league: 'Выберите лигу турнира', tour_min_games: 'Для платного турнира нужно сыграть хотя бы 20 партий с людьми',
+    not_admin: 'Нет доступа', adult_required: 'Играть на деньги можно только с 18 лет', terms_required: 'Нужно принять условия игры', game_too_short: 'Партия слишком короткая для разбора', review_limit: 'Сегодня уже 30 разборов — продолжим завтра', puzzle_expired: 'Появились новые задачи', puzzle_locked: 'Сначала пройдите предыдущую задачу', engine_busy: 'Тренер задумался — попробуйте ещё раз', backup_failed: 'Копия не удалась — подробности в логах Render', backup_running: 'Копия уже делается', no_backup_password: 'Не задан BACKUP_PASSWORD', short_backup_password: 'Пароль копии короче 12 символов', bad_league: 'Выберите лигу турнира', tour_min_games: 'Для платного турнира нужно сыграть хотя бы 20 партий с людьми',
     wrong_league: 'Турнир другой лиги — ваш уровень не подходит', calibration_required: 'На деньги — после 10 калибровочных партий без ставки', bad_level: 'Выберите уровень бота от 1 до 8', stake_limit: 'Ставка больше лимита вашего уровня', need_badge: 'Только для игроков с галочкой ✔',
     wager_required: 'Сначала отыграйте пополнение', withdraw_tx_limit: 'Больше лимита за один вывод', deposit_day_limit: 'Дневной лимит пополнений исчерпан',
     self_limit: 'Сработал ваш личный лимит пополнений', phone_taken: 'Номер уже привязан к другому аккаунту', payment_unavailable: 'Оплата сейчас недоступна, попробуйте позже', too_many_invoices: 'Слишком много неоплаченных счетов — подождите час',
@@ -988,48 +988,85 @@
   $('gamesList').addEventListener('click', (e) => { const b = e.target.closest('[data-mid]'); if (b) { haptic('select'); gv.queue = null; state.game = b.dataset.mid; go('game'); } });
 
   // ---------------------------------------------------------------- разбор партии
-  const MARK = { blunder: ['Зевок', '??'], mistake: ['Ошибка', '?'], inaccuracy: ['Неточность', '?!'] };
-  const gv = { g: null, i: 0, timer: null, mode: '', at: 0, sel: null, over: null, hint: 0, busy: false, queue: null };
+  const MARK = { brilliant: ['Блестящий ход', '!!'], great: ['Сильный ход', '!'], best: ['Лучший ход', '★'], good: ['Хороший ход', '✓'], book: ['Ход по теории', '≡'],
+    inaccuracy: ['Неточность', '?!'], mistake: ['Ошибка', '?'], blunder: ['Зевок', '??'] };
+  const gv = { g: null, i: 0, timer: null, mode: '', at: 0, sel: null, over: null, hint: 0, busy: false, queue: null, wait: null, asked: null, tour: false };
   const drawGv = makeBoard($('gvBoard'), tapGv);
   LOADERS.game = async () => {
     const mid = state.game; if (!mid) { go('games'); return; }
     clearTimeout(gv.timer);
-    if (!gv.g || gv.g.match_id !== mid) { gv.g = null; $('gvHead').textContent = 'Загружаем…'; ['gvNote', 'gvSum', 'gvMoves'].forEach((x) => { $(x).innerHTML = ''; }); $('gvBar').hidden = true; drawGv({ fen: START }); }
+    if (!gv.g || gv.g.match_id !== mid) { gv.g = null; gv.wait = null; gv.tour = false; $('gvHead').textContent = 'Загружаем…'; ['gvNote', 'gvSum', 'gvMoves'].forEach((x) => { $(x).innerHTML = ''; }); $('gvBar').hidden = true; drawGv({ fen: START }); }
     const r = await api('/api/app/games/' + encodeURIComponent(mid));
     if (state.screen !== 'game' || state.game !== mid) return;
     if (!r.ok) { toast(r.error === 'not_found' ? 'Партия не найдена или ещё не закончилась' : errText(r)); go('games'); return; }
     const fresh = !gv.g; gv.g = r;
+    const ready = r.reviewed && !r.old;
     if (fresh) gv.i = r.plies.length;
     const keep = !fresh && gv.mode;                          // игрок уже ищет ход — не сбиваем ему доску
-    if (!keep) renderGame();
+    if (!keep) { renderGame(); if (r.report && (fresh || gv.wait === mid) && !state.gamePly) gvMode('sum'); }
+    if (gv.wait === mid && ready) { gv.wait = null; haptic('ok'); }
+    // Пришли сразу после партии или разбор старый, без объяснений — начинаем без лишнего нажатия
+    if (r.can_request && r.review !== 'pending' && gv.asked !== mid && ((state.gameAsk && !r.reviewed) || r.old)) { gv.asked = mid; askReview(true); }
+    state.gameAsk = false;
     const ply = state.gamePly; state.gamePly = 0;
     if (ply) { showPly(ply); if (canRetry(r.plies[ply - 1])) gvMode('retry'); }
-    if (r.review === 'pending') gv.timer = setTimeout(() => { if (state.screen === 'game' && state.game === mid) LOADERS.game(); }, 5000);
+    if (r.review === 'pending') { gv.wait = mid; waitReview(mid); }
   };
+  async function askReview(quiet) {
+    const mid = gv.g.match_id, ask = $('gvAsk');
+    if (ask) ask.disabled = true;
+    const r = await api(`/api/app/games/${encodeURIComponent(mid)}/review`, {});
+    if (!r.ok) { if (ask) ask.disabled = false; if (!quiet) toast(errText(r)); return; }
+    if (state.screen !== 'game' || state.game !== mid) return;
+    if (!quiet) haptic('ok');
+    gv.wait = mid; gv.g.review = 'pending'; renderGame(); waitReview(mid);
+  }
+  // Полоса готовности: сервер отвечает процентом, как закончит — загружаем партию с разбором
+  async function waitReview(mid) {
+    clearTimeout(gv.timer);
+    const here = () => state.screen === 'game' && state.game === mid;
+    const r = await api(`/api/app/games/${encodeURIComponent(mid)}/review`);
+    if (!here()) return;
+    if (r.ok && r.status === 'done') { LOADERS.game(); return; }
+    if (r.ok && r.status === 'failed') { gv.wait = null; gv.g.review = 'none'; renderGame(); toast('Разобрать не получилось. Попробуйте ещё раз.'); return; }
+    const bar = $('gvProg');
+    if (r.ok && bar) {
+      bar.querySelector('i').style.width = Math.max(4, r.percent) + '%';
+      bar.querySelector('p').textContent = r.ahead ? `Перед вами ещё ${r.ahead} ${plural(r.ahead, 'партия', 'партии', 'партий')}.` : r.percent < 70 ? 'Смотрю каждый ход партии.' : 'Проверяю ошибки глубже.';
+    }
+    gv.timer = setTimeout(() => { if (here()) waitReview(mid); }, 1000);
+  }
   const myErr = (p) => p.mark && p.mark !== 'inaccuracy' && p.side === gv.g.color;
   const canRetry = (p) => !!(p && p.dests);
   function renderGame() {
     const g = gv.g, o = OUTCOME[g.outcome] || [g.outcome, ''];
     $('gvHead').innerHTML = `<b class="${o[1]}">${o[0]}</b> · ${esc(g.opponent)}<small>${esc(g.tc)}${g.stake_cents ? ' · ' + usd(g.stake_cents) : ''} · ${esc(fmtWhen(g.at))} · вы играли ${g.color === 'w' ? 'белыми' : 'чёрными'}</small>`;
-    const S = g.summary;
-    if (S) {
-      const row = (c, name) => `<tr><th>${name}</th><td><b>${S[c].accuracy == null ? '—' : S[c].accuracy + '%'}</b></td><td class="m-inaccuracy">${S[c].inaccuracy}</td><td class="m-mistake">${S[c].mistake}</td><td class="m-blunder">${S[c].blunder}</td></tr>`;
-      const opp = g.color === 'w' ? 'b' : 'w';
-      $('gvSum').innerHTML = `<table class="gv-sum"><thead><tr><th></th><td>точность</td><td>неточности</td><td>ошибки</td><td>зевки</td></tr></thead><tbody>${row(g.color, 'Вы')}${row(opp, 'Соперник')}</tbody></table>`;
-    } else if (g.review === 'pending') $('gvSum').innerHTML = '<div class="adm-queue">♟ Stockfish разбирает партию. Обычно это пара минут — ошибки появятся сами.</div>';
-    else $('gvSum').innerHTML = g.can_request ? '<button class="cta wide" id="gvAsk">Найти ошибки</button>' : '<div class="adm-queue">Партия слишком короткая для разбора.</div>';
-    if (g.old && g.review === 'done') $('gvSum').insertAdjacentHTML('beforeend', '<button class="cta wide" id="gvAsk">Разобрать заново с тренером</button>');
-    const ask = $('gvAsk');
-    if (ask) ask.onclick = async () => {
-      ask.disabled = true;
-      const r = await api(`/api/app/games/${encodeURIComponent(g.match_id)}/review`, {});
-      if (!r.ok) { ask.disabled = false; toast(errText(r)); return; }
-      haptic('ok'); LOADERS.game();
-    };
+    const S = g.summary, opp = g.color === 'w' ? 'b' : 'w', R = g.report;
+    if (g.review === 'pending') $('gvSum').innerHTML = '<div class="gv-prog" id="gvProg"><b>Тренер разбирает партию</b><div><i></i></div><p>Обычно это меньше полуминуты.</p></div>';
+    else if (S) {
+      const kinds = Object.keys(MARK).filter((k) => S.w[k] || S.b[k]);
+      const acc = (x) => (x == null ? '—' : x + '%');
+      $('gvSum').innerHTML = '<div class="label">ШАНСЫ БЕЛЫХ ПО ХОДАМ</div>' + graph(g) +
+        (R && R.moments.length ? `<div class="label">ГЛАВНЫЕ МОМЕНТЫ</div><div class="moms">${R.moments.map((m) => { const p = g.plies[m.ply - 1];
+          return `<button data-i="${m.ply}"><em class="b-${m.cls}">${MARK[m.cls][1]}</em><span>${Math.ceil(m.ply / 2)}${m.ply % 2 ? '.' : '…'} ${fig(p.san)}<small>${p.side === g.color ? 'вы' : 'соперник'} · ${MARK[m.cls][0].toLowerCase()}</small></span></button>`; }).join('')}</div>` : '') +
+        `<table class="gv-sum"><thead><tr><th></th><td>вы</td><td>соперник</td></tr></thead><tbody><tr class="acc"><th>Точность</th><td>${acc(S[g.color].accuracy)}</td><td>${acc(S[opp].accuracy)}</td></tr>` +
+        (R ? R.phases.map((x) => `<tr><th>${esc(x.name)}</th><td>${acc(x.me)}</td><td>${acc(x.foe)}</td></tr>`).join('') : '') +
+        kinds.map((k) => `<tr><th><em class="b-${k}">${MARK[k][1]}</em>${MARK[k][0]}</th><td>${S[g.color][k]}</td><td>${S[opp][k]}</td></tr>`).join('') + '</tbody></table>';
+    } else $('gvSum').innerHTML = g.can_request ? '<button class="cta wide" id="gvAsk">Разобрать партию</button>' : '<div class="adm-queue">Партия слишком короткая для разбора.</div>';
+    if (g.old && g.review === 'done') $('gvSum').insertAdjacentHTML('afterbegin', '<button class="cta wide" id="gvAsk">Разобрать с объяснениями</button>');
+    if ($('gvAsk')) $('gvAsk').onclick = () => askReview();
     $('gvMoves').innerHTML = g.plies.map((p, i) => (i % 2 ? '' : `<span class="n">${i / 2 + 1}.</span>`) +
-      `<button data-i="${i + 1}" class="${p.mark ? 'm-' + p.mark : ''}${p.fixed ? ' fixed' : ''}">${fig(p.san)}${p.mark ? MARK[p.mark][1] : ''}${p.fixed ? '✓' : ''}</button>`).join('');
+      `<button data-i="${i + 1}" class="${p.mark || ['brilliant', 'great'].includes(p.cls) ? 'm-' + p.cls : ''}${p.fixed ? ' fixed' : ''}">${fig(p.san)}${p.mark || ['brilliant', 'great'].includes(p.cls) ? MARK[p.cls][1] : ''}${p.fixed ? '✓' : ''}</button>`).join('');
     errBtn();
     showPly(gv.i);
+  }
+  // График: светлое — шансы белых после каждого хода, точки — ошибки. Касание открывает этот ход.
+  function graph(g) {
+    const n = g.plies.length; let w = 50;
+    const pts = g.plies.map((p, i) => { if (p.white != null) w = p.white; return [((i + 1) / n) * 320, 72 - w * 0.72]; });
+    const dots = g.plies.map((p, i) => (p.mark === 'blunder' || p.mark === 'mistake' ? `<circle class="g-${p.mark}" cx="${pts[i][0].toFixed(1)}" cy="${Math.max(4, Math.min(68, pts[i][1])).toFixed(1)}" r="3.5"/>` : '')).join('');
+    return `<div class="gv-graph" id="gvGraph" role="img" aria-label="Шансы белых по ходам"><svg viewBox="0 0 320 72" preserveAspectRatio="none"><path d="M0 72V36${pts.map((p) => `L${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('')}V72z"/><line class="mid" x1="0" x2="320" y1="36" y2="36"/><line class="cur" y1="0" y2="72"/></svg>` +
+      `<svg class="dots" viewBox="0 0 320 72" preserveAspectRatio="none">${dots}</svg></div>`;
   }
   function errBtn() {
     const g = gv.g, any = g.plies.some(myErr), left = g.plies.some((p) => myErr(p) && !p.fixed);
@@ -1050,6 +1087,8 @@
       $('gvBar').lastElementChild.textContent = `Шансы: белые ${w}% · чёрные ${100 - w}%`;
     }
     $('gvPrev').disabled = $('gvFirst').disabled = !gv.i; $('gvNext').disabled = $('gvLast').disabled = gv.i >= g.plies.length;
+    const gc = document.querySelector('#gvGraph .cur');
+    if (gc) { const x = (gv.i / g.plies.length) * 320; gc.setAttribute('x1', x); gc.setAttribute('x2', x); }
     const list = $('gvMoves'), cur = list.querySelector(`[data-i="${gv.i}"]`);
     list.querySelectorAll('.on').forEach((x) => x.classList.remove('on'));
     if (cur) { cur.classList.add('on'); list.scrollTop = cur.offsetTop - list.offsetTop - list.clientHeight / 2 + 16; }
@@ -1059,6 +1098,12 @@
   function renderPly() {
     const g = gv.g, i = gv.i, p = g.plies[i - 1], flip = g.color === 'b';
     if (!p) { drawGv({ fen: START, flip }); $('gvNote').innerHTML = '<b>Начало партии</b>'; return; }
+    if (gv.mode === 'sum') {
+      drawGv({ fen: p.fen, flip, last: [p.from, p.to], check: p.check });
+      const n = g.report.moments.length;
+      $('gvNote').innerHTML = coach('Итог партии', g.report.text.map(say).join('</p><p>'), '', `<div class="acts"><button class="main" data-a="${n ? 'first' : 'start'}">${n ? 'Разобрать главные моменты' : 'Пройти по ходам'}</button></div>`);
+      return;
+    }
     const before = fenAt(i - 1), mine = p.side === g.color, num = `${Math.ceil(i / 2)}${i % 2 ? '.' : '…'} ${fig(p.san)}`;
     const btn = (a, t, main) => `<button class="${main ? 'main' : ''}" data-a="${a}">${t}</button>`, row = (...b) => `<div class="acts">${b.filter(Boolean).join('')}</div>`;
     const prev = g.plies[i - 2], lastBefore = prev ? [prev.from, prev.to] : [];
@@ -1084,13 +1129,20 @@
         row(btn('done', 'К партии'), best && canRetry(p) && !p.fixed && btn('retry', 'Переходить', 1)));
       return;
     }
-    const spoil = p.best && (!canRetry(p) || p.fixed);      // свою ошибку сначала предлагаем исправить самому
-    drawGv({ fen: p.fen, flip, last: [p.from, p.to], best: p.best && !p.why ? [p.best.from, p.best.to] : [], check: p.check, badge: p.mark ? [p.to, p.mark] : null });
-    if (!p.mark) { $('gvNote').innerHTML = `<b>${num}</b>`; return; }
+    const slips = p.best ? [[p.best.from, p.best.to, 'good']] : [];
+    drawGv({ fen: p.fen, flip, last: [p.from, p.to], check: p.check, arrows: slips, badge: p.cls ? [p.to, p.cls] : null });
+    if (!p.cls) { $('gvNote').innerHTML = `<b>${num}</b>`; return; }
+    const odds = `<small>Шансы ${mine ? 'ваши' : 'соперника'}: ${p.win[0] === p.win[1] ? p.win[1] : p.win[0] + '% → ' + p.win[1]}%</small>`;
+    const k = g.report ? g.report.moments.findIndex((m) => m.ply > i) : -1, next = k >= 0 && btn('next', 'Дальше');
+    if (!p.mark) { $('gvNote').innerHTML = coach(`${num} — ${MARK[p.cls][0].toLowerCase()}`, p.text ? say(p.text) : '', 'm-' + p.cls, odds); return; }
     $('gvNote').innerHTML = coach(`${num} — ${MARK[p.mark][0].toLowerCase()}${p.fixed ? ' · исправлено ✓' : ''}`,
-      (p.why ? say(p.why) : '') + (spoil ? ` Лучше было <b class="mv">${fig(p.best.san)}</b>.` : ''), 'm-' + p.mark,
-      `<small>Шансы ${mine ? 'ваши' : 'соперника'}: ${p.win[0]}% → ${p.win[1]}%</small>` +
-      (p.why ? row(p.reply.length && btn('reply', mine ? 'Угроза' : 'Как наказать'), btn('best', 'Как лучше'), canRetry(p) && btn('retry', 'Переходить', !p.fixed)) : ''));
+      (p.why ? say(p.why) : '') + (p.best ? `</p><p class="better"><b>Как лучше</b>${p.best_why ? say(p.best_why) : `<b class="mv">${fig(p.best.san)}</b>`}` : ''), 'm-' + p.mark, odds +
+      (p.why ? row(p.reply.length && btn('reply', mine ? 'Чем грозит' : 'Как наказать'), btn('best', 'Продолжение'), canRetry(p) && btn('retry', 'Переходить', !p.fixed)) : '') +
+      (gv.tour && next ? row(next) : ''));
+  }
+  function toMoment(after) {
+    const m = gv.g.report.moments.find((x) => x.ply > after);
+    if (m) { gv.tour = true; showPly(m.ply); $('gvHead').scrollIntoView({ block: 'start' }); }
   }
   function gvMode(m) { Object.assign(gv, { mode: m, at: 0, sel: null, over: null }); if (m !== 'retry') gv.hint = 0; renderPly(); }
   async function tapGv(sq) {
@@ -1127,6 +1179,9 @@
     if (a === 'hint') { gv.hint++; gv.sel = null; renderPly(); }
     else if (a === 'done') gvMode('');
     else if (a === 'queue') openMistake(gv.queue);
+    else if (a === 'first') toMoment(0);
+    else if (a === 'next') toMoment(gv.i);
+    else if (a === 'start') showPly(1);
     else gvMode(a);
   });
   // Работа над ошибками: список с экрана тренера, по одной
@@ -1143,8 +1198,13 @@
     let k = at(gv.i); if (k < 0) k = at(0);   // после последней ошибки — снова к первой
     if (k >= 0) { haptic('select'); showPly(k + 1); }
   });
+  $('gvSum').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-i]'), gr = e.target.closest('#gvGraph');
+    if (b) { haptic('select'); gv.tour = true; showPly(+b.dataset.i); $('gvHead').scrollIntoView({ block: 'start' }); }
+    else if (gr) { const x = gr.getBoundingClientRect(); haptic('select'); showPly(Math.max(1, Math.round(((e.clientX - x.left) / x.width) * gv.g.plies.length))); }
+  });
   $('gvMoves').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { haptic('select'); showPly(+b.dataset.i); } });
-  swipe($('gvBoard'), (d) => { if (!gv.mode) showPly(gv.i + d, d > 0); });
+  swipe($('gvBoard'), (d) => { if (!gv.mode || gv.mode === 'sum') showPly(gv.i + d, d > 0); });
   document.addEventListener('keydown', (e) => { if (state.screen === 'game' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) showPly(gv.i + (e.key === 'ArrowRight' ? 1 : -1), true); });
 
   // ---------------------------------------------------------------- решатель: задачи дня и тренировка
@@ -1889,7 +1949,7 @@
     const tm = /^tournament-(\d+)$/.exec(target || '');
     if (tm) { state.tour = +tm[1]; go('tournament'); return; }
     const gm = /^game-([\w-]{1,64})$/.exec(target || '');
-    if (gm) { state.game = gm[1]; go('game'); return; }
+    if (gm) { state.game = gm[1]; state.gameAsk = true; go('game'); return; }
     const deep = { top: 'top', games: 'games', puzzles: 'puzzles', coach: 'coach', wallet: 'wallet', profile: 'profile', style: 'style', bot: 'lobby:1', invite: 'lobby:2',
       admin: me.is_admin ? 'admin' : '' }[target];
     if (deep && state.screen === 'lobby') { const [sc, m] = deep.split(':'); if (m) setMode(+m); go(sc); }

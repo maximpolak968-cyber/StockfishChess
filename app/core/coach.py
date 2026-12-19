@@ -201,6 +201,13 @@ def _moves_word(n: int) -> str:
     return "ход" if n == 1 else "хода" if n < 5 else "ходов"
 
 
+def times(n: int) -> str:
+    return "раза" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "раз"
+
+
+IN_PHASE = {"Дебют": "в дебюте", "Середина игры": "в середине игры", "Эндшпиль": "в эндшпиле"}
+
+
 def _safe(after: chess.Board, sq: int) -> bool:
     """Фигуру, которая только что пришла на sq, не выиграть простым взятием."""
     p = after.piece_at(sq)
@@ -243,6 +250,151 @@ def stops(board: chess.Board, played: chess.Move, reply: List[str], best: chess.
     return san if held or _captured(now, r) != prey else ""
 
 
+CENTER = (chess.D4, chess.E4, chess.D5, chess.E5)
+MEN = (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN)
+
+
+def endgame(b: chess.Board) -> bool:
+    return all(sum(VALUE[t] * len(b.pieces(t, c)) for t in MEN) <= 13 for c in (True, False))
+
+
+def passed(b: chess.Board, sq: int, color: bool) -> bool:
+    f, rk = chess.square_file(sq), chess.square_rank(sq)
+    return not any(abs(chess.square_file(p) - f) <= 1 and (chess.square_rank(p) > rk if color else chess.square_rank(p) < rk)
+                   for p in b.pieces(chess.PAWN, not color))
+
+
+def hanging(b: chess.Board, color: bool) -> Dict[int, int]:
+    """Фигуры этого цвета, которые соперник может выиграть простым взятием."""
+    out = {}
+    for t in MEN:
+        for sq in b.pieces(t, color):
+            foes = [VALUE[b.piece_type_at(a)] for a in b.attackers(not color, sq) if b.piece_type_at(a) != chess.KING or not b.is_attacked_by(color, sq)]
+            if foes and (min(foes) < VALUE[t] or not b.is_attacked_by(color, sq)):
+                out[sq] = VALUE[t]
+    return out
+
+
+def about(board: chess.Board, m: chess.Move, prev: Optional[chess.Move] = None) -> str:
+    """Что делает ход, без оценки: «выводит коня и бьёт по центру». Без точки, подлежащее — сам ход."""
+    me, after = board.turn, board.copy(stack=False)
+    piece, frm, to = board.piece_type_at(m.from_square), m.from_square, m.to_square
+    name, cap, sq = ACC[piece], _captured(board, m), chess.square_name
+    after.push(m)
+    if after.is_checkmate():
+        return "ставит мат"
+    if m.promotion:
+        return f"превращает пешку в {ACC[m.promotion]}"
+    if board.is_castling(m):
+        return "прячет короля и вводит ладью в игру"
+    check = " с шахом" if after.is_check() else ""
+    if cap:
+        guarded = after.is_attacked_by(not me, to)
+        if prev is not None and prev.to_square == to:
+            return f"отыгрывает {ACC[cap]}{check}" if cap != piece or guarded else f"берёт {ACC[cap]} в ответ{check}"
+        if not guarded:
+            return f"забирает {ACC[cap]}{check}"
+        if VALUE[cap] == VALUE[piece] or {cap, piece} == {chess.KNIGHT, chess.BISHOP}:
+            return f"предлагает размен: {name} за {ACC[cap]}{check}"
+        return f"берёт {ACC[cap]}{check}"
+    out = []
+    was, now = hanging(board, me), hanging(after, me)
+    if frm in was and to not in now:
+        out.append(f"уводит {name} из-под удара")
+    else:
+        saved = [x for x in was if x != frm and x not in now]
+        if saved and not board.is_check():
+            out.append(f"защищает {_cell(board, max(saved, key=was.get))}")
+    forks = fork_targets(after, to)
+    hit = _hit(board, after, m)
+    if forks:
+        a, b = sorted(forks, key=lambda t: -VALUE[after.piece_type_at(t)])[:2]
+        out.append(f"нападает сразу на {_cell(after, a)} и {_cell(after, b)}")
+    elif (pin := pinned_by(board, after, m)) is not None:
+        out.append(f"связывает {_cell(after, pin)}")
+    elif hit is not None:
+        out.append(f"нападает на {_cell(after, hit)}")
+    elif check:
+        out.append("даёт шах")
+    if board.is_check() and not out:
+        return "уводит короля от шаха" if piece == chess.KING else "закрывает короля от шаха"
+    back, early = chess.square_rank(frm) == (0 if me else 7), board.fullmove_number <= 14
+    if len(out) < 2 and piece in (chess.KNIGHT, chess.BISHOP) and back and early:
+        hits = [c for c in CENTER if c in after.attacks(to)]
+        out.append(f"выводит {name} в игру" + (" и держит центр" if hits and not out else ""))
+    if not out:
+        f = chess.square_file(to)
+        if piece == chess.PAWN:
+            rank = chess.square_rank(to) if me else 7 - chess.square_rank(to)
+            if passed(after, to, me) and rank >= 3:
+                left = 7 - rank
+                out.append(f"двигает проходную пешку: до превращения {left} {_moves_word(left)}")
+            elif to in CENTER:
+                out.append("занимает центр пешкой")
+            elif any(c in after.attacks(to) for c in CENTER) and early:
+                out.append("пешкой борется за центр")
+            elif any(after.piece_type_at(t) == chess.PAWN and after.color_at(t) != me for t in after.attacks(to)):
+                out.append("подрывает пешки соперника")
+            elif back is False and abs(chess.square_file(after.king(me)) - f) <= 1 and abs(chess.square_rank(after.king(me)) - chess.square_rank(to)) <= 2:
+                out.append("даёт королю отдушину")
+            else:
+                out.append("занимает пространство пешкой")
+        elif piece == chess.ROOK and not any(chess.square_file(p) == f for p in after.pieces(chess.PAWN, me)) and chess.square_file(frm) != f:
+            full = not any(chess.square_file(p) == f for p in after.pieces(chess.PAWN, not me))
+            out.append(f"ставит ладью на {'открытую' if full else 'полуоткрытую'} линию {'abcdefgh'[f]}")
+        elif piece == chess.KING:
+            mid = lambda x: min(chess.square_distance(x, c) for c in CENTER)
+            out.append("ведёт короля ближе к центру, в эндшпиле он сильная фигура" if endgame(board) and mid(to) < mid(frm) else "переводит короля")
+        elif any(after.piece_type_at(t) == piece and after.color_at(t) != me for t in after.attacks(to)) and after.is_attacked_by(me, to):
+            out.append(f"предлагает разменять {'ферзей' if piece == chess.QUEEN else 'ладьи' if piece == chess.ROOK else 'слонов' if piece == chess.BISHOP else 'коней'}")
+        elif piece in (chess.KNIGHT, chess.BISHOP) and to in CENTER:
+            out.append(f"ставит {name} в центр")
+        elif len(after.attacks(to)) >= len(board.attacks(frm)) + 3:
+            out.append(f"делает {name} активнее: больше полей под боем")
+        else:
+            out.append(f"переводит {name} на {sq(to)}")
+    return " и ".join(out[:2])
+
+
+DULL = ("переводит", "занимает пространство", "делает", "поддерживает", "ставит", "пешкой борется", "двигает")
+
+
+def threatens(after: chess.Board) -> str:
+    """Чем грозит только что сделанный ход, если соперник его не заметит: мат или вилка следующим ходом."""
+    if after.is_check():
+        return ""
+    b = after.copy(stack=False)
+    b.push(chess.Move.null())
+    fork = ""
+    for m in b.legal_moves:
+        c = b.copy(stack=False)
+        c.push(m)
+        if c.is_checkmate():
+            return f"грозит матом {{{b.san(m)}}}"
+        if not fork and b.piece_type_at(m.from_square) != chess.KING and _safe(c, m.to_square) and fork_targets(c, m.to_square):
+            fork = f"грозит вилкой {{{b.san(m)}}}"
+    return fork
+
+
+def idea(board: chess.Board, line: List[str], prev: Optional[chess.Move] = None) -> str:
+    """Что делает первый ход линии, а если он спокойный — ради чего: куда фигуры пойдут дальше."""
+    moves = line_moves(board, line)
+    if not moves:
+        return ""
+    text = about(board, moves[0], prev)
+    if text.startswith(DULL) and " и " not in text and len(moves) >= 3:
+        b = board.copy(stack=False)
+        b.push(moves[0])
+        danger = threatens(b)
+        if danger:
+            return f"{text} и {danger}"
+        b.push(moves[1])
+        nxt = about(b, moves[2], moves[1])
+        if not nxt.startswith(DULL) and not nxt.startswith(("отыгрывает", "берёт", "уводит короля", "закрывает", "предлагает размен:")):
+            text += f". Дальше возможно {{{b.san(moves[2])}}}: {nxt}"
+    return text
+
+
 def why_good(board: chess.Board, line: List[str], mine: bool = True, threat: str = "", only: bool = False) -> str:
     """Чем хорош первый ход линии. threat — ход соперника, которому он мешает (stops);
     only — задача: другие ходы заведомо намного слабее."""
@@ -260,6 +412,8 @@ def why_good(board: chess.Board, line: List[str], mine: bool = True, threat: str
     if end.is_checkmate() and end.turn != me:
         n = (len(moves) + 1) // 2
         return f"{{{san}}} ведёт к мату в {n} {_moves_word(n)}: от угроз королю не уйти."
+    if threat.endswith("#"):
+        return f"{{{san}}} спасает от мата {{{threat}}}."
     lost, won, net = exchange(board, moves, me)
     gain = _loss_words(won, lost) if net >= 1 else ""      # то же самое, глазами соперника
     if gain and any(x.promotion for x in moves[2::2]):
@@ -305,19 +459,39 @@ def why_good(board: chess.Board, line: List[str], mine: bool = True, threat: str
         return f"{{{san}}} — единственный ход, который выигрывает. Любой другой отпускает соперника."
     if after.is_check():
         return f"{{{san}}} — шах, и инициатива остаётся у {'вас' if mine else 'соперника'}."
-    return f"{{{san}}} держит позицию крепче всего."
+    return f"{{{san}}} {idea(board, line)}."
 
 
 def why_bad(board: chess.Board, played: chess.Move, reply: List[str], best: List[str],
             win_before: Optional[float] = None, win_after: Optional[float] = None, mine: bool = True) -> str:
-    """Чем плох сделанный ход: что ответит соперник и что упущено."""
+    return bad(board, played, reply, best, win_before, win_after, mine)[1]
+
+
+def seen_before(board: chess.Board, reply: chess.Move, after: chess.Board, played: chess.Move) -> bool:
+    """Ответ соперника был угрозой ещё до хода: игрок её не заметил, а не создал."""
+    if board.is_check() or played.from_square == reply.to_square or played.to_square == reply.to_square:
+        return False
+    b = board.copy(stack=False)
+    b.push(chess.Move.null())
+    if reply not in b.legal_moves or _captured(b, reply) != _captured(after, reply):
+        return False
+    prey = _captured(b, reply)
+    if prey is None:
+        b.push(reply)
+        return b.is_checkmate()
+    return VALUE[b.piece_type_at(reply.from_square)] < VALUE[prey] or not b.is_attacked_by(board.turn, reply.to_square)
+
+
+def bad(board: chess.Board, played: chess.Move, reply: List[str], best: List[str],
+        win_before: Optional[float] = None, win_after: Optional[float] = None, mine: bool = True) -> Tuple[str, str]:
+    """Чем плох сделанный ход: вид ошибки (для итога партии) и объяснение — что ответит соперник и что упущено."""
     me, after = board.turn, board.copy(stack=False)
     after.push(played)
     moves = line_moves(after, reply)
     you, foe = ("вы", "соперник") if mine else ("соперник", "вы")
     lose, miss = ("теряете", "упустили") if mine else ("теряет", "упустил")
     if after.is_stalemate():
-        return "Это пат: ходов нет, партия закончилась вничью."
+        return "stalemate", "Это пат: ходов нет, партия закончилась вничью."
     best_moves = line_moves(board, best)
     best_end = board.copy(stack=False)
     for x in best_moves:
@@ -325,44 +499,51 @@ def why_bad(board: chess.Board, played: chess.Move, reply: List[str], best: List
     had_mate = best_end.is_checkmate() and best_end.turn != me
     if moves:
         r = moves[0]
+        old = seen_before(board, r, after, played)
+        warn = (" Эта угроза стояла на доске ещё до вашего хода." if mine else " Угроза стояла на доске ещё до этого хода.") if old else ""
         san, end = after.san(r), after.copy(stack=False)
         for x in moves:
             end.push(x)
         if end.is_checkmate() and end.turn == me:
             n = (len(moves) + 1) // 2
-            return (f"Теперь {foe} {'ставит' if mine else 'ставите'} мат: {{{san}}}." if n == 1
+            return "mated", (f"Теперь {foe} {'ставит' if mine else 'ставите'} мат: {{{san}}}." + warn if n == 1
                     else f"Теперь {foe} {'ставит' if mine else 'ставите'} мат в {n} {_moves_word(n)}, начиная с {{{san}}}.")
         if had_mate:
             n = (len(best_moves) + 1) // 2
-            return f"{you.capitalize()} {miss} мат в {n} {_moves_word(n)}."
+            return "missed_mate", f"{you.capitalize()} {miss} мат в {n} {_moves_word(n)}."
         # Итог считаем вместе с самим ходом: если он что-то взял, это уже в плюсе
         lost, won, net = exchange(board, [played] + moves, me)
         _, _, best_net = exchange(board, best_moves, me)
         what = _loss_words(lost, won)
         if net <= -1 and any(x.promotion for x in moves[0::2]):
-            return f"После {{{san}}} {foe} {'проводит' if mine else 'проводите'} пешку в ферзи."
+            return "promotion", f"После {{{san}}} {foe} {'проводит' if mine else 'проводите'} пешку в ферзи."
         if net <= -1 and what:
             b2 = after.copy(stack=False)
             b2.push(r)
             forks = fork_targets(b2, r.to_square)
             if forks and not after.is_capture(r):
-                return f"Ответ {{{san}}} — вилка, и {you} {lose} {what}."
+                return "fork", f"Ответ {{{san}}} — вилка, и {you} {lose} {what}."
             if after.is_capture(r) and _captured(after, r) == max(lost, key=VALUE.get):
                 free = not after.is_attacked_by(me, r.to_square) and not what.startswith("материал") and " за " not in what
-                return f"После {{{san}}} {you} {lose} {what}" + (": защиты не было." if free else ".")
-            return f"После {{{san}}} {you} {lose} {what}."
-        if best_net - net >= 2 and (win_after is None or win_after >= 35):
+                return "threat" if old else "hang", f"После {{{san}}} {you} {lose} {what}" + (": защиты не было." if free else ".") + warn
+            return "hang", f"После {{{san}}} {you} {lose} {what}."
+        if best_net - net >= 1 and best_net >= 1:
             _, w, _ = exchange(board, best_moves, me)
-            return f"{you.capitalize()} {miss} шанс выиграть материал."
+            got = _loss_words(*reversed(exchange(board, best_moves, me)[:2]))
+            return "missed_win", f"{you.capitalize()} {miss} шанс выиграть {got if got and ' за ' not in got else 'материал'}."
     elif had_mate:
-        return f"{you.capitalize()} {miss} мат."
-    tail = f" Сильный ответ — {{{after.san(moves[0])}}}." if moves else ""
+        return "missed_mate", f"{you.capitalize()} {miss} мат."
+    tail = f" Сильный ответ — {{{after.san(moves[0])}}}: {idea(after, reply, played)}." if moves else ""
+    if board.is_castling(played) is False and board.has_castling_rights(me) and not after.has_castling_rights(me):
+        tail = " Король теряет право на рокировку." + tail
     if win_before is not None and win_after is not None:
-        if win_before >= 70 and win_after >= 45:
-            return f"Ход отдаёт большую часть перевеса.{tail}"
+        if win_before >= 65 and win_after >= 45:
+            return "weak", f"Ход отдаёт {'большую часть' if win_before - win_after >= 15 else 'часть'} перевеса.{tail}"
+        if win_before < 40:
+            return "weak", f"Позиция и так была трудной, а теперь стала ещё хуже.{tail}"
         if win_after < 30:
-            return f"После этого позиция становится тяжёлой.{tail}"
-    return f"Ход ослабляет позицию.{tail}"
+            return "weak", f"После этого позиция становится тяжёлой.{tail}"
+    return "weak", f"Ход ослабляет позицию.{tail}"
 
 
 def hints(board: chess.Board, line: List[str], mate: bool = False, threat: str = "") -> List[dict]:

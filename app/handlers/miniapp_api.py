@@ -701,6 +701,12 @@ async def api_game(match_id: str, u: TgUser = Depends(current_user)):
     return _out(await history.game(u.id, match_id))
 
 
+@app.get("/api/app/games/{match_id}/review")
+async def api_game_progress(match_id: str, u: TgUser = Depends(current_user)):
+    from app.core import history
+    return _out(await history.progress(u.id, match_id))
+
+
 @app.post("/api/app/games/{match_id}/review")
 async def api_game_review(match_id: str, u: TgUser = Depends(current_user)):
     from app.core import history

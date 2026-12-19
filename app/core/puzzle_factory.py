@@ -21,6 +21,7 @@ import chess
 import chess.engine
 
 from app.core import coach
+from app.core.review import wait_free
 from app.core.anticheat_rules import win_chance
 from app.core.database import db_connect, db_release
 
@@ -68,6 +69,7 @@ async def solve(engine, fen: str, last: str) -> Optional[dict]:
     mate = False
     limit = chess.engine.Limit(nodes=SOLVE_NODES)
     while len(line) < MAX_PLIES:
+        await wait_free()
         infos = await engine.analyse(board, limit, multipv=2)
         best, s1 = infos[0]["pv"][0], _cp(infos[0])
         if len(infos) > 1:
@@ -136,6 +138,7 @@ async def self_play(engine, rnd: random.Random) -> List[Tuple[str, str]]:
     board, out, prev = chess.Board(), [], None
     limit = chess.engine.Limit(nodes=6000)
     while not board.is_game_over() and board.ply() < 90:
+        await wait_free()
         infos = await engine.analyse(board, limit, multipv=5)
         scores = [_cp(i) for i in infos]
         if prev and board.ply() >= 10 and len(infos) > 1 and scores[0] >= 150 and scores[0] - scores[1] >= 150 and board.legal_moves.count() > 3:
