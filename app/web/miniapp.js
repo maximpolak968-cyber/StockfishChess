@@ -1646,6 +1646,7 @@
   }
 
   // ---------------------------------------------------------------- старт
+  const skipSplash = () => { if (window.ChessSplash) window.ChessSplash.skip(); };
   async function boot() {
     if (tg) {
       tg.ready();
@@ -1666,10 +1667,11 @@
     go('lobby');
     const me = await loadMe();
     if (!me) return;
+    if (me.ban) skipSplash();
     if (me.ban) toast(me.ban_kind === 'cheat' ? 'Аккаунт заблокирован за нечестную игру' : 'Доступ к играм ограничен');
     // Вернулись в приложение во время поиска — продолжаем с того же места
     const st = await api('/api/app/search/status');
-    if (st.ok && (st.state === 'queued' || st.state === 'found')) { state.searchStarted = Date.now(); go('search'); applyStatus(st); }
+    if (st.ok && (st.state === 'queued' || st.state === 'found')) { skipSplash(); state.searchStarted = Date.now(); go('search'); applyStatus(st); }
     const startParam = tg.initDataUnsafe && tg.initDataUnsafe.start_param;
     // Экран из ссылки: t.me/бот?startapp=wallet или кнопка бота …/app#admin
     const target = startParam || location.hash.slice(1);

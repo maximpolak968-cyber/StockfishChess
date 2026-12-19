@@ -44,7 +44,10 @@
   // Заголовок: контроль времени из /api/match_info
   const mid = new URLSearchParams(location.search).get('mid');
   const TC_NAME = (base) => (base <= 60 ? 'Пуля' : base <= 300 ? 'Блиц' : base <= 900 ? 'Рапид' : 'Классика');
+  // Пока партия идёт, заставка в приложении не показывается (splash.js)
+  const inGame = (v) => { try { v ? localStorage.setItem('in_game', v) : localStorage.removeItem('in_game'); } catch (e) { /* нет хранилища */ } };
   if (mid) {
+    inGame(Date.now());
     fetch(`/api/match_info/${encodeURIComponent(mid)}`).then((r) => r.json()).then((info) => {
       if (!info || !info.success) return;
       const tc = `${Math.round(info.base_sec / 60)}+${info.inc_sec || 0}`;
@@ -111,6 +114,7 @@
 
   let endSounded = false;   // «ended» приходит дважды, звук — один раз
   function onEnded(msg, ctx) {
+    inGame(0);
     const o = outcome(msg, ctx);
     const T = { win: ['Победа', '♚', 'win'], loss: ['Поражение', '♚', 'loss'], draw: ['Ничья', '♝', 'draw'],
       aborted: ['Отменена', '♟︎', 'draw'], neutral: ['Партия окончена', '♛', 'draw'] }[o];
