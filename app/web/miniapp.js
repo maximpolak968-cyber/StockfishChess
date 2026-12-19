@@ -61,7 +61,7 @@
     : (p.elo != null || p.rating != null) ? lvIcon(levelOf(Number(p.elo != null ? p.elo : p.rating))) : '';
   const myBadge = () => state.me && state.me.trust ? state.me.trust.badge : null;
   const ERRORS = {
-    not_admin: 'Нет доступа', adult_required: 'Играть на деньги можно только с 18 лет', terms_required: 'Нужно принять условия игры', game_too_short: 'Партия слишком короткая для разбора', review_limit: 'Сегодня уже 10 разборов — продолжим завтра', puzzle_expired: 'Появились новые задачи', backup_failed: 'Копия не удалась — подробности в логах Render', backup_running: 'Копия уже делается', no_backup_password: 'Не задан BACKUP_PASSWORD', short_backup_password: 'Пароль копии короче 12 символов', bad_league: 'Выберите лигу турнира', tour_min_games: 'Для платного турнира нужно сыграть хотя бы 20 партий с людьми',
+    not_admin: 'Нет доступа', adult_required: 'Играть на деньги можно только с 18 лет', terms_required: 'Нужно принять условия игры', game_too_short: 'Партия слишком короткая для разбора', review_limit: 'Сегодня уже 10 разборов — продолжим завтра', puzzle_expired: 'Появились новые задачи', puzzle_locked: 'Сначала пройдите предыдущую задачу', engine_busy: 'Тренер задумался — попробуйте ещё раз', backup_failed: 'Копия не удалась — подробности в логах Render', backup_running: 'Копия уже делается', no_backup_password: 'Не задан BACKUP_PASSWORD', short_backup_password: 'Пароль копии короче 12 символов', bad_league: 'Выберите лигу турнира', tour_min_games: 'Для платного турнира нужно сыграть хотя бы 20 партий с людьми',
     wrong_league: 'Турнир другой лиги — ваш уровень не подходит', calibration_required: 'На деньги — после 10 калибровочных партий без ставки', bad_level: 'Выберите уровень бота от 1 до 8', stake_limit: 'Ставка больше лимита вашего уровня', need_badge: 'Только для игроков с галочкой ✔',
     wager_required: 'Сначала отыграйте пополнение', withdraw_tx_limit: 'Больше лимита за один вывод', deposit_day_limit: 'Дневной лимит пополнений исчерпан',
     self_limit: 'Сработал ваш личный лимит пополнений', phone_taken: 'Номер уже привязан к другому аккаунту', payment_unavailable: 'Оплата сейчас недоступна, попробуйте позже', too_many_invoices: 'Слишком много неоплаченных счетов — подождите час',
@@ -89,7 +89,7 @@
   const state = { me: null, screen: 'lobby', mode: 0, opt: [1, 1, 1], stake: [0, 0, 0], customStake: [0, 0, 0] };
 
   // ---------------------------------------------------------------- навигация
-  const TITLES = { lobby: '', search: '', top: 'Рейтинг игроков', wallet: 'Кошелёк', profile: 'Профиль', style: 'Оформление фигур', admin: 'Админ', tournaments: 'Турниры', tournament: 'Турнир', games: 'Мои партии', game: 'Разбор партии', puzzles: 'Задачи дня', outside: 'Шахматы' };
+  const TITLES = { lobby: '', search: '', top: 'Рейтинг игроков', wallet: 'Кошелёк', profile: 'Профиль', style: 'Оформление фигур', admin: 'Админ', tournaments: 'Турниры', tournament: 'Турнир', games: 'Мои партии', game: 'Разбор партии', puzzles: 'Задачи дня', coach: 'Тренер', train: 'Тренировка', outside: 'Шахматы' };
   const LOADERS = {};
   function go(screen) {
     if (screen !== 'search') stopPolling();
@@ -909,7 +909,7 @@
   // Рисует позицию по FEN; правила проверяет сервер. Клетки создаются один раз, меняется только содержимое.
   function makeBoard(el, onTap) {
     const FILES = 'abcdefgh', cells = {};
-    let flip = null;
+    let flip = null, svg = null;
     function build(f) {
       flip = f; el.innerHTML = '';
       for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
@@ -920,7 +920,15 @@
         if (r === 7) d.dataset.f = FILES[file];
         el.appendChild(d); cells[sq] = d; d._p = undefined;
       }
+      el.insertAdjacentHTML('beforeend', '<svg class="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg>');
+      svg = el.lastElementChild;
     }
+    const at = (sq) => { const f = FILES.indexOf(sq[0]), r = +sq[1]; return flip ? [7.5 - f, r - 0.5] : [f + 0.5, 8.5 - r]; };
+    const arrow = ([a, b, cls]) => {
+      const [x1, y1] = at(a), [x2, y2] = at(b), n = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / n, uy = (y2 - y1) / n;
+      const p = (k, w) => `${(x2 - ux * k - uy * w).toFixed(2)},${(y2 - uy * k + ux * w).toFixed(2)}`;
+      return `<g class="${cls}"><line x1="${x1 + ux * 0.3}" y1="${y1 + uy * 0.3}" x2="${x2 - ux * 0.5}" y2="${y2 - uy * 0.5}"/><polygon points="${p(0.12, 0)} ${p(0.55, 0.27)} ${p(0.55, -0.27)}"/></g>`;
+    };
     if (onTap) el.addEventListener('click', (e) => { const d = e.target.closest('.c'); if (d) onTap(d.dataset.sq); });
     const pieces = (fen) => {
       const map = {};
@@ -936,12 +944,24 @@
         if (d._p !== p) { d._p = p; d.innerHTML = p ? `<img draggable="false" alt="" src="/web/static/img/${p === p.toUpperCase() ? 'w' : 'b'}${p.toUpperCase()}.svg">` : ''; }
         d.classList.toggle('last', last.includes(sq)); d.classList.toggle('best', best.includes(sq)); d.classList.toggle('sel', v.sel === sq);
         d.classList.toggle('to', to.includes(sq)); d.classList.toggle('chk', v.check === sq);
+        const b = v.badge && v.badge[0] === sq ? v.badge[1] : '';
+        if (b) d.dataset.b = b; else delete d.dataset.b;
       }
+      svg.innerHTML = (v.arrows || []).map(arrow).join('');
     };
   }
   const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
   // Запись хода фигурками вместо латинских букв: Nf3 → ♞f3
   const fig = (san) => esc(san).replace(/^[KQRBN]/, (c) => ({ K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞' }[c]) + '\uFE0E').replace(/=([QRBN])/, (_, c) => '=' + ({ Q: '♛', R: '♜', B: '♝', N: '♞' }[c]) + '\uFE0E');
+  // Текст тренера: ходы приходят в фигурных скобках — {Nf3}
+  const say = (t) => esc(t).replace(/\{([^{}]+)\}/g, (_, m) => `<b class="mv">${fig(m)}</b>`);
+  const OWL = '<svg class="owl" viewBox="0 0 64 64" aria-hidden="true"><path d="M14 10 24 17a22 22 0 0 1 16 0l10-7c2 6 1 10 0 13 2 4 3 8 3 13 0 14-9 23-21 23S11 50 11 36c0-5 1-9 3-13-1-3-2-7 0-13z" fill="#6E6BD8"/>' +
+    '<path d="M32 58c-7 0-12-6-12-14 0-7 5-11 12-11s12 4 12 11c0 8-5 14-12 14z" fill="#C9C7FF"/><path d="M26 45l2 2 2-2m4 0 2 2 2-2m-8 6 2 2 2-2" fill="none" stroke="#6E6BD8" stroke-width="1.6" stroke-linecap="round"/>' +
+    '<circle cx="23" cy="28" r="8.5" fill="#F6F5FF"/><circle cx="41" cy="28" r="8.5" fill="#F6F5FF"/><circle cx="24" cy="28.5" r="3.8" fill="#13111F"/><circle cx="40" cy="28.5" r="3.8" fill="#13111F"/>' +
+    '<circle cx="25.4" cy="27" r="1.2" fill="#fff"/><circle cx="41.4" cy="27" r="1.2" fill="#fff"/><g fill="none" stroke="#F2CF63" stroke-width="2"><circle cx="23" cy="28" r="9.3"/><circle cx="41" cy="28" r="9.3"/></g>' +
+    '<path d="M32 32l-3.2 3.5L32 41l3.2-5.5z" fill="#FFB36B"/></svg>';
+  const coach = (title, text, cls, extra) => `<div class="coach">${OWL}<div class="bub">${title ? `<b class="${cls || ''}">${title}</b>` : ''}${text ? `<p>${text}</p>` : ''}${extra || ''}</div></div>`;
+  const chips = (line, at) => `<div class="chips">${line.map((m, i) => `<button class="pz-m${i + 1 === at ? ' on' : ''}" data-at="${i + 1}">${fig(m.san)}</button>`).join('')}</div>`;
   const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
 
   // ---------------------------------------------------------------- мои партии
@@ -965,12 +985,12 @@
     }).join('');
   }
   $('gamesMore').addEventListener('click', async () => { gl.page++; $('gamesMore').disabled = true; await loadGames(false); $('gamesMore').disabled = false; });
-  $('gamesList').addEventListener('click', (e) => { const b = e.target.closest('[data-mid]'); if (b) { haptic('select'); state.game = b.dataset.mid; go('game'); } });
+  $('gamesList').addEventListener('click', (e) => { const b = e.target.closest('[data-mid]'); if (b) { haptic('select'); gv.queue = null; state.game = b.dataset.mid; go('game'); } });
 
   // ---------------------------------------------------------------- разбор партии
   const MARK = { blunder: ['Зевок', '??'], mistake: ['Ошибка', '?'], inaccuracy: ['Неточность', '?!'] };
-  const gv = { g: null, i: 0, best: false, timer: null };
-  const drawGv = makeBoard($('gvBoard'));
+  const gv = { g: null, i: 0, timer: null, mode: '', at: 0, sel: null, over: null, hint: 0, busy: false, queue: null };
+  const drawGv = makeBoard($('gvBoard'), tapGv);
   LOADERS.game = async () => {
     const mid = state.game; if (!mid) { go('games'); return; }
     clearTimeout(gv.timer);
@@ -980,10 +1000,14 @@
     if (!r.ok) { toast(r.error === 'not_found' ? 'Партия не найдена или ещё не закончилась' : errText(r)); go('games'); return; }
     const fresh = !gv.g; gv.g = r;
     if (fresh) gv.i = r.plies.length;
-    renderGame();
+    const keep = !fresh && gv.mode;                          // игрок уже ищет ход — не сбиваем ему доску
+    if (!keep) renderGame();
+    const ply = state.gamePly; state.gamePly = 0;
+    if (ply) { showPly(ply); if (canRetry(r.plies[ply - 1])) gvMode('retry'); }
     if (r.review === 'pending') gv.timer = setTimeout(() => { if (state.screen === 'game' && state.game === mid) LOADERS.game(); }, 5000);
   };
   const myErr = (p) => p.mark && p.mark !== 'inaccuracy' && p.side === gv.g.color;
+  const canRetry = (p) => !!(p && p.dests);
   function renderGame() {
     const g = gv.g, o = OUTCOME[g.outcome] || [g.outcome, ''];
     $('gvHead').innerHTML = `<b class="${o[1]}">${o[0]}</b> · ${esc(g.opponent)}<small>${esc(g.tc)}${g.stake_cents ? ' · ' + usd(g.stake_cents) : ''} · ${esc(fmtWhen(g.at))} · вы играли ${g.color === 'w' ? 'белыми' : 'чёрными'}</small>`;
@@ -994,6 +1018,7 @@
       $('gvSum').innerHTML = `<table class="gv-sum"><thead><tr><th></th><td>точность</td><td>неточности</td><td>ошибки</td><td>зевки</td></tr></thead><tbody>${row(g.color, 'Вы')}${row(opp, 'Соперник')}</tbody></table>`;
     } else if (g.review === 'pending') $('gvSum').innerHTML = '<div class="adm-queue">♟ Stockfish разбирает партию. Обычно это пара минут — ошибки появятся сами.</div>';
     else $('gvSum').innerHTML = g.can_request ? '<button class="cta wide" id="gvAsk">Найти ошибки</button>' : '<div class="adm-queue">Партия слишком короткая для разбора.</div>';
+    if (g.old && g.review === 'done') $('gvSum').insertAdjacentHTML('beforeend', '<button class="cta wide" id="gvAsk">Разобрать заново с тренером</button>');
     const ask = $('gvAsk');
     if (ask) ask.onclick = async () => {
       ask.disabled = true;
@@ -1002,116 +1027,300 @@
       haptic('ok'); LOADERS.game();
     };
     $('gvMoves').innerHTML = g.plies.map((p, i) => (i % 2 ? '' : `<span class="n">${i / 2 + 1}.</span>`) +
-      `<button data-i="${i + 1}" class="${p.mark ? 'm-' + p.mark : ''}">${fig(p.san)}${p.mark ? MARK[p.mark][1] : ''}</button>`).join('');
-    $('gvNextErr').disabled = !g.plies.some(myErr);
-    $('gvNextErr').textContent = S && !g.plies.some(myErr) ? 'У вас нет ошибок' : 'Следующая ошибка';
+      `<button data-i="${i + 1}" class="${p.mark ? 'm-' + p.mark : ''}${p.fixed ? ' fixed' : ''}">${fig(p.san)}${p.mark ? MARK[p.mark][1] : ''}${p.fixed ? '✓' : ''}</button>`).join('');
+    errBtn();
     showPly(gv.i);
   }
+  function errBtn() {
+    const g = gv.g, any = g.plies.some(myErr), left = g.plies.some((p) => myErr(p) && !p.fixed);
+    $('gvNextErr').disabled = !any;
+    $('gvNextErr').textContent = g.reviewed && !any ? 'У вас нет ошибок' : any && !left ? 'Всё исправлено' : 'Следующая ошибка';
+  }
+  const fenAt = (i) => (i > 0 ? gv.g.plies[i - 1].fen : START);
   function showPly(i, sound) {
     const g = gv.g; if (!g) return;
     const prev = gv.i; gv.i = Math.max(0, Math.min(g.plies.length, i));
-    const p = g.plies[gv.i - 1], fen = p ? p.fen : START;
-    drawGv({ fen, flip: g.color === 'b', last: p ? [p.from, p.to] : [], best: p && p.best ? [p.best.from, p.best.to] : [], check: p && p.check });
-    if (sound && gv.i === prev + 1 && window.ChessSound) window.ChessSound.forMove(gv.i > 1 ? g.plies[gv.i - 2].fen : START, fen, !!p.check);
+    Object.assign(gv, { mode: '', at: 0, sel: null, over: null, hint: 0 });
+    const p = g.plies[gv.i - 1];
+    if (sound && gv.i === prev + 1 && window.ChessSound) window.ChessSound.forMove(fenAt(gv.i - 1), p.fen, !!p.check);
     $('gvBar').hidden = !g.reviewed;
     if (g.reviewed) {
       let w = 50; for (let k = gv.i - 1; k >= 0; k--) if (g.plies[k].white != null) { w = g.plies[k].white; break; }
       $('gvBar').firstElementChild.style.width = w + '%';
       $('gvBar').lastElementChild.textContent = `Шансы: белые ${w}% · чёрные ${100 - w}%`;
     }
-    const num = p ? `${Math.ceil(gv.i / 2)}${gv.i % 2 ? '.' : '…'} ${fig(p.san)}` : '';
-    $('gvNote').innerHTML = !p ? 'Начало партии' : p.mark
-      ? `<b class="m-${p.mark}">${num} — ${MARK[p.mark][0].toLowerCase()}</b><span>Шансы ${p.side === g.color ? 'ваши' : 'соперника'}: ${p.win[0]}% → ${p.win[1]}%.${p.best ? ` Лучше было <b>${fig(p.best.san)}</b> — отмечено зелёным.` : ''}</span>`
-      : `<b>${num}</b>`;
     $('gvPrev').disabled = $('gvFirst').disabled = !gv.i; $('gvNext').disabled = $('gvLast').disabled = gv.i >= g.plies.length;
     const list = $('gvMoves'), cur = list.querySelector(`[data-i="${gv.i}"]`);
     list.querySelectorAll('.on').forEach((x) => x.classList.remove('on'));
     if (cur) { cur.classList.add('on'); list.scrollTop = cur.offsetTop - list.offsetTop - list.clientHeight / 2 + 16; }
+    renderPly();
+  }
+  // Что на доске и что говорит тренер. Режимы: '' — сам ход, retry — ищем ход лучше, best — лучшая линия, reply — что дальше
+  function renderPly() {
+    const g = gv.g, i = gv.i, p = g.plies[i - 1], flip = g.color === 'b';
+    if (!p) { drawGv({ fen: START, flip }); $('gvNote').innerHTML = '<b>Начало партии</b>'; return; }
+    const before = fenAt(i - 1), mine = p.side === g.color, num = `${Math.ceil(i / 2)}${i % 2 ? '.' : '…'} ${fig(p.san)}`;
+    const btn = (a, t, main) => `<button class="${main ? 'main' : ''}" data-a="${a}">${t}</button>`, row = (...b) => `<div class="acts">${b.filter(Boolean).join('')}</div>`;
+    const prev = g.plies[i - 2], lastBefore = prev ? [prev.from, prev.to] : [];
+    if (gv.mode === 'retry') {
+      const o = gv.over, hs = p.hints || [], h = gv.hint ? hs[gv.hint - 1] : null;
+      if (o) {
+        const r = o.step && o.reply && o.reply[0];
+        drawGv({ fen: r ? r.fen : o.played.fen, flip, last: r ? [r.from, r.to] : [o.played.from, o.played.to], check: r && r.check, badge: r ? null : [o.played.to, o.good ? 'ok' : 'no'], arrows: r ? [[r.from, r.to, 'bad']] : [] });
+        $('gvNote').innerHTML = coach(o.title, say(o.text), o.good ? 'pos' : 'neg', o.good
+          ? row(btn('best', 'Лучшая линия'), gv.queue && gv.queue.length ? btn('queue', 'Следующая ошибка', 1) : btn('done', 'К партии', 1))
+          : row(btn('best', 'Показать ответ'), btn('retry', 'Переходить', 1)));
+        return;
+      }
+      drawGv({ fen: before, flip, last: lastBefore, sel: gv.sel, targets: gv.sel ? p.dests[gv.sel] : [], best: h && h.squares, check: prev && prev.check });
+      $('gvNote').innerHTML = coach(h ? 'Подсказка' : 'Ваш ход', h ? say(h.text) : `В партии было <b class="mv">${fig(p.san)}</b>. Найдите ход сильнее.`, '',
+        row(btn('best', 'Показать ответ'), gv.hint < hs.length && btn('hint', gv.hint ? 'Ещё подсказка' : 'Подсказка')));
+      return;
+    }
+    if (gv.mode) {
+      const best = gv.mode === 'best', line = best ? p.best_line : p.reply, m = gv.at ? line[gv.at - 1] : null;
+      drawGv({ fen: m ? m.fen : best ? before : p.fen, flip, last: m ? [m.from, m.to] : best ? lastBefore : [p.from, p.to], check: m && m.check, arrows: m || !best ? [] : [[p.best.from, p.best.to, 'good']], badge: best && gv.at === 1 ? [m.to, 'ok'] : null });
+      $('gvNote').innerHTML = coach(best ? `Лучше ${fig(p.best.san)}` : mine ? 'Чем это грозит' : 'Как наказать', (best ? say(p.best_why) + ' ' : '') + 'Нажимайте на ходы — покажу продолжение.', best ? 'pos' : '', chips(line, gv.at) +
+        row(btn('done', 'К партии'), best && canRetry(p) && !p.fixed && btn('retry', 'Переходить', 1)));
+      return;
+    }
+    const spoil = p.best && (!canRetry(p) || p.fixed);      // свою ошибку сначала предлагаем исправить самому
+    drawGv({ fen: p.fen, flip, last: [p.from, p.to], best: p.best && !p.why ? [p.best.from, p.best.to] : [], check: p.check, badge: p.mark ? [p.to, p.mark] : null });
+    if (!p.mark) { $('gvNote').innerHTML = `<b>${num}</b>`; return; }
+    $('gvNote').innerHTML = coach(`${num} — ${MARK[p.mark][0].toLowerCase()}${p.fixed ? ' · исправлено ✓' : ''}`,
+      (p.why ? say(p.why) : '') + (spoil ? ` Лучше было <b class="mv">${fig(p.best.san)}</b>.` : ''), 'm-' + p.mark,
+      `<small>Шансы ${mine ? 'ваши' : 'соперника'}: ${p.win[0]}% → ${p.win[1]}%</small>` +
+      (p.why ? row(p.reply.length && btn('reply', mine ? 'Угроза' : 'Как наказать'), btn('best', 'Как лучше'), canRetry(p) && btn('retry', 'Переходить', !p.fixed)) : ''));
+  }
+  function gvMode(m) { Object.assign(gv, { mode: m, at: 0, sel: null, over: null }); if (m !== 'retry') gv.hint = 0; renderPly(); }
+  async function tapGv(sq) {
+    const p = gv.g && gv.g.plies[gv.i - 1];
+    if (!p || gv.mode !== 'retry' || gv.busy) return;
+    if (gv.over) { if (!gv.over.good) gvMode('retry'); return; }
+    if (!gv.sel || !(p.dests[gv.sel] || []).includes(sq)) { gv.sel = p.dests[sq] && gv.sel !== sq ? sq : null; haptic('select'); renderPly(); return; }
+    const mid = gv.g.match_id, i = gv.i, uci = gv.sel + sq, S = window.ChessSound;
+    const here = () => state.screen === 'game' && gv.g && gv.g.match_id === mid && gv.i === i && gv.mode === 'retry';
+    gv.busy = true; gv.sel = null; $('gvBoard').classList.add('wait');
+    const r = await api(`/api/app/games/${encodeURIComponent(mid)}/try`, { ply: i, uci });
+    gv.busy = false; $('gvBoard').classList.remove('wait');
+    const good = r.ok && (r.result === 'best' || r.result === 'good');
+    if (good) {
+      p.fixed = true; if (gv.g && gv.g.match_id === mid) errBtn();
+      if (gv.queue) gv.queue = gv.queue.filter((q) => !(q.match_id === mid && q.ply === i));
+      const b = $('gvMoves').querySelector(`[data-i="${i}"]`); if (b && !b.classList.contains('fixed')) { b.classList.add('fixed'); b.textContent += '✓'; }
+    }
+    if (!here()) return;
+    if (!r.ok) { toast(errText(r)); renderPly(); return; }
+    if (r.result === 'illegal') { renderPly(); return; }
+    const o = gv.over = { played: r.played, reply: r.reply, good, text: r.text, title: good ? (r.result === 'best' ? 'Это лучший ход!' : 'Хороший ход!') : r.result === 'same' ? 'Этот ход уже был' : 'Не этот ход' };
+    if (S) { S.forMove(fenAt(i - 1), r.played.fen, false); setTimeout(() => S.play(good ? 'good' : 'bad'), 120); }
+    haptic(good ? 'ok' : 'error');
+    renderPly();
+    if (!good && r.reply && r.reply.length) setTimeout(() => { if (here() && gv.over === o) { o.step = 1; renderPly(); if (S) S.forMove(r.played.fen, r.reply[0].fen, !!r.reply[0].check); } }, 900);
+  }
+  $('gvNote').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-at]'), b = e.target.closest('[data-a]');
+    if (c) { haptic('select'); gv.at = +c.dataset.at; renderPly(); return; }
+    if (!b || gv.busy) return;
+    haptic('select');
+    const a = b.dataset.a;
+    if (a === 'hint') { gv.hint++; gv.sel = null; renderPly(); }
+    else if (a === 'done') gvMode('');
+    else if (a === 'queue') openMistake(gv.queue);
+    else gvMode(a);
+  });
+  // Работа над ошибками: список с экрана тренера, по одной
+  function openMistake(list) {
+    gv.queue = list; const q = list[0]; state.gamePly = q.ply;
+    state.game = q.match_id; go('game');
   }
   $('gvFirst').addEventListener('click', () => showPly(0));
   $('gvLast').addEventListener('click', () => showPly(1e9));
   $('gvPrev').addEventListener('click', () => { haptic('select'); showPly(gv.i - 1); });
   $('gvNext').addEventListener('click', () => { haptic('select'); showPly(gv.i + 1, true); });
   $('gvNextErr').addEventListener('click', () => {
-    const ps = gv.g ? gv.g.plies : [], at = (from) => ps.findIndex((p, k) => k >= from && myErr(p));
+    const ps = gv.g ? gv.g.plies : [], left = ps.some((p) => myErr(p) && !p.fixed), at = (from) => ps.findIndex((p, k) => k >= from && myErr(p) && !(left && p.fixed));
     let k = at(gv.i); if (k < 0) k = at(0);   // после последней ошибки — снова к первой
     if (k >= 0) { haptic('select'); showPly(k + 1); }
   });
   $('gvMoves').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { haptic('select'); showPly(+b.dataset.i); } });
-  swipe($('gvBoard'), (d) => showPly(gv.i + d, d > 0));
+  swipe($('gvBoard'), (d) => { if (!gv.mode) showPly(gv.i + d, d > 0); });
   document.addEventListener('keydown', (e) => { if (state.screen === 'game' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) showPly(gv.i + (e.key === 'ArrowRight' ? 1 : -1), true); });
+
+  // ---------------------------------------------------------------- решатель: задачи дня и тренировка
+  // Один и тот же экран задачи: доска, тренер, кнопки. ui.* — чем отличаются два места.
+  const isDone = (x) => x.status === 'solved' || x.status === 'shown';
+  function solver(board, note, btns, ui) {
+    const st = { x: null, next: null, sel: null, busy: false, say: null, over: null, hint: null, level: 0, at: null, run: 0 };
+    const draw = makeBoard(board, tap);
+    const S = () => window.ChessSound;
+    function open(x) { st.run++; Object.assign(st, { x, sel: null, busy: false, say: null, over: null, hint: null, level: 0, at: null }); render(); }
+    function task(x) {
+      const who = x.side === 'w' ? 'Белые' : 'Чёрные';
+      return `${who} ${x.mate ? `ставят мат ${x.moves === 1 ? 'в один ход' : `в ${x.moves} хода`}` : 'начинают и выигрывают'}`;
+    }
+    function render() {
+      const x = st.x; if (!x) return;
+      const done = isDone(x), flip = x.side === 'b', o = st.over, btn = (a, t, main) => `<button class="cta${main ? '' : ' ghost'}" data-a="${a}">${t}</button>`;
+      if (o) {
+        const r = o.step ? o.reply : null;
+        draw({ fen: r ? r.fen : o.fen, flip, last: r ? [r.from, r.to] : o.last, check: r && r.check, badge: r ? null : [o.last[1], o.good ? 'ok' : 'no'], arrows: r ? [[r.from, r.to, 'bad']] : [] });
+        note.innerHTML = coach(o.title, say(o.text), o.good ? 'pos' : 'neg');
+        btns.innerHTML = o.good ? btn('go', 'Дальше', 1) : btn('show', 'Решение') + btn('again', 'Переходить', 1);
+        return;
+      }
+      if (done) {
+        const sol = x.solution, at = st.at == null ? sol.length : st.at, cur = at ? sol[at - 1] : null, ok = x.status === 'solved';
+        draw({ fen: cur ? cur.fen : x.fen, flip, last: cur ? [cur.from, cur.to] : x.last, check: cur && cur.check, badge: cur && at % 2 ? [cur.to, 'ok'] : null });
+        note.innerHTML = coach((ok ? (x.mistakes || x.hints ? 'Решено!' : 'Решено без ошибок!') : 'Решение') + ui.stars(x), say(x.why), ok ? 'pos' : '',
+          (x.motif ? `<small>Тема: ${esc(x.motif.toLowerCase())}</small>` : '') + chips(sol, at));
+        btns.innerHTML = btn('from', 'С начала') + ui.next(x);
+        return;
+      }
+      draw({ fen: x.fen, flip, last: x.last, sel: st.sel, targets: st.sel ? x.dests[st.sel] : [], check: x.check, best: st.hint && st.hint.squares });
+      const left = x.moves > 1 ? `<small>Ход ${x.step + 1} из ${x.moves}</small>` : '';
+      note.innerHTML = st.hint ? coach('Подсказка', say(st.hint.text), '', left) : st.say ? coach(st.say[0], st.say[1], 'pos', left)
+        : coach(task(x), ui.intro(x) || 'Сильный ход здесь один. Нажмите на фигуру, затем на клетку.', '', left);
+      btns.innerHTML = btn('show', 'Решение') + (st.level < 2 ? btn('hint', st.level ? 'Ещё подсказка' : 'Подсказка') : '');
+    }
+    async function call(what, body) {
+      const run = st.run; st.busy = true; board.classList.add('wait');
+      const r = await api('/api/app/puzzles/' + what, { id: st.x.id, train: ui.train, ...body });
+      board.classList.remove('wait');
+      if (r.ok) ui.saved(r);                                // прогресс помним, даже если открыли другую задачу
+      if (run !== st.run) return null;
+      st.busy = false;
+      if (!r.ok) { toast(errText(r)); render(); ui.lost(r); return null; }
+      return r;
+    }
+    async function tap(sq) {
+      const x = st.x; if (!x || st.busy) return;
+      if (st.over) { if (!st.over.good) again(); return; }
+      if (isDone(x)) return;
+      if (!st.sel || !(x.dests[st.sel] || []).includes(sq)) { st.sel = x.dests[sq] && st.sel !== sq ? sq : null; haptic('select'); render(); return; }
+      const uci = st.sel + sq, last = [uci.slice(0, 2), uci.slice(2, 4)];
+      st.sel = null;
+      const r = await call('move', { uci }); if (!r) return;
+      if (r.result === 'illegal' || r.result === 'done') { st.x = r.puzzle; render(); return; }
+      const t = r.teach || {}, good = r.result !== 'wrong', solved = r.result === 'solved', fen = good ? r.played : t.played && t.played.fen, run = st.run;
+      if (S()) { if (fen) S().forMove(x.fen, fen, false); if (solved || !good) setTimeout(() => S().play(good ? 'good' : 'bad'), 120); }
+      haptic(solved ? 'ok' : good ? 'light' : 'error');
+      if (solved) { Object.assign(st, { x: r.puzzle, hint: null, say: null, at: null }); render(); return; }
+      const o = st.over = { fen: fen || x.fen, last, good, title: good ? 'Верно!' : 'Не этот ход', text: good ? r.text : t.text || '', reply: t.reply && t.reply[0] };
+      st.next = r.puzzle; render();
+      if (good) setTimeout(() => { if (run === st.run && st.over === o) forward(); }, 1600);
+      else if (o.reply) setTimeout(() => { if (run === st.run && st.over === o) { o.step = 1; render(); if (S()) S().forMove(o.fen, o.reply.fen, !!o.reply.check); } }, 900);
+    }
+    function forward() {                                   // верный ход сыгран — соперник отвечает
+      const o = st.over; Object.assign(st, { x: st.next, over: null, hint: null, level: 0, say: ['Верно! Что дальше?', say(o.text)] }); render();
+      if (S()) S().forMove(o.fen, st.x.fen, !!st.x.check);
+    }
+    function again() { st.x = st.next; st.over = null; render(); }
+    note.addEventListener('click', (e) => { const b = e.target.closest('[data-at]'); if (b) { haptic('select'); st.at = +b.dataset.at; render(); } });
+    btns.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-a]'); if (!b || st.busy) return;
+      const a = b.dataset.a; haptic('select');
+      if (a === 'from') { st.at = 0; render(); }
+      else if (a === 'again') again();
+      else if (a === 'go') forward();
+      else if (a === 'hint') { const r = await call('hint', { level: st.level + 1 }); if (r) { st.level++; st.x = r.puzzle; st.hint = r.hint || null; st.sel = null; render(); } }
+      else if (a === 'show') { const r = await call('show', {}); if (r) { Object.assign(st, { x: r.puzzle, over: null, hint: null, say: null, sel: null, at: 0 }); render(); } }
+      else ui.act(a, b);
+    });
+    return { open, st };
+  }
 
   // ---------------------------------------------------------------- задачи дня
   const PZ = ['Лёгкая', 'Средняя', 'Трудная'];
-  const pz = { d: null, n: 0, sel: null, busy: false, msg: null, at: null };
-  const drawPz = makeBoard($('pzBoard'), tapPz);
+  const pz = { d: null, n: 0 };
+  const pzS = solver($('pzBoard'), $('pzNote'), $('pzBtns'), {
+    train: false, stars: () => '', intro: () => '',
+    next: () => {
+      const n = pz.d.items.findIndex((q, i) => i !== pz.n && !isDone(q));
+      return n >= 0 ? `<button class="cta" data-a="next" data-n="${n}">${PZ[n]} задача</button>` : '<button class="cta" data-a="coach">К тренеру</button>';
+    },
+    act: (a, b) => { if (a === 'next') pickPz(+b.dataset.n); else go('coach'); },
+    lost: (r) => { if (r.error === 'puzzle_expired') { pz.d = null; LOADERS.puzzles(); } },
+    saved: (r) => { pz.d.items[r.puzzle.n] = r.puzzle; pz.d.streak = r.streak; pz.d.solved_total = r.solved_total; renderPz(); },
+  });
   LOADERS.puzzles = async () => {
     const r = await api('/api/app/puzzles');
     if (!r.ok) { toast(errText(r)); return; }
     const other = !pz.d || pz.d.day !== r.day;
-    pz.d = r; pz.sel = null; pz.busy = false;
-    if (other) { const k = r.items.findIndex((x) => !isDone(x)); pickPz(k < 0 ? 0 : k); } else renderPz();
+    pz.d = r;
+    if (other) { const k = r.items.findIndex((x) => !isDone(x)); pz.n = k < 0 ? 0 : k; }
+    pickPz(pz.n);
   };
-  const isDone = (x) => x.status === 'solved' || x.status === 'shown';
-  function pickPz(n) { pz.n = n; pz.sel = null; pz.msg = null; pz.at = null; renderPz(); }
+  function pickPz(n) { pz.n = n; renderPz(); pzS.open(pz.d.items[n]); }
   function renderPz() {
-    const d = pz.d, x = d.items[pz.n], done = isDone(x), h = Math.floor(d.next_in / 3600);
-    $('pzStreak').innerHTML = `<div><b>${d.streak}</b><span>${plural(d.streak, 'день', 'дня', 'дней')} подряд</span></div><div><b>${d.solved_total}</b><span>${plural(d.solved_total, 'решена', 'решено', 'решено')} всего</span></div>` +
-      `<div><b>${h ? h + ' ч' : Math.ceil(d.next_in / 60) + ' мин'}</b><span>до новых</span></div>`;
+    const d = pz.d, h = Math.floor(d.next_in / 3600);
+    $('pzStreak').innerHTML = `<span><b>${d.streak}</b> ${plural(d.streak, 'день', 'дня', 'дней')} подряд</span><span><b>${d.solved_total}</b> ${plural(d.solved_total, 'решена', 'решено', 'решено')}</span><span>новые через <b>${h ? h + ' ч' : Math.ceil(d.next_in / 60) + ' мин'}</b></span>`;
     $('pzTabs').innerHTML = d.items.map((q, i) => `<button role="tab" data-n="${i}" aria-selected="${i === pz.n}">${q.status === 'solved' ? '✓ ' : ''}${PZ[i]}</button>`).join('');
-    const who = x.side === 'w' ? 'Белые' : 'Чёрные';
-    $('pzTask').innerHTML = `<span class="side ${x.side}"></span><b>${who} ${x.mate ? `ставят мат ${x.moves === 1 ? 'в один ход' : `в ${x.moves} хода`}` : 'начинают и выигрывают'}</b>` +
-      `<span class="muted-s">${done ? '' : x.moves > 1 ? `ход ${x.step + 1} из ${x.moves}` : 'один ход'}</span>`;
-    const sol = done && x.solution, at = sol ? (pz.at == null ? sol.length : pz.at) : null, cur = sol && at ? sol[at - 1] : null;
-    drawPz({ fen: cur ? cur.fen : x.fen, flip: x.side === 'b', last: cur ? [cur.from, cur.to] : x.last, sel: pz.sel, targets: pz.sel ? x.dests[pz.sel] : [], check: done ? null : x.check });
-    const line = sol ? sol.map((m, i) => `<button class="pz-m${i + 1 === at ? ' on' : ''}" data-at="${i + 1}">${fig(m.san)}</button>`).join(' ') : '';
-    $('pzNote').innerHTML = done
-      ? `<b class="${x.status === 'solved' ? 'pos' : ''}">${x.status === 'solved' ? (x.mistakes ? 'Решено!' : 'Решено без ошибок!') : 'Решение'}</b><span>${line}</span>`
-      : pz.msg ? `<b class="${pz.msg[1]}">${pz.msg[0]}</b>` : '<span>Нажмите на фигуру, затем на клетку. Сильный ход здесь один.</span>';
-    const next = d.items.findIndex((q, i) => i !== pz.n && !isDone(q));
-    $('pzBtns').innerHTML = done
-      ? '<button class="cta ghost" data-a="from">С начала</button>' + (next >= 0 ? `<button class="cta" data-a="next" data-n="${next}">${PZ[next]} задача</button>` : '<button class="cta" data-a="lobby">Играть</button>')
-      : '<button class="cta ghost" data-a="show">Показать решение</button>';
   }
-  async function tapPz(sq) {
-    if (!pz.d || pz.busy) return;
-    const x = pz.d.items[pz.n]; if (isDone(x)) return;
-    if (!pz.sel || !(x.dests[pz.sel] || []).includes(sq)) {
-      pz.sel = x.dests[sq] && pz.sel !== sq ? sq : null; haptic('select'); renderPz(); return;
+  $('pzTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (b && !pzS.st.busy) { haptic('select'); pickPz(+b.dataset.n); } });
+
+  // ---------------------------------------------------------------- тренировка с тренером
+  const LV = { easy: 'лёгкие', medium: 'средние', hard: 'трудные' };
+  const tr = { d: null, n: 0, again: false, from: null, to: null };
+  const starRow = (n) => `<i class="stars" aria-label="${n} из 3">${'★'.repeat(n)}<s>${'★'.repeat(3 - n)}</s></i>`;
+  const chapterOf = (n) => { const c = tr.d.chapters, k = c.findIndex((x) => n < x.to); return k < 0 ? c.length - 1 : k; };
+  LOADERS.coach = async () => {
+    const r = await api('/api/app/trainer');
+    if (!r.ok) { toast(errText(r)); return; }
+    if (!tr.d || tr.d.current !== r.current) tr.from = tr.to = null;
+    tr.d = r; if (state.screen === 'coach') renderPath(true);
+  };
+  function renderPath(scroll) {
+    const d = tr.d, here = chapterOf(d.current), end = d.current >= d.total, lastCh = d.chapters.length - 1;
+    const first = tr.from == null ? here : tr.from, last = tr.to == null ? Math.min(here + 1, lastCh) : tr.to, c = d.chapters[here], m = d.mistakes.length;
+    $('coTop').innerHTML = coach(end ? 'Дорожка пройдена!' : d.current ? esc(c.title) : 'Давайте тренироваться',
+      end ? 'Вы прошли все задачи. Можно собрать недостающие звёзды.' : d.current ? say(c.about) : 'Начнём с простого и дойдём до трудного. Если ошибётесь — покажу, чем ответит соперник, и дам переходить.', '',
+      `<small>Пройдено ${d.current} из ${d.total} · ★ ${d.stars_total}</small>`) +
+      (m ? `<button class="mist" id="coMist"><span class="ic">?!</span><span class="grow"><b>Работа над ошибками</b><small>${m} ${plural(m, 'ошибка', 'ошибки', 'ошибок')} из ваших партий</small></span><span>›</span></button>` : '');
+    const X = [0, 1, 2, 1, 0, -1, -2, -1], STEP = 72;
+    let html = first > 0 ? '<button class="cta ghost wide" data-more="up">Показать пройденные</button>' : '';
+    for (let k = first; k <= last; k++) {
+      const ch = d.chapters[k], len = ch.to - ch.from, pt = (i) => [X[(ch.from + i) % 8] * 46, i * STEP + 36];
+      html += `<div class="ch-head${ch.from > d.current ? ' lock' : ''}"><b>${esc(ch.title)}</b><span>${LV[ch.level]} · ${Math.max(0, Math.min(len, d.current - ch.from))} из ${len}</span></div><div class="path" style="height:${len * STEP}px">` +
+        `<svg aria-hidden="true" viewBox="-160 0 320 ${len * STEP}" width="320" height="${len * STEP}"><polyline points="${Array.from({ length: len }, (_, i) => pt(i).join(',')).join(' ')}"/></svg>`;
+      for (let i = 0; i < len; i++) {
+        const n = ch.from + i, now = n === d.current, open = n <= d.current, [x, y] = pt(i);
+        html += `<button class="node${now ? ' now' : open ? ' done' : ''}" data-n="${n}"${open ? '' : ' disabled'} style="left:calc(50% + ${x}px);top:${y}px" aria-label="Задача ${n + 1}">${n + 1}${open && !now ? starRow(+d.stars[n] || 0) : ''}</button>` +
+          (now ? `<span class="here" style="left:calc(50% + ${x + (x > 40 ? -66 : 66)}px);top:${y}px">${OWL}</span>` : '');
+      }
+      html += '</div>';
     }
-    const uci = pz.sel + sq, before = x.fen;
-    pz.busy = true; pz.sel = null;
-    const r = await api('/api/app/puzzles/move', { id: x.id, uci });
-    if (!r.ok) { pz.busy = false; toast(errText(r)); if (r.error === 'puzzle_expired') pz.d = null; LOADERS.puzzles(); return; }
-    const S = window.ChessSound;
-    const take = () => { pz.d.items[x.n] = r.puzzle; pz.d.streak = r.streak; pz.d.solved_total = r.solved_total; pz.busy = false; if (pz.n === x.n) renderPz(); };
-    if (r.result === 'wrong' || r.result === 'illegal') {
-      pz.msg = ['Не этот ход — попробуйте ещё', 'neg']; haptic('error'); if (S) S.play('bad');
-      $('pzBoard').classList.remove('shake'); void $('pzBoard').offsetWidth; $('pzBoard').classList.add('shake');
-      take(); return;
-    }
-    if (r.played) { drawPz({ fen: r.played, flip: x.side === 'b', last: [uci.slice(0, 2), uci.slice(2, 4)] }); if (S) S.forMove(before, r.played, false); }
-    if (r.result === 'right') {
-      pz.msg = ['Верно! Что дальше?', 'pos']; haptic('light');
-      setTimeout(() => { take(); if (S) S.forMove(r.played, r.puzzle.fen, !!r.puzzle.check); }, 550);
-    } else { haptic('ok'); if (S) setTimeout(() => S.play('good'), 120); pz.at = null; take(); }
+    if (last < lastCh) html += '<button class="cta ghost wide" data-more="down">Что дальше</button>';
+    $('coPath').innerHTML = html;
+    $('coGo').hidden = end; $('coGo').textContent = d.current ? `Решать задачу ${d.current + 1}` : 'Начать тренировку';
+    if (scroll) { const now = $('coPath').querySelector('.now'), y = now ? now.getBoundingClientRect().top + window.scrollY : 0; window.scrollTo(0, Math.max(0, y - window.innerHeight * 0.6)); }
   }
-  $('pzTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (b && !pz.busy) { haptic('select'); pickPz(+b.dataset.n); } });
-  $('pzNote').addEventListener('click', (e) => { const b = e.target.closest('[data-at]'); if (b) { haptic('select'); pz.at = +b.dataset.at; renderPz(); } });
-  $('pzBtns').addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-a]'); if (!b || pz.busy) return;
-    haptic('select');
-    if (b.dataset.a === 'from') { pz.at = 0; renderPz(); }
-    else if (b.dataset.a === 'next') pickPz(+b.dataset.n);
-    else if (b.dataset.a === 'lobby') go('lobby');
-    else {
-      const x = pz.d.items[pz.n]; pz.busy = true;
-      const r = await api('/api/app/puzzles/show', { id: x.id });
-      pz.busy = false;
-      if (!r.ok) { toast(errText(r)); pz.d = null; LOADERS.puzzles(); return; }
-      pz.d.items[x.n] = r.puzzle; pz.at = 0; pz.msg = null; renderPz();
-    }
+  $('coPath').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-n]'), m = e.target.closest('[data-more]');
+    if (m) {
+      haptic('select'); const here = chapterOf(tr.d.current);
+      if (m.dataset.more === 'up') tr.from = Math.max(0, (tr.from == null ? here : tr.from) - 4); else tr.to = Math.min(tr.d.chapters.length - 1, (tr.to == null ? here + 1 : tr.to) + 4);
+      renderPath(false);
+    } else if (b) { haptic('select'); openTrain(+b.dataset.n); }
   });
+  $('coTop').addEventListener('click', (e) => { if (e.target.closest('#coMist')) { haptic('select'); openMistake(tr.d.mistakes); } });
+  $('coGo').addEventListener('click', () => { haptic('select'); openTrain(tr.d.current); });
+  const trS = solver($('trBoard'), $('trNote'), $('trBtns'), {
+    train: true, stars: (x) => (x.stars == null ? '' : starRow(x.stars)),
+    intro: (x) => (x.first && !x.step ? say(x.about) : ''),
+    next: (x) => '<button class="cta ghost" data-a="redo">Ещё раз</button>' + (x.last_one ? '<button class="cta" data-a="map">К дорожке</button>' : '<button class="cta" data-a="next">Дальше</button>'),
+    act: (a) => { if (a === 'next') openTrain(tr.n + 1); else if (a === 'redo') openTrain(tr.n, true); else go('coach'); },
+    lost: (r) => { if (r.error === 'puzzle_locked' || r.error === 'puzzle_expired') go('coach'); },
+    saved: (r) => { if (r.puzzle.n === tr.n) trHead(r.puzzle); },
+  });
+  const trHead = (x) => { $('trHead').innerHTML = `<b>${esc(x.chapter)}</b><span class="muted-s">задача ${x.n + 1} из ${x.total}</span>`; };
+  function openTrain(n, again) { tr.n = n; tr.again = !!again; go('train'); }
+  LOADERS.train = async () => {
+    const n = tr.n, r = await api(`/api/app/trainer/${n}${tr.again ? '?again=true' : ''}`); tr.again = false;
+    if (state.screen !== 'train' || tr.n !== n) return;
+    if (!r.ok) { toast(errText(r)); go('coach'); return; }
+    trHead(r.puzzle); trS.open(r.puzzle);
+  };
 
   // ---------------------------------------------------------------- 10 админ
   // Видно только ADMIN_TG_ID (флаг is_admin из /api/app/me); сервер проверяет каждый запрос сам.
@@ -1655,7 +1864,7 @@
       try { tg.onEvent('fullscreenFailed', (e) => { if (e && e.error === 'UNSUPPORTED') return; console.warn('fullscreen', e); }); } catch (e) { /* нет */ }
       try { tg.setHeaderColor('#211F2F'); tg.setBackgroundColor('#211F2F'); tg.setBottomBarColor && tg.setBottomBarColor('#211F2F'); } catch (e) { /* старый клиент */ }
       try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) { /* нет */ }
-      tg.BackButton.onClick(() => { if (!$('sheetWrap').hidden) closeSheet(); else if (state.screen === 'search') $('searchCancel').click(); else go(state.screen === 'game' ? 'games' : 'lobby'); });
+      tg.BackButton.onClick(() => { if (!$('sheetWrap').hidden) closeSheet(); else if (state.screen === 'search') $('searchCancel').click(); else go(state.screen === 'game' ? (gv.queue ? 'coach' : 'games') : state.screen === 'train' ? 'coach' : 'lobby'); });
       if (tg.CloudStorage) {
         tg.CloudStorage.getItem(PREFS_KEY, (err, val) => {
           if (!err && val) { Object.assign(prefs, safeJson(val)); localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); applyFullscreen(); }
@@ -1681,7 +1890,7 @@
     if (tm) { state.tour = +tm[1]; go('tournament'); return; }
     const gm = /^game-([\w-]{1,64})$/.exec(target || '');
     if (gm) { state.game = gm[1]; go('game'); return; }
-    const deep = { top: 'top', games: 'games', puzzles: 'puzzles', wallet: 'wallet', profile: 'profile', style: 'style', bot: 'lobby:1', invite: 'lobby:2',
+    const deep = { top: 'top', games: 'games', puzzles: 'puzzles', coach: 'coach', wallet: 'wallet', profile: 'profile', style: 'style', bot: 'lobby:1', invite: 'lobby:2',
       admin: me.is_admin ? 'admin' : '' }[target];
     if (deep && state.screen === 'lobby') { const [sc, m] = deep.split(':'); if (m) setMode(+m); go(sc); }
   }

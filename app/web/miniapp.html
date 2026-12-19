@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/web/midnight.css?v=27">
+<link rel="stylesheet" href="/web/midnight.css?v=28">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -172,10 +172,22 @@
   <section class="screen" data-screen="puzzles" hidden>
     <div class="pz-streak" id="pzStreak"></div>
     <div class="seg" role="tablist" id="pzTabs"></div>
-    <div class="pz-task" id="pzTask"></div>
     <div class="mb" id="pzBoard"></div>
     <div class="gv-note" id="pzNote" aria-live="polite"></div>
     <div class="bottom tight row" id="pzBtns"></div>
+  </section>
+
+  <!-- Тренер: дорожка и задача -->
+  <section class="screen" data-screen="coach" hidden>
+    <div id="coTop"></div>
+    <div id="coPath"></div>
+    <div class="bottom tight co-go"><button class="cta" id="coGo">Начать тренировку</button></div>
+  </section>
+  <section class="screen" data-screen="train" hidden>
+    <div class="pz-task" id="trHead"></div>
+    <div class="mb" id="trBoard"></div>
+    <div class="gv-note" id="trNote" aria-live="polite"></div>
+    <div class="bottom tight row" id="trBtns"></div>
   </section>
 
   <!-- Мои партии -->
@@ -251,6 +263,7 @@
   <button class="d-item" data-mode="1"><span class="tile-ic blue">&#9822;</span><span>С ботом Stockfish</span><small>без ставок</small></button>
   <button class="d-item" data-mode="2"><span class="tile-ic red">&#9823;&#xFE0E;</span><span>Вызов другу</span><small>в чат</small></button>
   <button class="d-item" data-go="tournaments"><span class="tile-ic gold">&#9813;</span><span>Турниры</span><small>призы</small></button>
+  <button class="d-item" data-go="coach"><span class="tile-ic violet">&#9816;</span><span>Тренер</span><small>учиться</small></button>
   <button class="d-item" data-go="puzzles"><span class="tile-ic green">&#9816;</span><span>Задачи дня</span><small>3 в день</small></button>
   <div class="label">КЛУБ</div>
   <button class="d-item" data-go="top"><span class="tile-ic violet">&#9818;</span><span>Рейтинг игроков</span><small></small></button>
@@ -271,6 +284,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="/web/sounds.js?v=1"></script>
-<script src="/web/miniapp.js?v=35"></script>
+<script src="/web/miniapp.js?v=36"></script>
 </body>
 </html>

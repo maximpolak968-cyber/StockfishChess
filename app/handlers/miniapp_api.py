@@ -15,7 +15,7 @@ from typing import Optional
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.instances import app, bot
 from app.core.config import (
@@ -709,13 +709,28 @@ async def api_game_review(match_id: str, u: TgUser = Depends(current_user)):
 
 # ---------------------------------------------------------------- задачи дня
 
-class PuzzleMoveIn(BaseModel):
-    id: str
-    uci: str
-
-
 class PuzzleIn(BaseModel):
-    id: str
+    id: str = Field(max_length=20)
+    train: bool = False          # клетка тренировки, а не задача дня
+
+
+class PuzzleMoveIn(PuzzleIn):
+    uci: str = Field(max_length=5)
+
+
+class PuzzleHintIn(PuzzleIn):
+    level: int = 1
+
+
+class RetryIn(BaseModel):
+    ply: int
+    uci: str = Field(max_length=5)
+
+
+@app.post("/api/app/games/{match_id}/try")
+async def api_game_try(match_id: str, body: RetryIn, u: TgUser = Depends(current_user)):
+    from app.core import history
+    return _out(await history.retry(u.id, match_id, body.ply, body.uci))
 
 
 @app.get("/api/app/puzzles")
@@ -727,13 +742,31 @@ async def api_puzzles(u: TgUser = Depends(current_user)):
 @app.post("/api/app/puzzles/move")
 async def api_puzzle_move(body: PuzzleMoveIn, u: TgUser = Depends(current_user)):
     from app.core import puzzles
-    return _out(await puzzles.move(u.id, body.id, body.uci))
+    return _out(await puzzles.move(u.id, body.id, body.uci, body.train))
+
+
+@app.post("/api/app/puzzles/hint")
+async def api_puzzle_hint(body: PuzzleHintIn, u: TgUser = Depends(current_user)):
+    from app.core import puzzles
+    return _out(await puzzles.hint(u.id, body.id, body.level, body.train))
 
 
 @app.post("/api/app/puzzles/show")
 async def api_puzzle_show(body: PuzzleIn, u: TgUser = Depends(current_user)):
     from app.core import puzzles
-    return _out(await puzzles.show(u.id, body.id))
+    return _out(await puzzles.show(u.id, body.id, body.train))
+
+
+@app.get("/api/app/trainer")
+async def api_trainer(u: TgUser = Depends(current_user)):
+    from app.core import puzzles
+    return await puzzles.trainer(u.id)
+
+
+@app.get("/api/app/trainer/{n}")
+async def api_trainer_open(n: int, again: bool = False, u: TgUser = Depends(current_user)):
+    from app.core import puzzles
+    return _out(await puzzles.train_open(u.id, n, again))
 
 
 class AckIn(BaseModel):

@@ -93,13 +93,14 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
         legal_counts = []
         best_moves = []
         top3s, gaps = [], []
+        lines, alts = [], []          # линия движка и три лучших хода с оценками — для тренера
         for i, b in enumerate(boards):
             complexity = len(list(b.legal_moves))
             legal_counts.append(complexity)
             if b.is_game_over():   # мат или пат на доске: движку нечего считать
                 outcome = b.outcome()
                 scores_pov.append(-10000 if outcome and outcome.winner is not None else 0)
-                best_moves.append(None); top3s.append(set()); gaps.append(None)
+                best_moves.append(None); top3s.append(set()); gaps.append(None); lines.append([]); alts.append([])
                 continue
             infos = await engine.analyse(b, analysis_limit, multipv=MULTIPV)
             if isinstance(infos, dict):
@@ -115,6 +116,8 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
             scores_pov.append(score_val)
             pv = info.get("pv") or []
             best_moves.append(pv[0] if pv else None)
+            lines.append([m.uci() for m in pv[:8]])
+            alts.append([[ln["pv"][0].uci(), int(ln["score"].relative.score(mate_score=10000))] for ln in infos if ln.get("pv")])
 
         print(f"[Analyzer] Анализ всех позиций завершен. Расчет CPL...")
         white_cpl_total = 0; white_moves = 0
@@ -139,6 +142,7 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
                 "top3": (mainline_moves[i] in top3s[i]) if top3s[i] else None,
                 "gap": gaps[i],
                 "best_uci": best_moves[i].uci() if best_moves[i] is not None else None,   # для разбора ошибок игроку
+                "line": lines[i], "reply": lines[i + 1], "alts": alts[i],
                 "only": hard_only_move(boards[i], best_moves[i], gaps[i], mainline_moves[i - 1] if i else None),
             })
             if is_white_move:
@@ -719,7 +723,7 @@ async def queue_stats(conn) -> dict:
 
 async def analysis_worker_pool(bot_instance):
     """Асинхронный воркер."""
-    from app.core import history
+    from app.core import history, puzzle_factory
     print(f"[Analyzer] Пул воркеров ({ANALYSIS_WORKER_COUNT}) запущен, глубина {ANALYSIS_NODES} позиций на ход.")
     try:   # сервер только что запустился — всё «в работе» осталось от прошлого запуска
         conn = await db_connect()
@@ -752,7 +756,8 @@ async def analysis_worker_pool(bot_instance):
                 print(f"[Analyzer] Пачка из {len(jobs)} игр обработана.")
                 await asyncio.sleep(1) 
             elif not await history.work_one():   # основная очередь пуста — разборы по просьбе игроков
-                await asyncio.sleep(5) 
+                # и их нет — составляем новые задачи дня, по одной партии за раз
+                await asyncio.sleep(puzzle_factory.PAUSE if await puzzle_factory.step() else 5)
         except Exception as e:
             print(f"[Analyzer] Ошибка в цикле пула воркеров: {e}")
             await asyncio.sleep(20)
