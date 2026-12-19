@@ -510,6 +510,10 @@ async def _run_db_migration():
         # Когда игрок принял правила честной игры (экран перед первой игрой на деньги)
         if not await column_exists('users', 'fairplay_ack_at'):
             await conn.execute("ALTER TABLE users ADD COLUMN fairplay_ack_at TIMESTAMPTZ")
+        # Условия игры и возраст 18+ (app/core/terms.py): какую версию игрок подтвердил и когда
+        for col, ddl in (("terms_version", "INTEGER NOT NULL DEFAULT 0"), ("terms_ack_at", "TIMESTAMPTZ")):
+            if not await column_exists('users', col):
+                await conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
         # Калибровка хоть раз пройдена: перекалибровка после сброса сезона не закрывает игру на деньги
         if not await column_exists('users', 'calibrated_once'):
             await conn.execute("ALTER TABLE users ADD COLUMN calibrated_once BOOLEAN NOT NULL DEFAULT FALSE")
@@ -531,6 +535,10 @@ async def _run_db_migration():
         await _escrow_schema(conn)
         from app.core.links import ensure_schema as _links_schema
         await _links_schema(conn)
+        from app.core.history import ensure_schema as _history_schema
+        await _history_schema(conn)
+        from app.core.puzzles import ensure_schema as _puzzles_schema
+        await _puzzles_schema(conn)
         # Чем закончилась партия (resign, checkmate, timeout…): «сдался в выигранной позиции» — признак сговора
         if not await column_exists('games', 'end_reason'):
             await conn.execute("ALTER TABLE games ADD COLUMN end_reason TEXT")

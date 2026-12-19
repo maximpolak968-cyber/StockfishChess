@@ -14,7 +14,7 @@ from typing import Optional
 
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from fastapi import Depends, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from app.instances import app, bot
@@ -120,6 +120,12 @@ async def miniapp_page():
     return FileResponse("app/web/miniapp.html", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/terms")
+async def terms_page():
+    from app.core import terms
+    return HTMLResponse(terms.page(), headers={"Cache-Control": "no-cache"})
+
+
 # ---------------------------------------------------------------- profile / top / wallet
 
 @app.get("/api/app/me")
@@ -133,7 +139,8 @@ async def api_me(u: TgUser = Depends(current_user)):
         from app.core import rating as rating_mod
         seasonal = await rating_mod.profile(conn, u.id, elo)
         ban_kind = await conn.fetchval("SELECT ban_reason FROM users WHERE tg_id = $1 AND is_banned = 1", u.id)
-        fp_ack = await conn.fetchval("SELECT fairplay_ack_at IS NOT NULL FROM users WHERE tg_id = $1", u.id)
+        from app.core import fairplay
+        fp_ack = await fairplay.acked(u.id, conn)
         rows = await conn.fetch(
             """SELECT result, white_tg_id FROM games
                WHERE (white_tg_id=$1 OR black_tg_id=$1) AND COALESCE(is_bot_game, FALSE) = FALSE
@@ -170,7 +177,7 @@ async def api_me(u: TgUser = Depends(current_user)):
                    "min_stake_cents": MIN_STAKE_CENTS, "commission_bps": COMMISSION_BPS},
         "ban": await ban_reason(u.id),
         "ban_kind": ban_kind,   # "cheat" — заблокирован за читы
-        "fairplay_ack": bool(fp_ack),   # правила честной игры приняты (иначе перед игрой на деньги — экран правил)
+        "fairplay_ack": bool(fp_ack),   # есть 18, условия и правила честной игры приняты (иначе перед игрой на деньги — экран правил)
         "trust": await __import__("app.core.trust", fromlist=["x"]).status(u.id),
         "bot_username": bh.BOT_USERNAME or "",
         "is_admin": bh._is_admin(u.id),
@@ -570,6 +577,14 @@ async def api_admin_overview(a: TgUser = Depends(admin_user)):
     return await admin_ops.overview()
 
 
+@app.post("/api/app/admin/backup")
+async def api_admin_backup(a: TgUser = Depends(admin_user)):
+    """Снять копию базы сейчас: зашифрованный файл придёт владельцу в чат с ботом."""
+    from app.core import backup
+    print(f"[Admin] {a.id} запустил копию базы")
+    return _out(await backup.run("manual"))
+
+
 @app.get("/api/app/admin/players")
 async def api_admin_players(q: str = "", a: TgUser = Depends(admin_user)):
     return await admin_ops.find_players(q)
@@ -672,9 +687,68 @@ async def api_admin_links_clear(tg_id: str, a: TgUser = Depends(admin_user)):
     return await links.clear(tg_id, a.id)
 
 
+# ---------------------------------------------------------------- свои партии и разбор ошибок
+
+@app.get("/api/app/games")
+async def api_games(page: int = 0, u: TgUser = Depends(current_user)):
+    from app.core import history
+    return await history.games(u.id, page)
+
+
+@app.get("/api/app/games/{match_id}")
+async def api_game(match_id: str, u: TgUser = Depends(current_user)):
+    from app.core import history
+    return _out(await history.game(u.id, match_id))
+
+
+@app.post("/api/app/games/{match_id}/review")
+async def api_game_review(match_id: str, u: TgUser = Depends(current_user)):
+    from app.core import history
+    return _out(await history.request(u.id, match_id))
+
+
+# ---------------------------------------------------------------- задачи дня
+
+class PuzzleMoveIn(BaseModel):
+    id: str
+    uci: str
+
+
+class PuzzleIn(BaseModel):
+    id: str
+
+
+@app.get("/api/app/puzzles")
+async def api_puzzles(u: TgUser = Depends(current_user)):
+    from app.core import puzzles
+    return await puzzles.daily(u.id)
+
+
+@app.post("/api/app/puzzles/move")
+async def api_puzzle_move(body: PuzzleMoveIn, u: TgUser = Depends(current_user)):
+    from app.core import puzzles
+    return _out(await puzzles.move(u.id, body.id, body.uci))
+
+
+@app.post("/api/app/puzzles/show")
+async def api_puzzle_show(body: PuzzleIn, u: TgUser = Depends(current_user)):
+    from app.core import puzzles
+    return _out(await puzzles.show(u.id, body.id))
+
+
+class AckIn(BaseModel):
+    adult: bool = False
+    terms: bool = False
+
+
 @app.post("/api/app/fairplay/ack")
-async def api_fairplay_ack(u: TgUser = Depends(current_user)):
+async def api_fairplay_ack(body: AckIn, u: TgUser = Depends(current_user)):
+    """Игрок сам отметил обе галочки: есть 18 лет и согласен с условиями."""
     from app.core import fairplay
+    if not body.adult:
+        return fail("adult_required")
+    if not body.terms:
+        return fail("terms_required")
     return await fairplay.ack(u.id)
 
 

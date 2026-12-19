@@ -73,9 +73,11 @@ async def overview() -> dict:
         )
         from app.core import analysis
         queue = await analysis.queue_stats(conn)
+        from app.core import backup
+        bk = await backup.status(conn)
     finally:
         await db_release(conn)
-    return {"ok": True, **{k: int(row[k]) for k in row.keys()}, "analysis": queue}
+    return {"ok": True, **{k: int(row[k]) for k in row.keys()}, "analysis": queue, "backup": bk}
 
 
 async def find_players(q: str = "", limit: int = 20) -> dict:

@@ -138,6 +138,7 @@ async def analyze_game_cpl(pgn_string: str) -> Tuple[Optional[float], Optional[f
                 "best": (best_moves[i] == mainline_moves[i]) if best_moves[i] is not None else None,
                 "top3": (mainline_moves[i] in top3s[i]) if top3s[i] else None,
                 "gap": gaps[i],
+                "best_uci": best_moves[i].uci() if best_moves[i] is not None else None,   # для разбора ошибок игроку
                 "only": hard_only_move(boards[i], best_moves[i], gaps[i], mainline_moves[i - 1] if i else None),
             })
             if is_white_move:
@@ -315,6 +316,8 @@ async def analyze_job(match_id, pgn_str, bot_instance):
                         update_data
                     )
                     print(f"[Analyzer] Обновлено {len(update_data)} CPL-записей в 'game_moves' для {match_id}.")
+                    from app.core import history
+                    await history.save(conn_cpl, match_id, move_cpl_data)
                 finally:
                     await db_release(conn_cpl)
             except Exception as e:
@@ -716,6 +719,7 @@ async def queue_stats(conn) -> dict:
 
 async def analysis_worker_pool(bot_instance):
     """Асинхронный воркер."""
+    from app.core import history
     print(f"[Analyzer] Пул воркеров ({ANALYSIS_WORKER_COUNT}) запущен, глубина {ANALYSIS_NODES} позиций на ход.")
     try:   # сервер только что запустился — всё «в работе» осталось от прошлого запуска
         conn = await db_connect()
@@ -725,6 +729,7 @@ async def analysis_worker_pool(bot_instance):
                 print(f"[Analyzer] Возвращено в очередь после перезапуска: {n}")
         finally:
             await db_release(conn)
+        await history.reset_stuck()
     except Exception as e:
         print(f"[Analyzer] Сброс очереди: {e}")
     while True:
@@ -746,7 +751,7 @@ async def analysis_worker_pool(bot_instance):
                 await asyncio.gather(*tasks)
                 print(f"[Analyzer] Пачка из {len(jobs)} игр обработана.")
                 await asyncio.sleep(1) 
-            else:
+            elif not await history.work_one():   # основная очередь пуста — разборы по просьбе игроков
                 await asyncio.sleep(5) 
         except Exception as e:
             print(f"[Analyzer] Ошибка в цикле пула воркеров: {e}")

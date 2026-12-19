@@ -280,6 +280,7 @@ let opponentId = null;
 let myUserId = null;
 let disconnectStatusEl = null;
 let disconnectInterval = null;
+let lowTimeWarned = false;   // сигнал «осталось 10 секунд» уже прозвучал
 
 /* Подгон размера доски. На телефоне доска идёт от края до края без рамки; если не хватает высоты,
    сначала ужимаем панели (класс compact) и только потом саму доску. */
@@ -372,6 +373,7 @@ function onDragStart (src, piece) {
 
 function onDrop (src, dst) {
   if (isEnded) return 'snapback';
+  const fenBefore = game.fen();
   const move = game.move({from: src, to: dst, promotion: 'q'});
   if (move === null) return 'snapback';
   // Превращение пешки: при выключенном «Автоферзе» спрашиваем фигуру (game-shell.js)
@@ -383,6 +385,7 @@ function onDrop (src, dst) {
       board.position(game.fen());
       sendMove(src, dst, m.promotion || '');
       updateStatus();
+      if (window.ChessSound) window.ChessSound.forMove(fenBefore, game.fen(), game.in_check());
       window.GameShell.haptic('light');
     }, () => board.position(game.fen()));
     return 'snapback';
@@ -390,6 +393,7 @@ function onDrop (src, dst) {
   // move.promotion есть только при превращении пешки
   sendMove(src, dst, move.promotion || '');
   updateStatus();
+  if (window.ChessSound) window.ChessSound.forMove(fenBefore, game.fen(), game.in_check());
   if (window.GameShell) window.GameShell.haptic('light');
 }
 
@@ -469,6 +473,7 @@ function connect() {
 
     if (msg.type === 'game_start' || msg.type === 'game_resume') {
       console.log('[WS] Получен game_start/resume, игра начинается!');
+      if (msg.type === 'game_start' && !isGameLive && !isEnded && window.ChessSound) window.ChessSound.play('start');
       isGameLive = true;
       startMouseTracking();
       clearDisconnectTimer();
@@ -589,7 +594,8 @@ function connect() {
       if (msg.fen && msg.fen !== 'startpos') game.load(msg.fen);
       board.position(game.fen());
       updateStatus();
-      // Вибрация на ход соперника (свой ход уже отработал в onDrop)
+      // Звук и вибрация на ход соперника (свой ход уже отработал в onDrop — позиция та же)
+      if (window.ChessSound && before !== game.fen()) window.ChessSound.forMove(before, game.fen(), game.in_check());
       if (window.GameShell && before !== game.fen() && amPlayer && game.turn() === myColor) {
         window.GameShell.haptic(game.in_check() ? 'warning' : 'soft');
       }
@@ -603,6 +609,17 @@ function connect() {
       }
       clockWhiteEl.textContent = formatTime(msg.white_time);
       clockBlackEl.textContent = formatTime(msg.black_time);
+
+      // Мало времени: один сигнал, когда на своих часах осталось 10 секунд
+      const mine = myColor === 'w' ? msg.white_time : msg.black_time;
+      if (amPlayer && !isEnded && mine != null) {
+        if (mine > 15000) lowTimeWarned = false;
+        else if (mine <= 10000 && mine > 0 && msg.turn === myColor && !lowTimeWarned) {
+          lowTimeWarned = true;
+          if (window.ChessSound) window.ChessSound.play('low');
+          if (window.GameShell) window.GameShell.haptic('warning');
+        }
+      }
 
       clockWhiteEl.classList.toggle('active', msg.turn === 'w');
       clockBlackEl.classList.toggle('active', msg.turn === 'b');

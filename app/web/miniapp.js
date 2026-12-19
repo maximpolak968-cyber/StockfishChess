@@ -9,7 +9,7 @@
 
   // ---------------------------------------------------------------- настройки (общие со страницей партии)
   const PREFS_KEY = 'chess_prefs';
-  const prefs = Object.assign({ haptics: true, autoQueen: true, pieceSet: 'classic', fullscreen: true }, safeJson(localStorage.getItem(PREFS_KEY)));
+  const prefs = Object.assign({ sound: true, haptics: true, autoQueen: true, pieceSet: 'classic', fullscreen: true }, safeJson(localStorage.getItem(PREFS_KEY)));
   function safeJson(s) { try { return JSON.parse(s) || {}; } catch (e) { return {}; } }
   function savePrefs() {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -61,7 +61,7 @@
     : (p.elo != null || p.rating != null) ? lvIcon(levelOf(Number(p.elo != null ? p.elo : p.rating))) : '';
   const myBadge = () => state.me && state.me.trust ? state.me.trust.badge : null;
   const ERRORS = {
-    not_admin: 'Нет доступа', bad_league: 'Выберите лигу турнира', tour_min_games: 'Для платного турнира нужно сыграть хотя бы 20 партий с людьми',
+    not_admin: 'Нет доступа', adult_required: 'Играть на деньги можно только с 18 лет', terms_required: 'Нужно принять условия игры', game_too_short: 'Партия слишком короткая для разбора', review_limit: 'Сегодня уже 10 разборов — продолжим завтра', puzzle_expired: 'Появились новые задачи', backup_failed: 'Копия не удалась — подробности в логах Render', backup_running: 'Копия уже делается', no_backup_password: 'Не задан BACKUP_PASSWORD', short_backup_password: 'Пароль копии короче 12 символов', bad_league: 'Выберите лигу турнира', tour_min_games: 'Для платного турнира нужно сыграть хотя бы 20 партий с людьми',
     wrong_league: 'Турнир другой лиги — ваш уровень не подходит', calibration_required: 'На деньги — после 10 калибровочных партий без ставки', bad_level: 'Выберите уровень бота от 1 до 8', stake_limit: 'Ставка больше лимита вашего уровня', need_badge: 'Только для игроков с галочкой ✔',
     wager_required: 'Сначала отыграйте пополнение', withdraw_tx_limit: 'Больше лимита за один вывод', deposit_day_limit: 'Дневной лимит пополнений исчерпан',
     self_limit: 'Сработал ваш личный лимит пополнений', phone_taken: 'Номер уже привязан к другому аккаунту', payment_unavailable: 'Оплата сейчас недоступна, попробуйте позже', too_many_invoices: 'Слишком много неоплаченных счетов — подождите час',
@@ -89,7 +89,7 @@
   const state = { me: null, screen: 'lobby', mode: 0, opt: [1, 1, 1], stake: [0, 0, 0], customStake: [0, 0, 0] };
 
   // ---------------------------------------------------------------- навигация
-  const TITLES = { lobby: '', search: '', top: 'Рейтинг игроков', wallet: 'Кошелёк', profile: 'Профиль', style: 'Оформление фигур', admin: 'Админ', tournaments: 'Турниры', tournament: 'Турнир', outside: 'Шахматы' };
+  const TITLES = { lobby: '', search: '', top: 'Рейтинг игроков', wallet: 'Кошелёк', profile: 'Профиль', style: 'Оформление фигур', admin: 'Админ', tournaments: 'Турниры', tournament: 'Турнир', games: 'Мои партии', game: 'Разбор партии', puzzles: 'Задачи дня', outside: 'Шахматы' };
   const LOADERS = {};
   function go(screen) {
     if (screen !== 'search') stopPolling();
@@ -265,7 +265,7 @@
       const finish = (v) => { if (!done) { done = true; closeSheet = orig; resolve(v); } };
       closeSheet = function () { orig(); finish(false); };
       const lim = state.me && state.me.limits, pct = lim && lim.commission_bps != null ? lim.commission_bps / 100 : 10;
-      sheet(`<div class="fp-gate"><div class="fp-ic">🛡</div><h3>Перед первой игрой на деньги</h3>
+      sheet(`<div class="fp-gate"><div class="fp-ic">🛡</div><h3>Перед игрой на деньги</h3>
         <p>Здесь играют на настоящие деньги, поэтому правила строгие.</p>
         <div class="fp-rules">
           <div><b>Играйте только сами.</b><span>Нельзя: шахматные движки и подсказки, помощь другого человека, второй аккаунт, договорные партии.</span></div>
@@ -273,15 +273,17 @@
           <div class="bad"><b>Если поймаем — бан навсегда.</b><span>Выигрыши вернутся соперникам, баланс изымается.</span></div>
           <div><b>Комиссия — ${pct}% банка.</b><span>Остальное получает победитель.</span></div>
         </div>
-        <label class="fp-check"><input type="checkbox" id="fpOk"><span>Я буду играть честно и согласен с правилами</span></label></div>
+        <label class="fp-check"><input type="checkbox" id="fpAge"><span>Мне есть 18 лет</span></label>
+        <label class="fp-check"><input type="checkbox" id="fpOk"><span>Буду играть честно и принимаю <a href="/terms" id="fpTerms">условия игры</a></span></label></div>
         <div class="btns"><button class="cta ghost" id="fpNo">Не сейчас</button><button class="cta" id="fpYes" disabled>Принимаю</button></div>`, (el) => {
         el.classList.add('tall');
         const yes = el.querySelector('#fpYes');
-        el.querySelector('#fpOk').onchange = (e) => { yes.disabled = !e.target.checked; haptic('select'); };
+        const age = el.querySelector('#fpAge'), ok = el.querySelector('#fpOk');
+        age.onchange = ok.onchange = () => { yes.disabled = !(age.checked && ok.checked); haptic('select'); };
         el.querySelector('#fpNo').onclick = () => closeSheet();
         yes.onclick = async () => {
           yes.disabled = true;
-          const r = await api('/api/app/fairplay/ack', {});
+          const r = await api('/api/app/fairplay/ack', { adult: age.checked, terms: ok.checked });
           if (!r.ok) { yes.disabled = false; toast(errText(r)); return; }
           if (state.me) state.me.fairplay_ack = true;
           haptic('ok'); finish(true); orig();
@@ -521,7 +523,8 @@
   $('walSubmit').addEventListener('click', async () => {
     const cents = validateWallet(); if (!cents) return;
     $('walSubmit').disabled = true;
-    const r = await api('/api/app/' + walMode, { cents });
+    const r = await (walMode === 'deposit' ? apiMoney : api)('/api/app/' + walMode, { cents });
+    if (r.cancelled) { validateWallet(); return; }
     if (!r.ok) { toast(errText(r)); haptic('error'); validateWallet(); return; }
     haptic('ok');
     if (walMode === 'deposit' && r.pay_url) {
@@ -554,7 +557,7 @@
   }
 
   // ---------------------------------------------------------------- 09 профиль
-  const TOGGLES = [['haptics', 'Вибрация', 'отклик Telegram на ход и выбор'], ['autoQueen', 'Автоферзь', 'превращение пешки без выбора фигуры']];
+  const TOGGLES = [['sound', 'Звуки', 'ход, взятие, шах, мало времени и конец партии'], ['haptics', 'Вибрация', 'отклик Telegram на ход и выбор'], ['autoQueen', 'Автоферзь', 'превращение пешки без выбора фигуры']];
   LOADERS.profile = async () => {
     renderProfile();
     if (await loadMe()) renderProfile();
@@ -583,7 +586,8 @@
     $('profSet').textContent = SETS.find((s) => s.id === prefs.pieceSet).name;
     const bot = me && me.bot_username;
     $('profLinks').innerHTML = bot ? ['support', 'tos', 'community'].map((c, i) =>
-      `<button data-cmd="${c}">${['Поддержка', 'Правила и ставки', 'Сообщество'][i]}</button>`).join('') : '';
+      c === 'tos' ? '<a href="/terms">Условия игры</a>' :
+      `<button data-cmd="${c}">${['Поддержка', '', 'Сообщество'][i]}</button>`).join('') : '<a href="/terms">Условия игры</a>';
   }
   function renderSeason(me) {
     const s = me && me.season; if (!s) { $('profSeason').innerHTML = ''; return; }
@@ -659,10 +663,11 @@
     const r = e.target.closest('.switch-row'); if (!r) return;
     prefs[r.dataset.k] = !prefs[r.dataset.k]; savePrefs(); haptic('select'); renderProfile();
     if (r.dataset.k === 'fullscreen') applyFullscreen();
+    if (r.dataset.k === 'sound' && prefs.sound && window.ChessSound) { window.ChessSound.unlock(); setTimeout(() => window.ChessSound.play('move'), 60); }
   });
   $('profLinks').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || !state.me) return;
-    // Команды бота открываются в чате: /support, /tos, /community
+    // Команды бота открываются в чате: /support, /community
     const url = `https://t.me/${state.me.bot_username}`;
     toast(`Откроется чат с ботом — отправьте /${b.dataset.cmd}`);
     if (tg && tg.openTelegramLink) tg.openTelegramLink(url);
@@ -900,6 +905,214 @@
   $('pieceTiles').addEventListener('click', (e) => { const t = e.target.closest('.tile'); if (!t) return; styleState.piece = +t.dataset.i; haptic('select'); renderStyle(); });
   $('setApply').addEventListener('click', () => { prefs.pieceSet = SETS[styleState.set].id; savePrefs(); haptic('ok'); toast('Набор поставлен на доску'); renderStyle(); });
 
+  // ---------------------------------------------------------------- доска для просмотра (разбор партии и задачи)
+  // Рисует позицию по FEN; правила проверяет сервер. Клетки создаются один раз, меняется только содержимое.
+  function makeBoard(el, onTap) {
+    const FILES = 'abcdefgh', cells = {};
+    let flip = null;
+    function build(f) {
+      flip = f; el.innerHTML = '';
+      for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+        const file = f ? 7 - c : c, rank = f ? r + 1 : 8 - r, sq = FILES[file] + rank;
+        const d = document.createElement('div');
+        d.className = 'c ' + ((file + rank) % 2 ? 'd' : 'l'); d.dataset.sq = sq;
+        if (c === 0) d.dataset.r = rank;
+        if (r === 7) d.dataset.f = FILES[file];
+        el.appendChild(d); cells[sq] = d; d._p = undefined;
+      }
+    }
+    if (onTap) el.addEventListener('click', (e) => { const d = e.target.closest('.c'); if (d) onTap(d.dataset.sq); });
+    const pieces = (fen) => {
+      const map = {};
+      fen.split(' ')[0].split('/').forEach((row, i) => { let x = 0; for (const ch of row) { if (+ch) x += +ch; else map[FILES[x++] + (8 - i)] = ch; } });
+      return map;
+    };
+    return (v) => {
+      if (flip !== !!v.flip) build(!!v.flip);
+      el.style.setProperty('--piece-filter', (SETS.find((s) => s.id === prefs.pieceSet) || SETS[0]).filter);
+      const map = pieces(v.fen), last = v.last || [], best = v.best || [], to = v.targets || [];
+      for (const sq in cells) {
+        const d = cells[sq], p = map[sq] || '';
+        if (d._p !== p) { d._p = p; d.innerHTML = p ? `<img draggable="false" alt="" src="/web/static/img/${p === p.toUpperCase() ? 'w' : 'b'}${p.toUpperCase()}.svg">` : ''; }
+        d.classList.toggle('last', last.includes(sq)); d.classList.toggle('best', best.includes(sq)); d.classList.toggle('sel', v.sel === sq);
+        d.classList.toggle('to', to.includes(sq)); d.classList.toggle('chk', v.check === sq);
+      }
+    };
+  }
+  const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+  // Запись хода фигурками вместо латинских букв: Nf3 → ♞f3
+  const fig = (san) => esc(san).replace(/^[KQRBN]/, (c) => ({ K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞' }[c]) + '\uFE0E').replace(/=([QRBN])/, (_, c) => '=' + ({ Q: '♛', R: '♜', B: '♝', N: '♞' }[c]) + '\uFE0E');
+  const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
+
+  // ---------------------------------------------------------------- мои партии
+  const gl = { page: 0, items: [] };
+  LOADERS.games = async () => {
+    if (!gl.items.length) $('gamesList').dataset.empty = 'Загружаем…';
+    gl.page = 0; await loadGames(true);
+  };
+  async function loadGames(reset) {
+    const r = await api('/api/app/games?page=' + gl.page);
+    if (!r.ok) { toast(errText(r)); return; }
+    gl.items = reset ? r.items : gl.items.concat(r.items);
+    $('gamesList').dataset.empty = 'Сыгранных партий пока нет';
+    $('gamesMore').hidden = !r.more;
+    $('gamesList').innerHTML = gl.items.map((g) => {
+      const o = OUTCOME[g.outcome] || [g.outcome, ''];
+      return `<button class="li tap" data-mid="${esc(g.match_id)}"><span class="side ${g.color}" title="${g.color === 'w' ? 'белые' : 'чёрные'}"></span>` +
+        `<span class="grow"><span class="${o[1]}">${o[0]}</span> · ${esc(g.opponent)}<small>${esc(g.tc)}${g.stake_cents ? ' · ' + usd(g.stake_cents) : ''} · ${esc(fmtWhen(g.at))}</small></span>` +
+        (g.elo_delta ? `<span class="val ${g.elo_delta > 0 ? 'pos' : 'neg'}">${g.elo_delta > 0 ? '+' : '−'}${Math.abs(g.elo_delta)}</span>` : '') +
+        (g.review === 'done' ? '<span class="tag">разбор</span>' : g.review === 'pending' ? '<span class="tag">разбираем</span>' : '') + '</button>';
+    }).join('');
+  }
+  $('gamesMore').addEventListener('click', async () => { gl.page++; $('gamesMore').disabled = true; await loadGames(false); $('gamesMore').disabled = false; });
+  $('gamesList').addEventListener('click', (e) => { const b = e.target.closest('[data-mid]'); if (b) { haptic('select'); state.game = b.dataset.mid; go('game'); } });
+
+  // ---------------------------------------------------------------- разбор партии
+  const MARK = { blunder: ['Зевок', '??'], mistake: ['Ошибка', '?'], inaccuracy: ['Неточность', '?!'] };
+  const gv = { g: null, i: 0, best: false, timer: null };
+  const drawGv = makeBoard($('gvBoard'));
+  LOADERS.game = async () => {
+    const mid = state.game; if (!mid) { go('games'); return; }
+    clearTimeout(gv.timer);
+    if (!gv.g || gv.g.match_id !== mid) { gv.g = null; $('gvHead').textContent = 'Загружаем…'; ['gvNote', 'gvSum', 'gvMoves'].forEach((x) => { $(x).innerHTML = ''; }); $('gvBar').hidden = true; drawGv({ fen: START }); }
+    const r = await api('/api/app/games/' + encodeURIComponent(mid));
+    if (state.screen !== 'game' || state.game !== mid) return;
+    if (!r.ok) { toast(r.error === 'not_found' ? 'Партия не найдена или ещё не закончилась' : errText(r)); go('games'); return; }
+    const fresh = !gv.g; gv.g = r;
+    if (fresh) gv.i = r.plies.length;
+    renderGame();
+    if (r.review === 'pending') gv.timer = setTimeout(() => { if (state.screen === 'game' && state.game === mid) LOADERS.game(); }, 5000);
+  };
+  const myErr = (p) => p.mark && p.mark !== 'inaccuracy' && p.side === gv.g.color;
+  function renderGame() {
+    const g = gv.g, o = OUTCOME[g.outcome] || [g.outcome, ''];
+    $('gvHead').innerHTML = `<b class="${o[1]}">${o[0]}</b> · ${esc(g.opponent)}<small>${esc(g.tc)}${g.stake_cents ? ' · ' + usd(g.stake_cents) : ''} · ${esc(fmtWhen(g.at))} · вы играли ${g.color === 'w' ? 'белыми' : 'чёрными'}</small>`;
+    const S = g.summary;
+    if (S) {
+      const row = (c, name) => `<tr><th>${name}</th><td><b>${S[c].accuracy == null ? '—' : S[c].accuracy + '%'}</b></td><td class="m-inaccuracy">${S[c].inaccuracy}</td><td class="m-mistake">${S[c].mistake}</td><td class="m-blunder">${S[c].blunder}</td></tr>`;
+      const opp = g.color === 'w' ? 'b' : 'w';
+      $('gvSum').innerHTML = `<table class="gv-sum"><thead><tr><th></th><td>точность</td><td>неточности</td><td>ошибки</td><td>зевки</td></tr></thead><tbody>${row(g.color, 'Вы')}${row(opp, 'Соперник')}</tbody></table>`;
+    } else if (g.review === 'pending') $('gvSum').innerHTML = '<div class="adm-queue">♟ Stockfish разбирает партию. Обычно это пара минут — ошибки появятся сами.</div>';
+    else $('gvSum').innerHTML = g.can_request ? '<button class="cta wide" id="gvAsk">Найти ошибки</button>' : '<div class="adm-queue">Партия слишком короткая для разбора.</div>';
+    const ask = $('gvAsk');
+    if (ask) ask.onclick = async () => {
+      ask.disabled = true;
+      const r = await api(`/api/app/games/${encodeURIComponent(g.match_id)}/review`, {});
+      if (!r.ok) { ask.disabled = false; toast(errText(r)); return; }
+      haptic('ok'); LOADERS.game();
+    };
+    $('gvMoves').innerHTML = g.plies.map((p, i) => (i % 2 ? '' : `<span class="n">${i / 2 + 1}.</span>`) +
+      `<button data-i="${i + 1}" class="${p.mark ? 'm-' + p.mark : ''}">${fig(p.san)}${p.mark ? MARK[p.mark][1] : ''}</button>`).join('');
+    $('gvNextErr').disabled = !g.plies.some(myErr);
+    $('gvNextErr').textContent = S && !g.plies.some(myErr) ? 'У вас нет ошибок' : 'Следующая ошибка';
+    showPly(gv.i);
+  }
+  function showPly(i, sound) {
+    const g = gv.g; if (!g) return;
+    const prev = gv.i; gv.i = Math.max(0, Math.min(g.plies.length, i));
+    const p = g.plies[gv.i - 1], fen = p ? p.fen : START;
+    drawGv({ fen, flip: g.color === 'b', last: p ? [p.from, p.to] : [], best: p && p.best ? [p.best.from, p.best.to] : [], check: p && p.check });
+    if (sound && gv.i === prev + 1 && window.ChessSound) window.ChessSound.forMove(gv.i > 1 ? g.plies[gv.i - 2].fen : START, fen, !!p.check);
+    $('gvBar').hidden = !g.reviewed;
+    if (g.reviewed) {
+      let w = 50; for (let k = gv.i - 1; k >= 0; k--) if (g.plies[k].white != null) { w = g.plies[k].white; break; }
+      $('gvBar').firstElementChild.style.width = w + '%';
+      $('gvBar').lastElementChild.textContent = `Шансы: белые ${w}% · чёрные ${100 - w}%`;
+    }
+    const num = p ? `${Math.ceil(gv.i / 2)}${gv.i % 2 ? '.' : '…'} ${fig(p.san)}` : '';
+    $('gvNote').innerHTML = !p ? 'Начало партии' : p.mark
+      ? `<b class="m-${p.mark}">${num} — ${MARK[p.mark][0].toLowerCase()}</b><span>Шансы ${p.side === g.color ? 'ваши' : 'соперника'}: ${p.win[0]}% → ${p.win[1]}%.${p.best ? ` Лучше было <b>${fig(p.best.san)}</b> — отмечено зелёным.` : ''}</span>`
+      : `<b>${num}</b>`;
+    $('gvPrev').disabled = $('gvFirst').disabled = !gv.i; $('gvNext').disabled = $('gvLast').disabled = gv.i >= g.plies.length;
+    const list = $('gvMoves'), cur = list.querySelector(`[data-i="${gv.i}"]`);
+    list.querySelectorAll('.on').forEach((x) => x.classList.remove('on'));
+    if (cur) { cur.classList.add('on'); list.scrollTop = cur.offsetTop - list.offsetTop - list.clientHeight / 2 + 16; }
+  }
+  $('gvFirst').addEventListener('click', () => showPly(0));
+  $('gvLast').addEventListener('click', () => showPly(1e9));
+  $('gvPrev').addEventListener('click', () => { haptic('select'); showPly(gv.i - 1); });
+  $('gvNext').addEventListener('click', () => { haptic('select'); showPly(gv.i + 1, true); });
+  $('gvNextErr').addEventListener('click', () => {
+    const ps = gv.g ? gv.g.plies : [], at = (from) => ps.findIndex((p, k) => k >= from && myErr(p));
+    let k = at(gv.i); if (k < 0) k = at(0);   // после последней ошибки — снова к первой
+    if (k >= 0) { haptic('select'); showPly(k + 1); }
+  });
+  $('gvMoves').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { haptic('select'); showPly(+b.dataset.i); } });
+  swipe($('gvBoard'), (d) => showPly(gv.i + d, d > 0));
+  document.addEventListener('keydown', (e) => { if (state.screen === 'game' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) showPly(gv.i + (e.key === 'ArrowRight' ? 1 : -1), true); });
+
+  // ---------------------------------------------------------------- задачи дня
+  const PZ = ['Лёгкая', 'Средняя', 'Трудная'];
+  const pz = { d: null, n: 0, sel: null, busy: false, msg: null, at: null };
+  const drawPz = makeBoard($('pzBoard'), tapPz);
+  LOADERS.puzzles = async () => {
+    const r = await api('/api/app/puzzles');
+    if (!r.ok) { toast(errText(r)); return; }
+    const other = !pz.d || pz.d.day !== r.day;
+    pz.d = r; pz.sel = null; pz.busy = false;
+    if (other) { const k = r.items.findIndex((x) => !isDone(x)); pickPz(k < 0 ? 0 : k); } else renderPz();
+  };
+  const isDone = (x) => x.status === 'solved' || x.status === 'shown';
+  function pickPz(n) { pz.n = n; pz.sel = null; pz.msg = null; pz.at = null; renderPz(); }
+  function renderPz() {
+    const d = pz.d, x = d.items[pz.n], done = isDone(x), h = Math.floor(d.next_in / 3600);
+    $('pzStreak').innerHTML = `<div><b>${d.streak}</b><span>${plural(d.streak, 'день', 'дня', 'дней')} подряд</span></div><div><b>${d.solved_total}</b><span>${plural(d.solved_total, 'решена', 'решено', 'решено')} всего</span></div>` +
+      `<div><b>${h ? h + ' ч' : Math.ceil(d.next_in / 60) + ' мин'}</b><span>до новых</span></div>`;
+    $('pzTabs').innerHTML = d.items.map((q, i) => `<button role="tab" data-n="${i}" aria-selected="${i === pz.n}">${q.status === 'solved' ? '✓ ' : ''}${PZ[i]}</button>`).join('');
+    const who = x.side === 'w' ? 'Белые' : 'Чёрные';
+    $('pzTask').innerHTML = `<span class="side ${x.side}"></span><b>${who} ${x.mate ? `ставят мат ${x.moves === 1 ? 'в один ход' : `в ${x.moves} хода`}` : 'начинают и выигрывают'}</b>` +
+      `<span class="muted-s">${done ? '' : x.moves > 1 ? `ход ${x.step + 1} из ${x.moves}` : 'один ход'}</span>`;
+    const sol = done && x.solution, at = sol ? (pz.at == null ? sol.length : pz.at) : null, cur = sol && at ? sol[at - 1] : null;
+    drawPz({ fen: cur ? cur.fen : x.fen, flip: x.side === 'b', last: cur ? [cur.from, cur.to] : x.last, sel: pz.sel, targets: pz.sel ? x.dests[pz.sel] : [], check: done ? null : x.check });
+    const line = sol ? sol.map((m, i) => `<button class="pz-m${i + 1 === at ? ' on' : ''}" data-at="${i + 1}">${fig(m.san)}</button>`).join(' ') : '';
+    $('pzNote').innerHTML = done
+      ? `<b class="${x.status === 'solved' ? 'pos' : ''}">${x.status === 'solved' ? (x.mistakes ? 'Решено!' : 'Решено без ошибок!') : 'Решение'}</b><span>${line}</span>`
+      : pz.msg ? `<b class="${pz.msg[1]}">${pz.msg[0]}</b>` : '<span>Нажмите на фигуру, затем на клетку. Сильный ход здесь один.</span>';
+    const next = d.items.findIndex((q, i) => i !== pz.n && !isDone(q));
+    $('pzBtns').innerHTML = done
+      ? '<button class="cta ghost" data-a="from">С начала</button>' + (next >= 0 ? `<button class="cta" data-a="next" data-n="${next}">${PZ[next]} задача</button>` : '<button class="cta" data-a="lobby">Играть</button>')
+      : '<button class="cta ghost" data-a="show">Показать решение</button>';
+  }
+  async function tapPz(sq) {
+    if (!pz.d || pz.busy) return;
+    const x = pz.d.items[pz.n]; if (isDone(x)) return;
+    if (!pz.sel || !(x.dests[pz.sel] || []).includes(sq)) {
+      pz.sel = x.dests[sq] && pz.sel !== sq ? sq : null; haptic('select'); renderPz(); return;
+    }
+    const uci = pz.sel + sq, before = x.fen;
+    pz.busy = true; pz.sel = null;
+    const r = await api('/api/app/puzzles/move', { id: x.id, uci });
+    if (!r.ok) { pz.busy = false; toast(errText(r)); if (r.error === 'puzzle_expired') pz.d = null; LOADERS.puzzles(); return; }
+    const S = window.ChessSound;
+    const take = () => { pz.d.items[x.n] = r.puzzle; pz.d.streak = r.streak; pz.d.solved_total = r.solved_total; pz.busy = false; if (pz.n === x.n) renderPz(); };
+    if (r.result === 'wrong' || r.result === 'illegal') {
+      pz.msg = ['Не этот ход — попробуйте ещё', 'neg']; haptic('error'); if (S) S.play('bad');
+      $('pzBoard').classList.remove('shake'); void $('pzBoard').offsetWidth; $('pzBoard').classList.add('shake');
+      take(); return;
+    }
+    if (r.played) { drawPz({ fen: r.played, flip: x.side === 'b', last: [uci.slice(0, 2), uci.slice(2, 4)] }); if (S) S.forMove(before, r.played, false); }
+    if (r.result === 'right') {
+      pz.msg = ['Верно! Что дальше?', 'pos']; haptic('light');
+      setTimeout(() => { take(); if (S) S.forMove(r.played, r.puzzle.fen, !!r.puzzle.check); }, 550);
+    } else { haptic('ok'); if (S) setTimeout(() => S.play('good'), 120); pz.at = null; take(); }
+  }
+  $('pzTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (b && !pz.busy) { haptic('select'); pickPz(+b.dataset.n); } });
+  $('pzNote').addEventListener('click', (e) => { const b = e.target.closest('[data-at]'); if (b) { haptic('select'); pz.at = +b.dataset.at; renderPz(); } });
+  $('pzBtns').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-a]'); if (!b || pz.busy) return;
+    haptic('select');
+    if (b.dataset.a === 'from') { pz.at = 0; renderPz(); }
+    else if (b.dataset.a === 'next') pickPz(+b.dataset.n);
+    else if (b.dataset.a === 'lobby') go('lobby');
+    else {
+      const x = pz.d.items[pz.n]; pz.busy = true;
+      const r = await api('/api/app/puzzles/show', { id: x.id });
+      pz.busy = false;
+      if (!r.ok) { toast(errText(r)); pz.d = null; LOADERS.puzzles(); return; }
+      pz.d.items[x.n] = r.puzzle; pz.at = 0; pz.msg = null; renderPz();
+    }
+  });
+
   // ---------------------------------------------------------------- 10 админ
   // Видно только ADMIN_TG_ID (флаг is_admin из /api/app/me); сервер проверяет каждый запрос сам.
   const adm = { tab: 'wallet', q: '', items: [], timer: null };
@@ -925,9 +1138,31 @@
       `<div class="adm-queue ${q.oldest_money_min >= 20 ? 'warn' : ''}">♟ На разборе ${q.total} ${q.total === 1 ? 'партия' : 'партий'}` +
       (q.money ? `, из них на деньги ${q.money} — самая старая ждёт ${q.oldest_money_min} мин` : '') +
       (q.oldest_money_min >= 20 ? '. Выигрыши задерживаются: серверу не хватает мощности для разбора.' : '') + `</div>`;
+    adm.backup = o.backup;
+    if (o.backup && (o.backup.problem || o.backup.stale)) {
+      $('admQueue').insertAdjacentHTML('beforeend', `<div class="adm-queue warn">💾 ${o.backup.problem ? 'Копии базы выключены' : 'Свежей копии базы нет'} — нажмите «Копия»</div>`);
+    }
     const todo = o.pending + o.reports_open;
     $('drawAdminBadge').innerHTML = todo ? `<span class="badge">${todo}</span>` : '';
   }
+  function backupSheet() {
+    const b = adm.backup || {}, last = b.last;
+    const why = { no_backup_password: 'Копии выключены: на сервере не задан пароль. Render → ваш сервис → Environment → добавьте <b>BACKUP_PASSWORD</b> (от 12 символов) и сохраните. Пароль запишите отдельно: без него копию не открыть.',
+      short_backup_password: 'Пароль BACKUP_PASSWORD слишком короткий — нужно от 12 символов.', no_backup_chat: 'Не задан ADMIN_TG_ID — некуда отправлять копию.' }[b.problem];
+    sheet(`<h3>Копия базы</h3><p>${why || 'Раз в сутки бот присылает вам в чат зашифрованный файл: игроки, балансы, партии, заявки. Если база на Render пропадёт, её можно восстановить из этого файла.'}</p>` +
+      `<div class="rows"><div><span>Последняя копия</span><b>${last ? esc(fmtWhen(last.at)) : 'ещё не было'}</b></div>` +
+      (last ? `<div><span>В ней</span><b>${last.users} игроков · ${last.games} партий</b></div><div><span>Размер</span><b>${(last.bytes / 1048576).toFixed(1)} МБ</b></div>` : '') + '</div>' +
+      `<div class="btns"><button class="cta ghost" id="bkNo">Закрыть</button><button class="cta" id="bkYes" ${b.problem ? 'disabled' : ''}>Сделать сейчас</button></div>`, (el) => {
+      el.querySelector('#bkNo').onclick = () => closeSheet();
+      el.querySelector('#bkYes').onclick = async (e) => {
+        e.target.disabled = true; e.target.textContent = 'Готовим…';
+        const r = await api('/api/app/admin/backup', {});
+        if (!r.ok) { toast(errText(r)); e.target.disabled = false; e.target.textContent = 'Сделать сейчас'; return; }
+        haptic('ok'); closeSheet(); toast('Копия отправлена в чат с ботом'); loadAdmOverview();
+      };
+    });
+  }
+  $('admBackup').addEventListener('click', () => { haptic('select'); backupSheet(); });
   function renderAdmTabs() {
     document.querySelectorAll('#admTabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === adm.tab)));
     const searchable = adm.tab === 'players' || adm.tab === 'banned';
@@ -1419,7 +1654,7 @@
       try { tg.onEvent('fullscreenFailed', (e) => { if (e && e.error === 'UNSUPPORTED') return; console.warn('fullscreen', e); }); } catch (e) { /* нет */ }
       try { tg.setHeaderColor('#211F2F'); tg.setBackgroundColor('#211F2F'); tg.setBottomBarColor && tg.setBottomBarColor('#211F2F'); } catch (e) { /* старый клиент */ }
       try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) { /* нет */ }
-      tg.BackButton.onClick(() => { if (!$('sheetWrap').hidden) closeSheet(); else if (state.screen === 'search') $('searchCancel').click(); else go('lobby'); });
+      tg.BackButton.onClick(() => { if (!$('sheetWrap').hidden) closeSheet(); else if (state.screen === 'search') $('searchCancel').click(); else go(state.screen === 'game' ? 'games' : 'lobby'); });
       if (tg.CloudStorage) {
         tg.CloudStorage.getItem(PREFS_KEY, (err, val) => {
           if (!err && val) { Object.assign(prefs, safeJson(val)); localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); applyFullscreen(); }
@@ -1442,7 +1677,9 @@
     if (target === 'tournaments') { go('tournaments'); return; }
     const tm = /^tournament-(\d+)$/.exec(target || '');
     if (tm) { state.tour = +tm[1]; go('tournament'); return; }
-    const deep = { top: 'top', wallet: 'wallet', profile: 'profile', style: 'style', bot: 'lobby:1', invite: 'lobby:2',
+    const gm = /^game-([\w-]{1,64})$/.exec(target || '');
+    if (gm) { state.game = gm[1]; go('game'); return; }
+    const deep = { top: 'top', games: 'games', puzzles: 'puzzles', wallet: 'wallet', profile: 'profile', style: 'style', bot: 'lobby:1', invite: 'lobby:2',
       admin: me.is_admin ? 'admin' : '' }[target];
     if (deep && state.screen === 'lobby') { const [sc, m] = deep.split(':'); if (m) setMode(+m); go(sc); }
   }

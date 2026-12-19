@@ -109,10 +109,12 @@
     return 'neutral';
   }
 
+  let endSounded = false;   // «ended» приходит дважды, звук — один раз
   function onEnded(msg, ctx) {
     const o = outcome(msg, ctx);
     const T = { win: ['Победа', '♚', 'win'], loss: ['Поражение', '♚', 'loss'], draw: ['Ничья', '♝', 'draw'],
       aborted: ['Отменена', '♟︎', 'draw'], neutral: ['Партия окончена', '♛', 'draw'] }[o];
+    if (!endSounded && window.ChessSound) { endSounded = true; window.ChessSound.play(o === 'win' || o === 'loss' ? o : 'draw'); }
     haptic(o === 'win' ? 'ok' : o === 'loss' ? 'error' : 'warning');
     let reason = REASON[msg.reason] || (msg.reason ? msg.reason.replace(/[()]/g, '') : 'Партия окончена');
     if (ctx.game && ctx.game.in_checkmate && ctx.game.in_checkmate()) reason = 'Мат';
@@ -122,11 +124,14 @@
       ? `<div class="res-cell"><span>Баланс</span><b>$${(msg.new_balance / 100).toFixed(2)}</b></div>` : '';
     const rematch = document.getElementById('rematchBtn');
     const canRematch = rematch && rematch.style.display !== 'none' && !rematch.disabled;
+    // После партии — разбор ошибок в приложении (только игрокам и только внутри Telegram)
+    const review = inTelegram && ctx.amPlayer && mid && o !== 'aborted'
+      ? `<a class="sheet-cancel" href="/app#game-${encodeURIComponent(mid)}">Разобрать ошибки</a>` : '';
     // Сообщение «ended» может прийти дважды (второе — с деньгами): перерисовываем лист целиком
     const w = sheet(`<div class="res-piece ${T[2]}">${T[1]}</div><h3>${T[0]}</h3><p>${reason}</p>
       ${money || bal ? `<div class="res-grid">${money}${bal}</div>` : ''}
       <div class="sheet-btns">${canRematch ? '<button class="ghost" data-rematch>Реванш</button>' : '<button class="ghost" data-board>К доске</button>'}
-      <a class="primary" href="/app">Новая партия</a></div>
+      <a class="primary" href="/app">Новая партия</a></div>${review}
       ${canRematch ? '<button class="sheet-cancel" data-board>Посмотреть доску</button>' : ''}`);
     w.onclick = (e) => {
       if (e.target.closest('[data-board]') || e.target === w) closeSheet();

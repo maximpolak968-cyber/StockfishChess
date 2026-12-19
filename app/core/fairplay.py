@@ -12,6 +12,7 @@ from typing import Dict
 
 from app.core.database import db_connect, db_release
 from app.core.config import COMMISSION_BPS
+from app.core import terms
 
 CHANNEL = os.getenv("FAIRPLAY_CHANNEL", "").strip()     # @имя_канала или -100…; бот должен быть админом канала
 POST_WEEKDAY = int(os.getenv("FAIRPLAY_POST_WEEKDAY", "0"))   # 0 — понедельник
@@ -97,8 +98,9 @@ async def loop():
 
 
 # ---------------------------------------------------------------- согласие с правилами перед первой игрой на деньги
-# Игрок один раз подтверждает, что понял правила честной игры. Без этого сервер не пускает
-# ни в одну игру на деньги: поиск, вызов другу и его приём, реванш со ставкой, турнир со взносом.
+# Игрок подтверждает, что ему есть 18, что принимает условия (app/core/terms.py) и будет играть честно.
+# Без этого сервер не пускает ни к каким деньгам: пополнение, поиск, вызов другу и его приём, реванш
+# со ставкой, турнир со взносом. Вывод не закрываем никогда. Новая версия условий — подтверждение заново.
 
 ACK_ERROR = "fairplay_ack_required"
 
@@ -110,7 +112,9 @@ RULES_BOT = (
     "• второй аккаунт и договорные партии.\n\n"
     "Каждую партию на деньги проверяют движок и античит. Выигрыш может задержаться на проверку.\n\n"
     "Если поймаем: <b>бан навсегда</b>, выигрыши вернутся соперникам, баланс изымается.\n"
-    f"Комиссия приложения — {COMMISSION_BPS / 100:g}% банка партии.")
+    f"Комиссия приложения — {COMMISSION_BPS / 100:g}% банка партии.\n\n"
+    f"Нажимая кнопку, вы подтверждаете, что вам есть {terms.MIN_AGE} лет, и принимаете "
+    f"<a href=\"{terms.url()}\">условия игры</a>.")
 
 
 async def acked(uid: str, conn=None) -> bool:
@@ -118,7 +122,8 @@ async def acked(uid: str, conn=None) -> bool:
     if own:
         conn = await db_connect()
     try:
-        return bool(await conn.fetchval("SELECT fairplay_ack_at IS NOT NULL FROM users WHERE tg_id = $1", str(uid)))
+        return bool(await conn.fetchval(
+            "SELECT fairplay_ack_at IS NOT NULL AND terms_version >= $2 FROM users WHERE tg_id = $1", str(uid), terms.VERSION))
     finally:
         if own:
             await db_release(conn)
@@ -127,7 +132,9 @@ async def acked(uid: str, conn=None) -> bool:
 async def ack(uid: str) -> dict:
     conn = await db_connect()
     try:
-        await conn.execute("UPDATE users SET fairplay_ack_at = COALESCE(fairplay_ack_at, NOW()) WHERE tg_id = $1", str(uid))
+        await conn.execute(
+            "UPDATE users SET fairplay_ack_at = COALESCE(fairplay_ack_at, NOW()), terms_version = $2, terms_ack_at = NOW() "
+            "WHERE tg_id = $1 AND (terms_version < $2 OR fairplay_ack_at IS NULL)", str(uid), terms.VERSION)
     finally:
         await db_release(conn)
     return {"ok": True}
@@ -135,4 +142,4 @@ async def ack(uid: str) -> dict:
 
 def ack_keyboard(callback: str = "fp_ack"):
     from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Буду играть честно", callback_data=callback)]])
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=f"✅ Мне есть {terms.MIN_AGE}, принимаю условия", callback_data=callback)]])

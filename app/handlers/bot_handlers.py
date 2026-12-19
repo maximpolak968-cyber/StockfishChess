@@ -178,7 +178,7 @@ async def cb_fairplay_ack(c: types.CallbackQuery):
     try:
         await c.message.edit_text(
             c.message.html_text.split("\n\nПримите")[0] + "\n\n✅ <b>Правила приняты.</b> " +
-            ("Нажмите «Принять вызов»." if kb else "Теперь выберите ставку ещё раз."),
+            ("Нажмите «Принять вызов»." if kb else "Теперь повторите: ставка или пополнение откроются."),
             parse_mode="HTML", reply_markup=kb)
     except Exception:
         pass
@@ -759,7 +759,9 @@ async def cb_wallet_start_deposit(m: types.Message, state: FSMContext):
 
 async def create_deposit_request(user_id: str, cents: int) -> dict:
     """Ядро заявки на пополнение (бот и Mini App). С Crypto Pay — сразу счёт на оплату."""
-    from app.core import cryptopay
+    from app.core import cryptopay, fairplay
+    if not await fairplay.acked(user_id):   # сначала 18+ и условия, потом деньги
+        return {"ok": False, "error": fairplay.ACK_ERROR}
     if cryptopay.enabled():
         return await cryptopay.create_deposit(user_id, cents)
     if cents < MIN_DEPOSIT_CENTS:
@@ -804,6 +806,10 @@ async def on_deposit_amount(m: types.Message, state: FSMContext):
 
     await state.clear()
     res = await create_deposit_request(str(m.from_user.id), cents)
+    if res.get("error") == "fairplay_ack_required":
+        from app.core import fairplay
+        await m.answer(fairplay.RULES_BOT, parse_mode="HTML", reply_markup=fairplay.ack_keyboard())
+        return
     if not res.get("ok"):
         await m.answer("Не удалось создать счёт. Попробуйте в приложении: «Кошелёк» → «Пополнить».")
         return
@@ -2207,37 +2213,12 @@ async def handle_support_reply_text(m: types.Message, state: FSMContext):
 
 @router.message(Command("tos"))
 async def cmd_tos(m: types.Message):
-    text = (
-        "📜 **Политика Честной Игры (Terms of Service)**\n\n"
-        "Мы верим в честные шахматы. Играя в нашем боте, вы соглашаетесь соблюдать следующие правила.\n\n"
-        "Нарушение этих правил приведет к автоматической блокировке вашего аккаунта (временной или постоянной).\n\n"
-        "--- \n"
-        "🚫 **1. ЗАПРЕЩЕНО: Использование Подсказок (Читерство)**\n\n"
-        "Запрещено использование ЛЮБОЙ внешней помощи во время рейтинговой игры. Это включает, но не ограничивается:\n"
-        "• Шахматными движками (Stockfish, Chess.com, Lichess и т.д.)\n"
-        "• Приложениями для анализа\n"
-        "• Помощью от других игроков\n"
-        "• \"Opening books\" (Дебютными книгами)\n\n"
-        "**Как мы это ловим:** Наша система (CPL-анализ) автоматически проверяет *каждую* игру. Если ваши ходы аномально совпадают с ходами движка, ваш \"Счетчик Подозрений\" будет расти. При достижении порога вы будете забанены навсегда.\n\n"
-        "--- \n"
-        "🚫 **2. ЗАПРЕЩЕНО: Намеренное Затягивание Времени (\"Stalling\")\n\n"
-        "Запрещено намеренно \"зависать\" и не делать ходов, чтобы заставить оппонента ждать.\n\n"
-        "**Как мы это ловим:** Наша система (3-Факторный Детектор) автоматически определяет это.\n"
-        "• Штраф 1: Временный бан на 24 часа.\n"
-        "• Штраф 2: Временный бан на 7 дней.\n"
-        "• Штраф 3: Бан навгда.\n\n"
-        "(Примечание: Если вы *честно* думали в сложной позиции или у вас было мало времени, система НЕ будет считать это нарушением).\n\n"
-        "--- \n"
-        "🚫 **3. ЗАПРЕЩЕНО: Намеренный Выход из Игры**\n\n"
-        "Если вы отключаетесь от игры (закрыли вкладку или пропал интернет), у вас есть **1 минута (60 секунд)**, чтобы вернуться.\n\n"
-        "Если вы не вернетесь, вам будет засчитано **поражение** в этой партии.\n\n"
-        "(Примечание: Мы не баним за это. Но если вы делаете это постоянно, ваш рейтинг ELO быстро упадет).\n\n"
-        "--- \n"
-        "✅ **СОГЛАСИЕ**\n\n"
-        "Начиная игру (start), вы подтверждаете, что прочитали, поняли и приняли эти правила.\n\n"
-        "Для связи с администратором используйте /support."
-    )
-    await m.answer(text)
+    from app.core import terms
+    await m.answer(
+        "📜 <b>Условия игры</b>\n\n"
+        "Возраст, деньги и комиссия, честная игра, споры, ваши данные — на одной странице. "
+        "Играть на деньги можно только с 18 лет.\n\nВопросы — /support.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Открыть условия", url=terms.url())]]))
 
 @router.message(Command("community"))
 async def cmd_community(m: types.Message):
