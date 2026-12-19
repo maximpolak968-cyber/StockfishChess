@@ -26,7 +26,7 @@ from app.core.wallet import get_balance
 from app.core.game_store import load_waiting_pool, save_waiting_pool
 from app.game.state import get_rating_pool
 from app.handlers import bot_handlers as bh
-from app.core import admin_ops, reports, tournaments
+from app.core import admin_ops, game_file, reports, support, tournaments
 from app.core.ml_anticheat import detector as ml_detector
 
 INIT_DATA_MAX_AGE_SEC = 24 * 3600
@@ -181,6 +181,7 @@ async def api_me(u: TgUser = Depends(current_user)):
         "trust": await __import__("app.core.trust", fromlist=["x"]).status(u.id),
         "bot_username": bh.BOT_USERNAME or "",
         "is_admin": bh._is_admin(u.id),
+        "support_unread": await support.unread(u.id),
     }
 
 
@@ -509,6 +510,51 @@ async def api_report(body: ReportIn, u: TgUser = Depends(current_user)):
     return _out(res, 409 if res.get("error") in ("already_reported", "too_many_reports") else 400)
 
 
+# ---------------------------------------------------------------- поддержка и файл партии
+
+class TicketIn(BaseModel):
+    topic: str = Field(max_length=20)
+    text: str = Field(max_length=4000)
+    match_id: str = Field("", max_length=64)
+
+
+class MessageIn(BaseModel):
+    text: str = Field("", max_length=4000)
+    close: bool = False          # только для админа
+
+
+_SUPPORT_CODES = {"support_limit": 429, "rate_limited": 429}
+
+
+def _sup(res: dict):
+    return _out(res, _SUPPORT_CODES.get(res.get("error"), 400))
+
+
+@app.get("/api/app/support")
+async def api_support(u: TgUser = Depends(current_user)):
+    return await support.mine(u.id)
+
+
+@app.post("/api/app/support")
+async def api_support_new(body: TicketIn, u: TgUser = Depends(current_user)):
+    return _sup(await support.create(u.id, body.topic, body.text, body.match_id))
+
+
+@app.get("/api/app/support/{tid}")
+async def api_support_thread(tid: int, u: TgUser = Depends(current_user)):
+    return _sup(await support.thread(tid, u.id))
+
+
+@app.post("/api/app/support/{tid}")
+async def api_support_write(tid: int, body: MessageIn, u: TgUser = Depends(current_user)):
+    return _sup(await support.write(u.id, tid, body.text))
+
+
+@app.post("/api/app/games/{match_id}/file")
+async def api_game_file(match_id: str, u: TgUser = Depends(current_user)):
+    return _sup(await game_file.send(u.id, match_id))
+
+
 # ---------------------------------------------------------------- турниры
 
 @app.get("/api/app/tournaments")
@@ -662,6 +708,39 @@ async def api_admin_report_resolve(rid: int, body: ReportResolveIn, a: TgUser = 
     if res.get("ok"):
         print(f"[Admin] {a.id} закрыл жалобу #{rid}: {body.action} (Mini App)")
     return _out(res, 409)
+
+
+@app.get("/api/app/admin/support")
+async def api_admin_support(status: str = "all", a: TgUser = Depends(admin_user)):
+    if status not in ("open", "answered", "closed", "all"):
+        return fail("bad_status")
+    return await support.admin_list(status)
+
+
+@app.get("/api/app/admin/support/{tid}")
+async def api_admin_support_thread(tid: int, a: TgUser = Depends(admin_user)):
+    return _out(await support.thread(tid))
+
+
+@app.post("/api/app/admin/support/{tid}")
+async def api_admin_support_reply(tid: int, body: MessageIn, a: TgUser = Depends(admin_user)):
+    return _out(await support.reply(tid, body.text, body.close))
+
+
+@app.get("/api/app/admin/games/{match_id}")
+async def api_admin_game(match_id: str, a: TgUser = Depends(admin_user)):
+    return _out(await game_file.info(match_id))
+
+
+@app.get("/api/app/admin/games/{match_id}/view")
+async def api_admin_game_view(match_id: str, a: TgUser = Depends(admin_user)):
+    from app.core import history
+    return _out(await history.game("", match_id, admin=True))
+
+
+@app.post("/api/app/admin/games/{match_id}/file")
+async def api_admin_game_file(match_id: str, a: TgUser = Depends(admin_user)):
+    return _out(await game_file.send(a.id, match_id, admin=True))
 
 
 class HoldIn(BaseModel):

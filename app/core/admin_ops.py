@@ -69,6 +69,7 @@ async def overview() -> dict:
                  (SELECT COALESCE(SUM(balance_cents),0) FROM users) AS balances,
                  (SELECT COALESCE(SUM(locked_cents),0) FROM users) AS locked,
                  (SELECT COUNT(*) FROM games WHERE ts_start > NOW() - INTERVAL '24 hours') AS games_24h,
+                 (SELECT COUNT(*) FROM support_tickets WHERE status = 'open') AS support_open,
                  (SELECT COUNT(*) FROM reports WHERE status = 'open') AS reports_open"""
         )
         from app.core import analysis

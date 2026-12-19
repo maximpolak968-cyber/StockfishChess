@@ -114,7 +114,7 @@ async def _notify_admin(rid, reporter, accused, match_id, reason, details):
             + (f"\n\n{escape(details)}" if details else ""))
     try:
         await bot.send_message(int(ADMIN_TG_ID), text, reply_markup=InlineKeyboardMarkup(
-            inline_keyboard=[[open_button("👑 Разобрать в приложении", app_url("admin"))]]))
+            inline_keyboard=[[open_button("👑 Разобрать в приложении", app_url("admin-reports"))]]))
     except Exception as e:
         print(f"[Reports] Не удалось уведомить админа о жалобе #{rid}: {e}")
 

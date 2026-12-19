@@ -131,11 +131,13 @@
     // После партии — разбор ошибок в приложении (только игрокам и только внутри Telegram)
     const review = inTelegram && ctx.amPlayer && mid && o !== 'aborted'
       ? `<a class="sheet-cancel" href="/app#game-${encodeURIComponent(mid)}">Разобрать ошибки</a>` : '';
+    const help = inTelegram && ctx.amPlayer && mid && o !== 'aborted'
+      ? `<a class="sheet-cancel" href="/app#complain-${encodeURIComponent(mid)}">Пожаловаться · партия ${encodeURIComponent(mid)}</a>` : '';
     // Сообщение «ended» может прийти дважды (второе — с деньгами): перерисовываем лист целиком
     const w = sheet(`<div class="res-piece ${T[2]}">${T[1]}</div><h3>${T[0]}</h3><p>${reason}</p>
       ${money || bal ? `<div class="res-grid">${money}${bal}</div>` : ''}
       <div class="sheet-btns">${canRematch ? '<button class="ghost" data-rematch>Реванш</button>' : '<button class="ghost" data-board>К доске</button>'}
-      <a class="primary" href="/app">Новая партия</a></div>${review}
+      <a class="primary" href="/app">Новая партия</a></div>${review}${help}
       ${canRematch ? '<button class="sheet-cancel" data-board>Посмотреть доску</button>' : ''}`);
     w.onclick = (e) => {
       if (e.target.closest('[data-board]') || e.target === w) closeSheet();

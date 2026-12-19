@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/web/midnight.css?v=29">
+<link rel="stylesheet" href="/web/midnight.css?v=30">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -209,6 +209,16 @@
     </div>
     <div id="gvSum"></div>
     <div class="gv-moves" id="gvMoves"></div>
+    <div class="gv-foot" id="gvFoot"></div>
+  </section>
+
+  <!-- Поддержка -->
+  <section class="screen" data-screen="support" hidden>
+    <div class="sup-go"><button class="cta" id="supNew">Написать в поддержку</button><button class="cta ghost" id="supReport">Пожаловаться на соперника</button></div>
+    <div class="label">МОИ ОБРАЩЕНИЯ</div>
+    <div class="list" id="supList" data-empty="Обращений пока нет"></div>
+    <div class="label">ЧАСТЫЕ ВОПРОСЫ</div>
+    <div class="faq" id="supFaq"></div>
   </section>
 
   <!-- Турниры -->
@@ -225,9 +235,10 @@
   <section class="screen" data-screen="admin" hidden>
     <div class="stats" id="admStats"></div>
     <div id="admQueue"></div>
-    <div class="seg five" role="tablist" id="admTabs">
+    <div class="seg three" role="tablist" id="admTabs">
       <button role="tab" data-tab="wallet">Заявки</button>
       <button role="tab" data-tab="reports">Жалобы</button>
+      <button role="tab" data-tab="support">Вопросы</button>
       <button role="tab" data-tab="players">Игроки</button>
       <button role="tab" data-tab="suspicious">Риск</button>
       <button role="tab" data-tab="banned">Баны</button>
@@ -237,7 +248,7 @@
       <input id="admSearch" placeholder="ID или имя" autocomplete="off" aria-label="Поиск игрока">
     </label>
     <div class="list grow" id="admList"></div>
-    <div class="bottom tight row six"><button class="cta ghost" id="admReanalyze">Пере-анализ</button><button class="cta ghost" id="admMl">ML-античит</button><button class="cta ghost" id="admHolds">Выплаты</button><button class="cta ghost" id="admFair">🛡 Пост</button><button class="cta ghost" id="admBackup">💾 Копия</button><button class="cta ghost" id="admTour">Турнир</button></div>
+    <div class="bottom tight row six"><button class="cta ghost" id="admReanalyze">Партия по ID</button><button class="cta ghost" id="admMl">ML-античит</button><button class="cta ghost" id="admHolds">Выплаты</button><button class="cta ghost" id="admFair">🛡 Пост</button><button class="cta ghost" id="admBackup">💾 Копия</button><button class="cta ghost" id="admTour">Турнир</button></div>
   </section>
 
   <!-- Нет подписи Telegram -->
@@ -271,6 +282,7 @@
   <button class="d-item" data-go="wallet"><span class="tile-ic green">&#9820;</span><span>Кошелёк</span><small id="drawBal2"></small></button>
   <button class="d-item" data-go="style"><span class="tile-ic pearl">&#9821;</span><span>Оформление фигур</span><small></small></button>
   <button class="d-item" data-go="profile"><span class="tile-ic slate">&#9817;</span><span>Профиль и настройки</span><small></small></button>
+  <button class="d-item" data-go="support"><span class="tile-ic green">&#9815;</span><span>Поддержка</span><small id="drawSupBadge">помощь</small></button>
   <div id="drawAdminBlock" hidden>
     <div class="label">УПРАВЛЕНИЕ</div>
     <button class="d-item" data-go="admin"><span class="tile-ic gold">&#9812;</span><span>Админ</span><small id="drawAdminBadge"></small></button>
@@ -284,6 +296,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="/web/sounds.js?v=1"></script>
-<script src="/web/miniapp.js?v=37"></script>
+<script src="/web/miniapp.js?v=38"></script>
 </body>
 </html>

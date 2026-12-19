@@ -67,8 +67,8 @@
     self_limit: 'Сработал ваш личный лимит пополнений', phone_taken: 'Номер уже привязан к другому аккаунту', payment_unavailable: 'Оплата сейчас недоступна, попробуйте позже', too_many_invoices: 'Слишком много неоплаченных счетов — подождите час',
     in_progress: 'Перевод по заявке уже уходит — подождите пару минут', max_deposit: 'Не больше $1000 за раз', daily_limit: 'Достигнут дневной лимит вывода', payout_failed: 'Перевод не прошёл — смотрите причину в заявке', already_paid: 'Перевод уже прошёл — заявка отмечена выплаченной', cannot_verify: 'Crypto Pay не ответил: нельзя проверить, ушёл ли перевод. Повторите позже', registration_closed: 'Регистрация закрыта', already_registered: 'Вы уже в турнире', tournament_full: 'Мест нет',
     not_registered: 'Вы не записаны', not_enough_players: 'Мало участников — турнир отменён', need_title: 'Нужно название', bad_entry: 'Взнос от $0.50 до $1000',
-    bad_size: 'Размер 8, 16 или 32', bad_start: 'Старт — от 5 минут до недели', not_registration: 'Турнир уже начался', not_active: 'Турнир уже закрыт', rate_limited: 'Слишком часто, подождите немного', already_reported: 'Вы уже жаловались на эту партию', too_many_reports: 'Не больше 5 жалоб в сутки',
-    not_your_game: 'Можно жаловаться только на свои партии', bot_game: 'На партии с ботом жаловаться нельзя',
+    bad_size: 'Размер 8, 16 или 32', bad_start: 'Старт — от 5 минут до недели', not_registration: 'Турнир уже начался', not_active: 'Турнир уже закрыт', rate_limited: 'Слишком часто, подождите немного', support_limit: 'Сегодня сообщений уже много. Продолжим завтра', need_text: 'Напишите, что случилось', empty_game: 'В этой партии нет ходов', already_reported: 'Вы уже жаловались на эту партию', too_many_reports: 'Не больше 5 жалоб в сутки',
+    not_your_game: 'Можно выбрать только свою партию', bot_game: 'На партии с ботом жаловаться нельзя',
     need_details: 'Опишите, что произошло', bad_reason: 'Выберите причину', no_sklearn: 'На сервере нет scikit-learn', bad_elo: 'ELO от 100 до 3500', bad_amount: 'Неверная сумма', user_not_found: 'Игрок не найден',
     network: 'Нет связи с сервером', insufficient_funds: 'Не хватает средств на балансе', bad_stake: 'Ставка от $0.50',
     linked_banned: 'Этот телефон связан с аккаунтом, заблокированным за читы. Игра на деньги недоступна — если это ошибка, напишите в поддержку', same_device: 'Нельзя играть на деньги против аккаунта с того же телефона',
@@ -89,7 +89,7 @@
   const state = { me: null, screen: 'lobby', mode: 0, opt: [1, 1, 1], stake: [0, 0, 0], customStake: [0, 0, 0] };
 
   // ---------------------------------------------------------------- навигация
-  const TITLES = { lobby: '', search: '', top: 'Рейтинг игроков', wallet: 'Кошелёк', profile: 'Профиль', style: 'Оформление фигур', admin: 'Админ', tournaments: 'Турниры', tournament: 'Турнир', games: 'Мои партии', game: 'Разбор партии', puzzles: 'Задачи дня', coach: 'Тренер', train: 'Тренировка', outside: 'Шахматы' };
+  const TITLES = { lobby: '', search: '', top: 'Рейтинг игроков', wallet: 'Кошелёк', profile: 'Профиль', style: 'Оформление фигур', admin: 'Админ', tournaments: 'Турниры', tournament: 'Турнир', games: 'Мои партии', game: 'Разбор партии', puzzles: 'Задачи дня', coach: 'Тренер', train: 'Тренировка', support: 'Поддержка', outside: 'Шахматы' };
   const LOADERS = {};
   function go(screen) {
     if (screen !== 'search') stopPolling();
@@ -144,6 +144,7 @@
     $('drawName').innerHTML = esc(me.name) + vb(me.trust && me.trust.badge); $('drawSub').textContent = `${me.elo} · лига ${me.rating_pool}`;
     $('drawAv').textContent = initials(me.name);
     $('drawAdminBlock').hidden = !me.is_admin;
+    $('drawSupBadge').innerHTML = me.support_unread ? `<span class="badge">${me.support_unread}</span>` : 'помощь';
     if (state.screen === 'lobby') renderLobby();
     return me;
   }
@@ -586,7 +587,7 @@
     $('profSet').textContent = SETS.find((s) => s.id === prefs.pieceSet).name;
     const bot = me && me.bot_username;
     $('profLinks').innerHTML = bot ? ['support', 'tos', 'community'].map((c, i) =>
-      c === 'tos' ? '<a href="/terms">Условия игры</a>' :
+      c === 'tos' ? '<a href="/terms">Условия игры</a>' : c === 'support' ? '<button data-go="support">Поддержка</button>' :
       `<button data-cmd="${c}">${['Поддержка', '', 'Сообщество'][i]}</button>`).join('') : '<a href="/terms">Условия игры</a>';
   }
   function renderSeason(me) {
@@ -608,7 +609,7 @@
     const draw = (f) => {
       const w = f && f.week, a = f && f.all;
       $('profFair').innerHTML = (banned ? `<div class="fair-ban">⛔️ <b>Аккаунт заблокирован за нечестную игру.</b>` +
-          `<span>Выигрыши возвращены соперникам, баланс изъят. Если это ошибка — напишите в поддержку.</span></div>` : '') +
+          `<span>Выигрыши возвращены соперникам, баланс изъят. Если это ошибка — <button data-go="support">напишите в поддержку</button>.</span></div>` : '') +
         (f ? `<div class="label">ЧЕСТНАЯ ИГРА</div><div class="fair-card"><div class="fair-nums">` +
           `<div><b>${w.banned}</b><span>заблокировано<br>за неделю</span></div>` +
           `<div><b>${usd(w.refunded_cents)}</b><span>возвращено<br>игрокам</span></div>` +
@@ -666,8 +667,8 @@
     if (r.dataset.k === 'sound' && prefs.sound && window.ChessSound) { window.ChessSound.unlock(); setTimeout(() => window.ChessSound.play('move'), 60); }
   });
   $('profLinks').addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b || !state.me) return;
-    // Команды бота открываются в чате: /support, /community
+    const b = e.target.closest('button[data-cmd]'); if (!b || !state.me) return;
+    // Команда бота открывается в чате: /community
     const url = `https://t.me/${state.me.bot_username}`;
     toast(`Откроется чат с ботом — отправьте /${b.dataset.cmd}`);
     if (tg && tg.openTelegramLink) tg.openTelegramLink(url);
@@ -702,7 +703,7 @@
   function reportFormSheet(g, reasons) {
     let reason = '';
     const opts = Object.entries(reasons).map(([k, v]) => `<button class="li tap pick" data-r="${k}"><span class="grow">${esc(v)}</span><span class="tick"></span></button>`).join('');
-    sheet(`<h3>Что случилось?</h3><p>Партия с ${esc(g.opponent)} · ${esc(fmtWhen(g.at))}</p>` +
+    sheet(`<h3>Что случилось?</h3><p>Партия с ${esc(g.opponent)} · ${esc(fmtWhen(g.at))}<br><span class="muted-s">ID ${esc(g.match_id)}</span></p>` +
       `<div class="list" id="rpReasons">${opts}</div>` +
       `<textarea id="rpText" maxlength="500" placeholder="Подробности: на каком ходу, что заметили (необязательно)"></textarea>` +
       `<div class="btns"><button class="cta ghost" id="rpBack">Назад</button><button class="cta" id="rpSend" disabled>Отправить</button></div>`, (el) => {
@@ -714,15 +715,117 @@
         el.querySelector('#rpSend').disabled = false;
       };
       el.querySelector('#rpText').oninput = (e) => e.target.classList.remove('err');
-      el.querySelector('#rpBack').onclick = reportSheet;
+      el.querySelector('#rpBack').onclick = g.direct ? closeSheet : reportSheet;
       el.querySelector('#rpSend').onclick = async () => {
         const details = el.querySelector('#rpText').value.trim();
         if (reason === 'other' && !details) { el.querySelector('#rpText').classList.add('err'); haptic('error'); return; }
         el.querySelector('#rpSend').disabled = true;
         const r = await api('/api/app/report', { match_id: g.match_id, reason, details });
         if (!r.ok) { el.querySelector('#rpSend').disabled = false; toast(errText(r)); haptic('error'); return; }
-        haptic('ok'); closeSheet(); toast('Жалоба отправлена. Ответ придёт в чат с ботом');
+        haptic('ok'); closeSheet(); toast('Жалоба отправлена. Ответ придёт в чат с ботом'); if (state.screen === 'support') LOADERS.support();
       };
+    });
+  }
+  // Жалоба прямо с партии: ID и соперник подставляются сами
+  async function reportGame(mid) {
+    const [l, g] = await Promise.all([api('/api/app/report/games'), api('/api/app/games/' + encodeURIComponent(mid))]);
+    if (!l.ok || !g.ok) { toast('Партия не найдена'); return; }
+    if (g.is_bot) { ticketSheet(mid, 'game'); return; }
+    const it = l.items.find((x) => x.match_id === mid);
+    if (it && it.reported) { toast('Вы уже жаловались на эту партию'); go('support'); return; }
+    reportFormSheet({ match_id: mid, opponent: g.opponent, at: g.at, direct: true }, l.reasons);
+  }
+  async function copyText(t, done) { try { await navigator.clipboard.writeText(t); toast(done); haptic('ok'); } catch (e) { toast(t); } }
+  // Файл партии присылает бот: внутри Telegram скачать файл со страницы нельзя
+  async function gameFile(mid, btn, admin) {
+    btn.disabled = true;
+    const r = await api(`/api/app/${admin ? 'admin/' : ''}games/${encodeURIComponent(mid)}/file`, {});
+    btn.disabled = false;
+    if (!r.ok) { toast(r.error === 'not_found' ? 'Партия не найдена' : errText(r)); return; }
+    haptic('ok');
+    sheet(`<h3>${r.sent ? 'Файл в чате с ботом' : 'Бот не смог прислать файл'}</h3><p>${r.sent ? `Бот прислал game-${esc(mid)}.pgn. Его открывает любая шахматная программа.` : 'Откройте чат с ботом и нажмите «Старт», потом повторите. Или скопируйте текст партии.'}</p>` +
+      `<p class="quote pgn">${esc(r.pgn)}</p><div class="btns"><button class="cta ghost" id="pgNo">Закрыть</button><button class="cta" id="pgCopy">Скопировать текст</button></div>`, (el) => {
+      el.querySelector('#pgNo').onclick = () => closeSheet();
+      el.querySelector('#pgCopy').onclick = () => copyText(r.pgn, 'Партия скопирована');
+    });
+  }
+
+  // ---------------------------------------------------------------- поддержка
+  const SUP = { open: ['ждёт ответа', ''], answered: ['есть ответ', 'ok'], closed: ['закрыто', ''] };
+  const REP = { open: 'на рассмотрении', confirmed: 'нарушение подтверждено', dismissed: 'нарушений не найдено' };
+  const FAQ = [
+    ['Выиграл, а денег нет на балансе', 'Каждую партию на деньги сначала проверяет движок. Обычно это несколько минут. Если за час проверка не закончилась, выигрыш смотрит администратор. Сумма видна в кошельке.'],
+    ['Где взять ID партии', 'ID подставляется сам, когда вы выбираете партию. Посмотреть его можно внизу экрана партии: меню → «Мои партии» → нужная партия.'],
+    ['Соперник играл с подсказками', 'Нажмите «Пожаловаться на соперника» и выберите партию. Если читы подтвердятся, проигранные этому игроку ставки вернутся вам.'],
+  ];
+  LOADERS.support = async () => {
+    const r = await api('/api/app/support');
+    if (!r.ok) { toast(errText(r)); return; }
+    $('supList').innerHTML = r.tickets.map((t) => `<button class="li tap" data-tid="${t.id}"><span class="grow">${esc(t.topic)} · #${t.id}<small>${esc(t.last)}</small><small>${esc(fmtWhen(t.at))}</small></span>` +
+      `<span class="tag ${t.unread ? 'new' : ''}">${t.unread ? 'новый ответ' : SUP[t.status][0]}</span></button>`).join('') +
+      r.reports.map((x) => `<div class="li"><span class="grow">Жалоба на ${esc(x.opponent)}<small>${esc(x.reason)} · партия ${esc(x.match_id)}</small><small class="wrap">${REP[x.status] || ''}${x.resolution ? '. ' + esc(x.resolution) : ''}</small></span></div>`).join('');
+    $('supFaq').innerHTML = FAQ.map((f) => `<details><summary>${f[0]}</summary><p>${f[1]}</p></details>`).join('');
+    sup.topics = r.topics;
+  };
+  const sup = { topics: {} };
+  $('supNew').addEventListener('click', () => { haptic('select'); ticketSheet(); });
+  $('supReport').addEventListener('click', () => { haptic('select'); reportSheet(); });
+  $('supList').addEventListener('click', (e) => { const b = e.target.closest('[data-tid]'); if (b) { haptic('select'); threadSheet(+b.dataset.tid); } });
+  async function ticketSheet(mid, topic) {
+    if (!Object.keys(sup.topics).length) { const r = await api('/api/app/support'); if (r.ok) sup.topics = r.topics; }
+    const l = await api('/api/app/games?page=0'), items = l.ok ? l.items : [];
+    if (mid && !items.some((g) => g.match_id === mid)) items.unshift({ match_id: mid, opponent: 'партия', at: null, tc: '' });
+    let pick = topic || '';
+    const opts = Object.entries(sup.topics).map(([k, v]) => `<button class="chip-t" data-t="${k}" aria-selected="${k === pick}">${esc(v)}</button>`).join('');
+    sheet(`<h3>Написать в поддержку</h3><p>О чём вопрос?</p><div class="topics">${opts}</div>` +
+      `<label class="pick-g">Партия<select id="tkGame"><option value="">Не про партию</option>${items.map((g) => `<option value="${esc(g.match_id)}"${g.match_id === mid ? ' selected' : ''}>${esc(g.at ? fmtWhen(g.at) + ' · ' + g.opponent : g.match_id)} · ${esc(g.match_id)}</option>`).join('')}</select></label>` +
+      `<textarea id="tkText" maxlength="1500" rows="4" placeholder="Что случилось и чего вы ожидали"></textarea>` +
+      `<div class="btns"><button class="cta ghost" id="tkNo">Отмена</button><button class="cta" id="tkOk">Отправить</button></div>`, (el) => {
+      el.classList.add('tall');
+      const tx = el.querySelector('#tkText');
+      el.querySelector('.topics').onclick = (e) => {
+        const b = e.target.closest('[data-t]'); if (!b) return;
+        pick = b.dataset.t; haptic('select'); el.querySelectorAll('.chip-t').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+      };
+      tx.oninput = () => tx.classList.remove('err');
+      el.querySelector('#tkNo').onclick = () => closeSheet();
+      el.querySelector('#tkOk').onclick = async (e) => {
+        const text = tx.value.trim(), ok = e.currentTarget;
+        if (text.length < 3) { tx.classList.add('err'); haptic('error'); return; }
+        ok.disabled = true;
+        const r = await api('/api/app/support', { topic: pick || 'other', text, match_id: el.querySelector('#tkGame').value });
+        if (!r.ok) { ok.disabled = false; toast(errText(r)); haptic('error'); return; }
+        haptic('ok'); closeSheet(); toast(`Обращение #${r.id} отправлено`); go('support');
+      };
+    });
+  }
+  // Переписка: одна и та же для игрока и админа
+  async function threadSheet(id, admin) {
+    const url = `/api/app/${admin ? 'admin/' : ''}support/${id}`, t = await api(url);
+    if (!t.ok) { toast('Обращение не найдено'); return; }
+    if (!admin && t.unread) { loadMe(); if (state.screen === 'support') LOADERS.support(); }
+    sheet(`<h3>${esc(t.topic)} · #${t.id}</h3>` + (admin ? `<p>${esc(t.user)} · ID ${esc(t.user_id)}</p>` : '') +
+      (t.match_id ? `<button class="mini-btn" id="thGame">Партия ${esc(t.match_id)}</button> ` : '') + (admin ? '<button class="mini-btn" id="thUser">Досье игрока</button>' : '') +
+      `<div class="thread">${t.messages.map((m) => `<div class="${m.admin === !!admin ? 'me' : ''}"><p>${esc(m.text)}</p><small>${m.admin ? 'поддержка' : admin ? 'игрок' : 'вы'} · ${esc(fmtWhen(m.at))}</small></div>`).join('')}</div>` +
+      `<textarea id="thText" maxlength="1500" rows="3" placeholder="${admin ? 'Ответ игроку' : t.status === 'closed' ? 'Обращение закрыто. Напишите, чтобы открыть снова' : 'Дописать'}"></textarea>` +
+      `<div class="btns"><button class="cta ghost" id="thNo">${admin && t.status !== 'closed' ? 'Закрыть вопрос' : 'Назад'}</button><button class="cta" id="thOk">${admin ? 'Ответить' : 'Отправить'}</button></div>`, (el) => {
+      el.classList.add('tall');
+      const tx = el.querySelector('#thText'), box = el.querySelector('.thread'); box.scrollTop = box.scrollHeight;
+      const g = el.querySelector('#thGame'); if (g) g.onclick = () => { if (admin) gameAdminSheet(t.match_id); else { closeSheet(); state.gameAdmin = null; state.game = t.match_id; go('game'); } };
+      if (admin) el.querySelector('#thUser').onclick = () => dossierSheet(t.user_id);
+      const post = async (close) => {
+        const text = tx.value.trim();
+        if (!text && !close) { tx.classList.add('err'); haptic('error'); return; }
+        el.querySelectorAll('.cta').forEach((b) => { b.disabled = true; });
+        const r = await api(url, { text, close });
+        if (!r.ok) { el.querySelectorAll('.cta').forEach((b) => { b.disabled = false; }); toast(errText(r)); return; }
+        haptic('ok');
+        if (admin) { closeSheet(); toast(close && !text ? 'Вопрос закрыт' : r.sent === false ? 'Ответ виден в приложении, но бот у игрока заблокирован' : 'Ответ отправлен'); loadAdmList(); loadAdmOverview(); }
+        else { threadSheet(id); if (state.screen === 'support') LOADERS.support(); }
+      };
+      tx.oninput = () => tx.classList.remove('err');
+      el.querySelector('#thOk').onclick = () => post(false);
+      el.querySelector('#thNo').onclick = () => { if (admin && t.status !== 'closed') post(true); else closeSheet(); };
     });
   }
   $('profReport').addEventListener('click', () => { haptic('select'); reportSheet(); });
@@ -985,7 +1088,7 @@
     }).join('');
   }
   $('gamesMore').addEventListener('click', async () => { gl.page++; $('gamesMore').disabled = true; await loadGames(false); $('gamesMore').disabled = false; });
-  $('gamesList').addEventListener('click', (e) => { const b = e.target.closest('[data-mid]'); if (b) { haptic('select'); gv.queue = null; state.game = b.dataset.mid; go('game'); } });
+  $('gamesList').addEventListener('click', (e) => { const b = e.target.closest('[data-mid]'); if (b) { haptic('select'); gv.queue = null; state.gameAdmin = null; state.game = b.dataset.mid; go('game'); } });
 
   // ---------------------------------------------------------------- разбор партии
   const MARK = { brilliant: ['Блестящий ход', '!!'], great: ['Сильный ход', '!'], best: ['Лучший ход', '★'], good: ['Хороший ход', '✓'], book: ['Ход по теории', '≡'],
@@ -995,10 +1098,12 @@
   LOADERS.game = async () => {
     const mid = state.game; if (!mid) { go('games'); return; }
     clearTimeout(gv.timer);
-    if (!gv.g || gv.g.match_id !== mid) { gv.g = null; gv.wait = null; gv.tour = false; $('gvHead').textContent = 'Загружаем…'; ['gvNote', 'gvSum', 'gvMoves'].forEach((x) => { $(x).innerHTML = ''; }); $('gvBar').hidden = true; drawGv({ fen: START }); }
-    const r = await api('/api/app/games/' + encodeURIComponent(mid));
+    if (!gv.g || gv.g.match_id !== mid) { gv.g = null; gv.wait = null; gv.tour = false; $('gvHead').textContent = 'Загружаем…'; ['gvNote', 'gvSum', 'gvMoves', 'gvFoot'].forEach((x) => { $(x).innerHTML = ''; }); $('gvBar').hidden = true; drawGv({ fen: START }); }
+    const admin = state.gameAdmin === mid;
+    const r = await api(admin ? `/api/app/admin/games/${encodeURIComponent(mid)}/view` : '/api/app/games/' + encodeURIComponent(mid));
     if (state.screen !== 'game' || state.game !== mid) return;
-    if (!r.ok) { toast(r.error === 'not_found' ? 'Партия не найдена или ещё не закончилась' : errText(r)); go('games'); return; }
+    if (!r.ok) { toast(r.error === 'not_found' ? 'Партия не найдена или ещё не закончилась' : errText(r)); go(admin ? 'admin' : 'games'); return; }
+    if (admin) { r.can_request = false; r.old = false; if (r.review === 'pending') r.review = 'none'; }
     const fresh = !gv.g; gv.g = r;
     const ready = r.reviewed && !r.old;
     if (fresh) gv.i = r.plies.length;
@@ -1041,6 +1146,9 @@
   function renderGame() {
     const g = gv.g, o = OUTCOME[g.outcome] || [g.outcome, ''];
     $('gvHead').innerHTML = `<b class="${o[1]}">${o[0]}</b> · ${esc(g.opponent)}<small>${esc(g.tc)}${g.stake_cents ? ' · ' + usd(g.stake_cents) : ''} · ${esc(fmtWhen(g.at))} · вы играли ${g.color === 'w' ? 'белыми' : 'чёрными'}</small>`;
+    if (g.admin) $('gvHead').innerHTML = `<b>${esc(g.names[0])} — ${esc(g.names[1])}</b><small>${esc(g.tc)} · ${esc(fmtWhen(g.at))} · объяснения даны глазами ${g.color === 'w' ? 'белых' : 'чёрных'}</small>`;
+    $('gvFoot').innerHTML = `<button class="gid" data-f="id">ID партии <b>${esc(g.match_id)}</b><span>копировать</span></button>` +
+      `<div class="btns"><button class="cta ghost" data-f="file">Скачать PGN</button>` + (g.admin ? '<button class="cta ghost" data-f="card">Карточка</button>' : `<button class="cta ghost" data-f="rep">${g.is_bot ? 'Сообщить о проблеме' : 'Пожаловаться'}</button>`) + '</div>';
     const S = g.summary, opp = g.color === 'w' ? 'b' : 'w', R = g.report;
     if (g.review === 'pending') $('gvSum').innerHTML = '<div class="gv-prog" id="gvProg"><b>Тренер разбирает партию</b><div><i></i></div><p>Обычно это меньше полуминуты.</p></div>';
     else if (S) {
@@ -1049,10 +1157,10 @@
       $('gvSum').innerHTML = '<div class="label">ШАНСЫ БЕЛЫХ ПО ХОДАМ</div>' + graph(g) +
         (R && R.moments.length ? `<div class="label">ГЛАВНЫЕ МОМЕНТЫ</div><div class="moms">${R.moments.map((m) => { const p = g.plies[m.ply - 1];
           return `<button data-i="${m.ply}"><em class="b-${m.cls}">${MARK[m.cls][1]}</em><span>${Math.ceil(m.ply / 2)}${m.ply % 2 ? '.' : '…'} ${fig(p.san)}<small>${p.side === g.color ? 'вы' : 'соперник'} · ${MARK[m.cls][0].toLowerCase()}</small></span></button>`; }).join('')}</div>` : '') +
-        `<table class="gv-sum"><thead><tr><th></th><td>вы</td><td>соперник</td></tr></thead><tbody><tr class="acc"><th>Точность</th><td>${acc(S[g.color].accuracy)}</td><td>${acc(S[opp].accuracy)}</td></tr>` +
+        `<table class="gv-sum"><thead><tr><th></th><td>${g.admin ? 'белые' : 'вы'}</td><td>${g.admin ? 'чёрные' : 'соперник'}</td></tr></thead><tbody><tr class="acc"><th>Точность</th><td>${acc(S[g.color].accuracy)}</td><td>${acc(S[opp].accuracy)}</td></tr>` +
         (R ? R.phases.map((x) => `<tr><th>${esc(x.name)}</th><td>${acc(x.me)}</td><td>${acc(x.foe)}</td></tr>`).join('') : '') +
         kinds.map((k) => `<tr><th><em class="b-${k}">${MARK[k][1]}</em>${MARK[k][0]}</th><td>${S[g.color][k]}</td><td>${S[opp][k]}</td></tr>`).join('') + '</tbody></table>';
-    } else $('gvSum').innerHTML = g.can_request ? '<button class="cta wide" id="gvAsk">Разобрать партию</button>' : '<div class="adm-queue">Партия слишком короткая для разбора.</div>';
+    } else $('gvSum').innerHTML = g.can_request ? '<button class="cta wide" id="gvAsk">Разобрать партию</button>' : `<div class="adm-queue">${g.admin ? 'Проверка движком ещё не готова.' : 'Партия слишком короткая для разбора.'}</div>`;
     if (g.old && g.review === 'done') $('gvSum').insertAdjacentHTML('afterbegin', '<button class="cta wide" id="gvAsk">Разобрать с объяснениями</button>');
     if ($('gvAsk')) $('gvAsk').onclick = () => askReview();
     $('gvMoves').innerHTML = g.plies.map((p, i) => (i % 2 ? '' : `<span class="n">${i / 2 + 1}.</span>`) +
@@ -1186,7 +1294,7 @@
   });
   // Работа над ошибками: список с экрана тренера, по одной
   function openMistake(list) {
-    gv.queue = list; const q = list[0]; state.gamePly = q.ply;
+    gv.queue = list; state.gameAdmin = null; const q = list[0]; state.gamePly = q.ply;
     state.game = q.match_id; go('game');
   }
   $('gvFirst').addEventListener('click', () => showPly(0));
@@ -1197,6 +1305,14 @@
     const ps = gv.g ? gv.g.plies : [], left = ps.some((p) => myErr(p) && !p.fixed), at = (from) => ps.findIndex((p, k) => k >= from && myErr(p) && !(left && p.fixed));
     let k = at(gv.i); if (k < 0) k = at(0);   // после последней ошибки — снова к первой
     if (k >= 0) { haptic('select'); showPly(k + 1); }
+  });
+  $('gvFoot').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-f]'); if (!b || !gv.g) return;
+    const id = gv.g.match_id; haptic('select');
+    if (b.dataset.f === 'id') copyText(id, 'ID партии скопирован');
+    else if (b.dataset.f === 'file') gameFile(id, b, gv.g.admin);
+    else if (b.dataset.f === 'card') gameAdminSheet(id);
+    else reportGame(id);
   });
   $('gvSum').addEventListener('click', (e) => {
     const b = e.target.closest('[data-i]'), gr = e.target.closest('#gvGraph');
@@ -1385,7 +1501,7 @@
   // ---------------------------------------------------------------- 10 админ
   // Видно только ADMIN_TG_ID (флаг is_admin из /api/app/me); сервер проверяет каждый запрос сам.
   const adm = { tab: 'wallet', q: '', items: [], timer: null };
-  const ADM_EMPTY = { reports: 'Открытых жалоб нет', wallet: 'Заявок нет', players: 'Игроки не найдены', suspicious: 'Подозрительных нет', banned: 'Банов нет' };
+  const ADM_EMPTY = { support: 'Вопросов нет', reports: 'Открытых жалоб нет', wallet: 'Заявок нет', players: 'Игроки не найдены', suspicious: 'Подозрительных нет', banned: 'Банов нет' };
   const OUTCOME = { win: ['Победа', 'pos'], loss: ['Поражение', 'neg'], draw: ['Ничья', ''], aborted: ['Отменена', ''], live: ['Идёт', ''] };
   const fmtWhen = (iso) => iso ? new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   const toCents = (v) => Math.round(parseFloat(String(v).replace(',', '.')) * 100);
@@ -1399,8 +1515,8 @@
   async function loadAdmOverview() {
     const o = await api('/api/app/admin/overview');
     if (!o.ok) return;
-    $('admStats').innerHTML = `<div><b>${o.pending}</b><span>заявок</span></div><div><b>${o.reports_open}</b><span>жалоб</span></div>` +
-      `<div><b>${o.games_24h}</b><span>партий за сутки</span></div>`;
+    $('admStats').innerHTML = `<div><b>${o.pending}</b><span>заявок</span></div><div><b>${o.reports_open}</b><span>жалоб</span></div><div><b>${o.support_open}</b><span>вопросов</span></div>` +
+      `<div><b>${o.games_24h}</b><span>партий/сутки</span></div>`;
     // Очередь разбора Stockfish: если партии на деньги ждут долго — выигрыши задерживаются
     const q = o.analysis;
     $('admQueue').innerHTML = !q || !q.total ? '' :
@@ -1411,7 +1527,7 @@
     if (o.backup && (o.backup.problem || o.backup.stale)) {
       $('admQueue').insertAdjacentHTML('beforeend', `<div class="adm-queue warn">💾 ${o.backup.problem ? 'Копии базы выключены' : 'Свежей копии базы нет'} — нажмите «Копия»</div>`);
     }
-    const todo = o.pending + o.reports_open;
+    const todo = o.pending + o.reports_open + o.support_open;
     $('drawAdminBadge').innerHTML = todo ? `<span class="badge">${todo}</span>` : '';
   }
   function backupSheet() {
@@ -1440,7 +1556,7 @@
   }
   async function loadAdmList() {
     const tab = adm.tab;
-    const url = { reports: '/api/app/admin/reports?status=open', wallet: '/api/app/admin/wallet', players: '/api/app/admin/players?q=', suspicious: '/api/app/admin/suspicious', banned: '/api/app/admin/banned?q=' }[tab]
+    const url = { support: '/api/app/admin/support?status=all', reports: '/api/app/admin/reports?status=open', wallet: '/api/app/admin/wallet', players: '/api/app/admin/players?q=', suspicious: '/api/app/admin/suspicious', banned: '/api/app/admin/banned?q=' }[tab]
       + (tab === 'players' || tab === 'banned' ? encodeURIComponent(adm.q) : '');
     const r = await api(url);
     if (tab !== adm.tab) return; // пока ждали, переключили вкладку
@@ -1448,7 +1564,7 @@
     adm.items = r.items;
     $('admList').dataset.empty = ADM_EMPTY[tab];
     if (tab === 'wallet') loadCryptoBox();
-    $('admList').innerHTML = r.items.map(tab === 'wallet' ? walletRow : tab === 'reports' ? reportRow : playerRow).join('');
+    $('admList').innerHTML = r.items.map(tab === 'wallet' ? walletRow : tab === 'reports' ? reportRow : tab === 'support' ? supportRow : playerRow).join('');
   }
   async function loadCryptoBox() {
     const c = await api('/api/app/admin/cryptopay');
@@ -1488,7 +1604,7 @@
     const row = e.target.closest('.li.tap'); if (!row) return;
     const item = adm.items[+row.dataset.i]; if (!item) return;
     haptic('select');
-    if (adm.tab === 'wallet') walletSheet(item); else if (adm.tab === 'reports') reportAdminSheet(item); else dossierSheet(item.id);
+    if (adm.tab === 'wallet') walletSheet(item); else if (adm.tab === 'reports') reportAdminSheet(item); else if (adm.tab === 'support') threadSheet(item.id, true); else dossierSheet(item.id);
   });
 
   // заявка кошелька
@@ -1515,6 +1631,35 @@
     });
   }
 
+  const supportRow = (t, i) => `<button class="li tap" data-i="${i}"><span class="glyph">✉︎</span><span class="grow">${esc(t.user)} · ${esc(t.topic)}<small>${esc(t.last)}</small><small>#${t.id} · ${esc(fmtWhen(t.at))}</small></span>` +
+    `<span class="tag ${t.status === 'open' ? 'new' : ''}">${{ open: 'ответить', answered: 'отвечено', closed: 'закрыт' }[t.status]}</span></button>`;
+
+  // карточка партии: всё, что нужно для проверки, и файл
+  async function gameAdminSheet(mid) {
+    const g = await api(`/api/app/admin/games/${encodeURIComponent(mid)}`);
+    if (!g.ok) { toast(g.error === 'not_found' ? 'Партии с таким ID нет' : errText(g)); return; }
+    const res = { white: 'победили белые', black: 'победили чёрные', draw: 'ничья', aborted: 'отменена' }[g.result] || 'ещё идёт';
+    const an = { done: 'готова', pending: 'в очереди', processing: 'идёт', error: 'ошибка' }[g.analysis] || 'не проводилась';
+    const who = (p, t) => `<div><span>${t}</span><b>${p.id ? `<button class="mini-btn" data-who="${esc(p.id)}">${esc(p.name)}</button>` : esc(p.name)}</b></div>`;
+    const hold = { held: 'на проверке', review: 'ждёт вашего решения', released: 'выплачен', refunded: 'возвращён проигравшему' }[g.hold];
+    sheet(`<h3>Партия ${esc(g.match_id)}</h3><p>${esc(g.tc)}${g.stake_cents ? ' · ставка ' + usd(g.stake_cents) : ''}${g.tournament ? ' · турнир' : ''}${g.bot ? ' · с ботом' : ''} · ${esc(fmtWhen(g.at))}</p>` +
+      `<div class="rows">${who(g.white, 'Белые')}${who(g.black, 'Чёрные')}<div><span>Итог</span><b>${res}${g.reason ? ', ' + esc(g.reason) : ''}</b></div>` +
+      `<div><span>Ходов · жалоб</span><b>${g.moves} · ${g.reports}</b></div><div><span>Проверка движком</span><b>${an}</b></div>` +
+      (g.white.cpl != null ? `<div><span>Потеря за ход, белые / чёрные</span><b>${g.white.cpl} / ${g.black.cpl}</b></div>` : '') +
+      `<div><span>Вне партии, белые / чёрные</span><b>${g.white.away_sec} / ${g.black.away_sec} с</b></div>${hold ? `<div><span>Выигрыш</span><b>${hold}</b></div>` : ''}</div>` +
+      `<p class="muted-s">В файле у каждого хода: время, оценка, был ли это ход движка и сколько игрок был вне партии.</p>` +
+      `<div class="btns"><button class="cta ghost" id="gaRe">Пере-анализ</button><button class="cta ghost" id="gaSee">На доске</button></div><div class="btns one"><button class="cta" id="gaFile">Скачать партию (PGN)</button></div>`, (el) => {
+      el.classList.add('tall');
+      const over = !!g.result && g.result !== 'aborted' && g.moves > 0;
+      el.querySelector('#gaFile').disabled = el.querySelector('#gaSee').disabled = !over;
+      el.querySelector('#gaRe').disabled = !g.analysis;
+      el.querySelector('#gaFile').onclick = (e) => gameFile(g.match_id, e.currentTarget, true);
+      el.querySelector('#gaSee').onclick = () => { closeSheet(); gv.g = null; state.gameAdmin = state.game = g.match_id; go('game'); };
+      el.querySelector('#gaRe').onclick = (e) => reanalyze(g.match_id, e.currentTarget);
+      el.querySelectorAll('[data-who]').forEach((b) => { b.onclick = () => dossierSheet(b.dataset.who); });
+    });
+  }
+
   // жалоба (админ)
   function reportRow(r, i) {
     const tag = r.accused_banned ? '<span class="tag bad">бан</span>' : (r.accused_reports > 1 ? `<span class="tag bad">${r.accused_reports} жалобы</span>` : '');
@@ -1527,7 +1672,7 @@
       `<div class="rows"><div><span>На игрока</span><b>${esc(r.accused)}</b></div>` +
       `<div><span>Подозрение · жалоб всего</span><b>${r.accused_suspicion} · ${r.accused_reports}</b></div>` +
       `<div><span>От</span><b>${esc(r.reporter)}</b></div>` +
-      `<div><span>Партия</span><b>${esc(r.match_id)}</b></div>` +
+      `<div><span>Партия</span><b><button class="mini-btn" id="raGame">${esc(r.match_id)}</button></b></div>` +
       `<div><span>Анализ · CPL игрока</span><b>${an}${r.accused_cpl != null ? ' · ' + r.accused_cpl : ''}</b></div></div>` +
       (r.details ? `<p class="quote">${esc(r.details)}</p>` : '') +
       `<div class="btns"><button class="cta ghost" id="raUser">Досье игрока</button><button class="cta ghost" id="raRe">Пере-анализ</button></div>` +
@@ -1536,6 +1681,7 @@
       `<div class="btns"><button class="cta ghost" id="raNo">Отклонить</button><button class="cta" id="raOk">Подтвердить</button></div>`, (el) => {
       el.classList.add('tall');
       el.querySelector('#raUser').onclick = () => dossierSheet(r.accused_id);
+      el.querySelector('#raGame').onclick = () => gameAdminSheet(r.match_id);
       el.querySelector('#raRe').onclick = (e) => reanalyze(r.match_id, e.currentTarget);
       const act = async (action) => {
         const r2 = await api(`/api/app/admin/reports/${r.id}`, { action, note: el.querySelector('#raNote').value });
@@ -1669,7 +1815,7 @@
     const status = p.banned ? `<b class="neg">${p.ban_reason === 'cheat' ? 'забанен за читы' : 'забанен'}</b>` : (p.temp_banned_until && new Date(p.temp_banned_until) > new Date() ? `<b class="neg">бан до ${esc(fmtWhen(p.temp_banned_until))}</b>` : '<b>активен</b>');
     const games = d.games.map((g) => {
       const o = OUTCOME[g.outcome] || [g.outcome, ''];
-      const btn = g.analysis ? `<button class="mini-btn" data-re="${esc(g.match_id)}">Пере-анализ</button>` : '';
+      const btn = `<button class="mini-btn" data-re="${esc(g.match_id)}">Партия</button>`;
       return `<div class="li"><span class="grow"><span class="${o[1]}">${o[0]}</span> · ${esc(g.opponent)}` +
         `<small>${esc(g.tc)}${g.stake_cents ? ' · ' + usd(g.stake_cents) : ''} · ${esc(fmtWhen(g.at))}${g.cpl != null ? ' · CPL ' + g.cpl : ''}</small></span>${btn}</div>`;
     }).join('');
@@ -1710,7 +1856,7 @@
       };
       const pun = el.querySelector('#dPunish');
       if (pun) pun.onclick = () => { haptic('select'); punishSheet(p); };
-      el.querySelectorAll('[data-re]').forEach((b) => { b.onclick = () => reanalyze(b.dataset.re, b); });
+      el.querySelectorAll('[data-re]').forEach((b) => { b.onclick = () => gameAdminSheet(b.dataset.re); });
       const clr = el.querySelector('#dClear');
       if (clr) clr.onclick = async () => {
         clr.disabled = true;
@@ -1879,14 +2025,14 @@
     haptic('ok'); toast('Партия отправлена на пере-анализ');
   }
   $('admReanalyze').addEventListener('click', () => {
-    sheet(`<h3>Пере-анализ партии</h3><p>ID партии — в досье игрока или в логах.</p>` +
-      `<label class="amount"><span>#</span><input id="reIn" autocomplete="off" aria-label="ID партии"></label>` +
-      `<div class="btns"><button class="cta ghost" id="rBack">Отмена</button><button class="cta" id="rOk">Отправить</button></div>`, (el) => {
-      el.querySelector('#rBack').onclick = closeSheet;
-      el.querySelector('#rOk').onclick = async () => {
+    sheet(`<h3>Найти партию</h3><p>ID партии приходит в жалобе и в вопросе игрока. Игрок видит его внизу экрана партии.</p>` +
+      `<label class="amount"><span>#</span><input id="reIn" autocomplete="off" autocapitalize="none" aria-label="ID партии"></label>` +
+      `<div class="btns"><button class="cta ghost" id="rBack">Отмена</button><button class="cta" id="rOk">Открыть</button></div>`, (el) => {
+      el.querySelector('#rBack').onclick = () => closeSheet();
+      el.querySelector('#rOk').onclick = () => {
         const v = el.querySelector('#reIn').value.trim();
         if (!v) { el.querySelector('.amount').classList.add('err'); return; }
-        await reanalyze(v); closeSheet();
+        gameAdminSheet(v);
       };
     });
   });
@@ -1950,7 +2096,13 @@
     if (tm) { state.tour = +tm[1]; go('tournament'); return; }
     const gm = /^game-([\w-]{1,64})$/.exec(target || '');
     if (gm) { state.game = gm[1]; state.gameAsk = true; go('game'); return; }
-    const deep = { top: 'top', games: 'games', puzzles: 'puzzles', coach: 'coach', wallet: 'wallet', profile: 'profile', style: 'style', bot: 'lobby:1', invite: 'lobby:2',
+    const sm = /^support-(\d{1,9})$/.exec(target || '');
+    if (sm) { go('support'); threadSheet(+sm[1]); return; }
+    const cm = /^complain-([\w-]{1,64})$/.exec(target || '');
+    if (cm) { go('support'); reportGame(cm[1]); return; }
+    const am = /^admin-(support|reports)$/.exec(target || '');
+    if (am && me.is_admin) { adm.tab = am[1]; go('admin'); return; }
+    const deep = { support: 'support', top: 'top', games: 'games', puzzles: 'puzzles', coach: 'coach', wallet: 'wallet', profile: 'profile', style: 'style', bot: 'lobby:1', invite: 'lobby:2',
       admin: me.is_admin ? 'admin' : '' }[target];
     if (deep && state.screen === 'lobby') { const [sc, m] = deep.split(':'); if (m) setMode(+m); go(sc); }
   }

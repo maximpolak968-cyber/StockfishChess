@@ -502,6 +502,22 @@ a.cta { display: flex; align-items: center; justify-content: center; text-decora
 @media (prefers-reduced-motion: reduce) { .here .owl { animation: none; } }
 .co-go { position: sticky; bottom: 0; z-index: 4; background: linear-gradient(transparent, var(--bg) 34%); }
 
+/* Поддержка, ID партии */
+#admStats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.seg.three { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
+.gv-foot { padding: 0 16px 24px; } .gv-foot .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; } .gv-foot .cta { width: 100%; margin: 0; }
+.gid { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 14px; border-radius: 12px; background: var(--panel); font-size: 13px; color: var(--muted); } .gid b { color: var(--text); font-size: 14px; user-select: text; -webkit-user-select: text; } .gid span { margin-left: auto; color: var(--accent); font-weight: 700; }
+.sup-go { display: grid; gap: 8px; padding: 12px 16px 4px; }
+.li .tag.new { background: var(--accent); color: var(--deep); }
+#supList .li { padding: 8px 0; }
+.faq { padding: 0 16px 24px; } .faq details { border-bottom: 1px solid var(--line); } .faq summary { padding: 14px 0; font-size: 14px; font-weight: 600; cursor: pointer; } .faq p { margin: 0 0 14px; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.topics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; } .chip-t { min-height: 40px; padding: 0 14px; border-radius: 12px; background: var(--pill); font-size: 13px; font-weight: 700; } .chip-t[aria-selected="true"] { background: var(--text); color: var(--deep); }
+.pick-g { display: block; margin-top: 14px; font-size: 13px; color: var(--muted); } .pick-g select { display: block; width: 100%; height: 46px; margin-top: 6px; padding: 0 12px; border: 0; border-radius: 14px; background: var(--pill); color: var(--text); font: 600 14px Manrope, sans-serif; } .pick-g option { background: #2B293D; }
+.thread { display: grid; gap: 8px; margin-top: 12px; max-height: 44vh; overflow-y: auto; } .thread > div { justify-self: start; max-width: 86%; padding: 10px 14px; border-radius: 4px 16px 16px 16px; background: var(--panel); } .thread .me { justify-self: end; border-radius: 16px 4px 16px 16px; background: var(--card-hi); }
+.thread p { margin: 0; font-size: 14px; line-height: 1.4; color: var(--text); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; } .thread small { font-size: 11px; color: var(--muted); }
+.sheet .pgn { max-height: 180px; overflow: auto; font-size: 12px; text-align: left; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.fair-ban button { color: inherit; font-weight: 700; text-decoration: underline; }
+
 /* Заставка (splash.js) */
 .splash { position: fixed; inset: 0; z-index: 60; overflow: hidden; background: #100F20; color: #F3F2FA; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
 .splash.out { opacity: 0; transform: scale(1.06); transition: opacity .4s ease-in, transform .4s ease-in; pointer-events: none; }

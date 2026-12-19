@@ -104,9 +104,12 @@ async def games(uid: str, page: int = 0) -> Dict:
     return {"ok": True, "items": [_card(r, uid) for r in rows[:PAGE]], "more": len(rows) > PAGE}
 
 
-async def game(uid: str, match_id: str) -> Dict:
+async def game(uid: str, match_id: str, admin: bool = False) -> Dict:
+    """admin — чужая партия глазами белых (с ботом — глазами игрока), только для просмотра."""
     conn = await db_connect()
     try:
+        if admin:
+            uid = await conn.fetchval("SELECT COALESCE(white_tg_id, black_tg_id) FROM games WHERE match_id = $1", match_id) or ""
         r = await conn.fetchrow(_SELECT + " AND g.match_id = $2", uid, match_id)
         if not r:
             return {"ok": False, "error": "not_found"}
@@ -120,11 +123,18 @@ async def game(uid: str, match_id: str) -> Dict:
     finally:
         await db_release(conn)
     card = _card(r, uid)
+    if admin:
+        names = [r["w_name"] or ("Stockfish" if r["bot"] else "Игрок"), r["b_name"] or ("Stockfish" if r["bot"] else "Игрок")]
+        card.update(admin=True, names=names)
     # много шахматных расчётов: в отдельном потоке, чтобы не тормозить идущие партии
     body = await asyncio.to_thread(build, r["pgn"], data, card["color"], card["outcome"], r["end_reason"] or "")
     for i in fixed:
         if 0 < i <= len(body["plies"]):
             body["plies"][i - 1]["fixed"] = True
+    if admin:
+        for p in body["plies"]:           # переходить за игрока админ не может
+            p.pop("dests", None)
+            p.pop("hints", None)
     if card["review"] == "done" and not body["reviewed"]:
         card["review"] = "none"
     return {"ok": True, **card, "reason": r["end_reason"], **body, "can_request": len(body["plies"]) >= MIN_PLIES,

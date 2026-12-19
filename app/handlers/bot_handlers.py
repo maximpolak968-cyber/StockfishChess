@@ -2129,54 +2129,36 @@ async def handle_setrating_rating(m: types.Message, state: FSMContext):
 
 @router.message(Command("support"))
 async def cmd_support_start(m: types.Message, state: FSMContext):
+    from app.core.keyboard_policy import app_url, open_button
     if not ADMIN_TG_ID:
         await m.answer("К сожалению, функция поддержки не настроена администратором.")
         return
-    await m.answer("💬 Пожалуйста, опишите вашу проблему или вопрос одним сообщением. Я перешлю его Администратору.\n\n(Для отмены введите /cancel)")
+    await m.answer("💬 Опишите вопрос одним сообщением — ответ придёт сюда и в приложение.\n\n"
+                   "Если вопрос о партии, удобнее написать из приложения: там партию можно выбрать из списка.\n\nДля отмены — /cancel",
+                   reply_markup=InlineKeyboardMarkup(inline_keyboard=[[open_button("Открыть поддержку", app_url("support"))]]))
     await state.set_state(FSMStates.waiting_for_support_message)
 
 @router.message(FSMStates.waiting_for_support_message)
 async def handle_support_message(m: types.Message, state: FSMContext):
-    await state.clear()
-    if not ADMIN_TG_ID:
-        await m.answer("Ошибка: не удалось найти администратора.")
+    from app.core import support
+    if (m.text or "").startswith("/"):      # игрок передумал и набрал команду — обращением её не считаем
+        await state.clear()
+        await m.answer("Отменено. Если нужна помощь — /support.")
         return
-
-    user_id_str = str(m.from_user.id)
-    user_name = m.from_user.full_name
-    user_rating = 1200
-
-    conn = await db_connect()
-    try:
-        # ❗️ SQL ИЗМЕНЕНИЕ: '?' -> '$1'
-        user_row = await conn.fetchrow("SELECT username, elo FROM users WHERE tg_id=$1", user_id_str)
-        if user_row:
-            user_name = user_row['username'] or user_name
-            user_rating = user_row['elo']
-    except Exception:
-        pass
-    finally:
-        await db_release(conn)
-
-    admin_text = (
-        f"💬 <b>Новый запрос в поддержку!</b>\n\n"
-        f"**От:** {user_name} ({user_rating} ELO)\n"
-        f"**ID:** <code>{user_id_str}</code>\n"
-        f"--- (Сообщение) ---\n"
-        f"{m.text or m.caption or '(Нет текста)'}" # ❗️ Добавил .caption
-    )
-
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✍️ Ответить игроку", callback_data=f"support_reply_{user_id_str}")]
-    ])
-
-    try:
-        await bot.send_message(int(ADMIN_TG_ID), admin_text, reply_markup=kb)
-        await m.answer("✅ Ваше сообщение отправлено Администратору. Ожидайте ответа.")
-    except Exception as e:
-        print(f"[Support] Не удалось отправить тикет админу: {e}")
-        await m.answer("Произошла ошибка при отправке сообщения. Попробуйте позже.")
-
+    await state.clear()
+    uid, text = str(m.from_user.id), m.text or m.caption or ""
+    media = bool(m.photo or m.document or m.video or m.voice)
+    res = await support.create(uid, "other", text if len(text.strip()) >= 3 or not media else "(прислал вложение)")
+    if not res["ok"]:
+        await m.answer({"support_limit": "Сегодня обращений уже много. Продолжим завтра.",
+                        "need_text": "Напишите вопрос словами — /support."}.get(res["error"], "Не получилось отправить. Попробуйте позже."))
+        return
+    if media:                               # снимок экрана — прямо админу в чат
+        try:
+            await m.copy_to(int(ADMIN_TG_ID))
+        except Exception as e:
+            print(f"[Support] Вложение к #{res['id']} не передано: {e}")
+    await m.answer(f"✅ Обращение #{res['id']} отправлено. Ответ придёт сюда.")
 
 
 @router.callback_query(F.data.startswith("support_reply_"), StateFilter("*"))
@@ -2184,30 +2166,39 @@ async def cb_support_reply_start(c: types.CallbackQuery, state: FSMContext):
     if not _is_admin(c.from_user.id):
         await c.answer("Это кнопка только для Админа!", show_alert=True)
         return
-
-    target_id = c.data.split("support_reply_")[1]
+    target = c.data.split("support_reply_")[1]      # t12 — обращение №12; просто число — кнопка из старых сообщений
     await state.clear()
-    await state.update_data(support_target_id=target_id)
+    await state.update_data(support_target_id=target)
     await state.set_state(FSMStates.waiting_for_support_reply)
-    await c.message.answer(f"✍️ Введите ваш ответ для пользователя <code>{target_id}</code>.\n\n(Для отмены: /cancel)")
+    await c.message.answer(f"✍️ Напишите ответ {'на обращение #' + target[1:] if target.startswith('t') else 'игроку ' + target}.\n\nДля отмены — /cancel")
     await c.answer("Ожидаю ваш ответ...")
 
 @router.message(FSMStates.waiting_for_support_reply)
 async def handle_support_reply_text(m: types.Message, state: FSMContext):
-    data = await state.get_data()
-    target_id = data.get('support_target_id')
+    from html import escape
+    from app.core import support
+    target = str((await state.get_data()).get("support_target_id") or "")
     await state.clear()
-
-    if not target_id:
-        await m.answer("Ошибка: ID игрока был потерян. Попробуйте заново.")
+    text = (m.text or m.caption or "").strip()
+    if text.startswith("/"):
+        await m.answer("Отменено, ответ не отправлен.")
         return
-
+    if target.startswith("t") and target[1:].isdigit():
+        res = await support.reply(int(target[1:]), text)
+        if not res["ok"]:
+            await m.answer("Ответ пустой — нажмите «Ответить здесь» ещё раз." if res["error"] == "need_text" else "Обращение не найдено.")
+        else:
+            await m.answer("✅ Ответ отправлен." if res["sent"] else "Ответ сохранён в приложении, но в чат не дошёл: игрок заблокировал бота.")
+        return
+    if not target.isdigit() or not text:
+        await m.answer("Ответ не отправлен. Нажмите кнопку ответа ещё раз.")
+        return
     try:
-        await bot.send_message(int(target_id), "**Сообщение от Администратора:**\n\n" + (m.text or m.caption or ''))
-        await m.answer(f"✅ Сообщение успешно отправлено пользователю <code>{target_id}</code>.")
+        await bot.send_message(int(target), "💬 <b>Ответ поддержки</b>\n\n" + escape(text), parse_mode="HTML")
+        await m.answer("✅ Ответ отправлен.")
     except Exception as e:
-        print(f"[Support Reply] Не смог отправить ответ игроку {target_id}: {e}")
-        await m.answer(f"⚠️ **Ошибка!** Не удалось отправить сообщение пользователю <code>{target_id}</code>. (Возможно, он заблокировал бота).")
+        print(f"[Support Reply] Не смог отправить ответ игроку {target}: {e}")
+        await m.answer("Ответ не дошёл: возможно, игрок заблокировал бота.")
 
 # --- Хэндлеры Статики ---
 

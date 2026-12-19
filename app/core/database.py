@@ -537,6 +537,8 @@ async def _run_db_migration():
         await _links_schema(conn)
         from app.core.history import ensure_schema as _history_schema
         await _history_schema(conn)
+        from app.core.support import ensure_schema as _support_schema
+        await _support_schema(conn)
         from app.core.puzzles import ensure_schema as _puzzles_schema
         await _puzzles_schema(conn)
         # Чем закончилась партия (resign, checkmate, timeout…): «сдался в выигранной позиции» — признак сговора
