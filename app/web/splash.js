@@ -1,13 +1,13 @@
 /* Заставка «Последний ход»: 3D-финал партии Морфи (Париж, 1858) — 16.Фb8+ К:b8 17.Лd8×.
-   Полная — первый вход за день; дальше короткая: сохранённый последний кадр, без 3D.
-   Слабый телефон, медленная сеть, нет WebGL — лёгкий вариант без 3D. Касание пропускает.
-   Не показывается: по ссылке на экран или приглашению, при начатой партии, при возврате
-   из партии и вне Telegram. Под заставкой приложение загружается как обычно. */
+   Полный ролик при каждом входе в приложение, касание закрывает. Под ним приложение
+   загружается как обычно. Не мешает игре: нет при возврате из партии и пока партия идёт.
+   Телефон не успевает — та же сцена с упрощённой графикой. Фигура без 3D остаётся только
+   на случай, когда 3D невозможно: нет WebGL или библиотека не скачалась. */
 (() => {
   'use strict';
   const LIB = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
   const SRI = 'sha512-dLxUelApnYxpLt6K2iomGngnHO83iUvZytA3YjDUCjT0HDOHKXnVYdf3hU4JjM8uEhxf9nD1/ey98U3t2vZ0qQ==';
-  const WAIT_LIB_MS = 1200, LITE_DAYS = 30, END = 4.3;
+  const WAIT_LIB_MS = 6000, GAME_MS = 10 * 60e3, END = 4.3;
   const tg = window.Telegram && window.Telegram.WebApp;
   const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* нет места или запрещено */ } };
@@ -17,28 +17,20 @@
 
   function wanted() {
     if (!tg || !tg.initData) return false;
-    if (tg.initDataUnsafe && tg.initDataUnsafe.start_param) return false;
-    // Telegram дописывает к адресу свои данные (#tgWebAppData=…) — это не ссылка на экран
-    if (location.hash.slice(1).split(/[?&]?tgWebApp/)[0]) return false;
-    try {
-      if (sessionStorage.getItem('splash_seen')) return false;
-      sessionStorage.setItem('splash_seen', '1');
-    } catch (e) { return false; }
-    return Date.now() - (+get('in_game') || 0) > 2 * 3600e3;
+    if (document.referrer.startsWith(location.origin + '/')) return false;   // со страницы партии или условий
+    return Date.now() - (+get('in_game') || 0) > GAME_MS;
   }
   if (!wanted()) return;
+  try { ['splash_day', 'splash_snap', 'splash_lite'].forEach((k) => localStorage.removeItem(k)); } catch (e) { /* от первой версии */ }
 
-  const day = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
-  const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const weak = Date.now() - (+get('splash_lite') || 0) < LITE_DAYS * 864e5;
   const buzz = (kind) => {
     try { if ((JSON.parse(get('chess_prefs')) || {}).haptics !== false) tg.HapticFeedback.impactOccurred(kind); } catch (e) { /* нет вибрации */ }
   };
 
   over = false;
   root = document.createElement('div');
-  root.className = 'splash'; root.setAttribute('aria-hidden', 'true');
-  root.innerHTML = '<div class="sp-pic"></div><div class="sp-top"></div><div class="sp-flash"></div>'
+  root.className = 'splash wait'; root.setAttribute('aria-hidden', 'true');
+  root.innerHTML = '<div class="sp-pic"><img class="sp-king" src="/web/static/img/wK.svg" alt=""></div><div class="sp-top"></div><div class="sp-flash"></div>'
     + `<div class="sp-word"><b>${[...'Шахматы'].map((c, i) => `<i style="--i:${i}">${c}</i>`).join('')}</b><span></span></div><div class="sp-skip">Нажмите, чтобы пропустить</div>`;
   document.body.appendChild(root);
   const el = (c) => root.querySelector(c), pic = el('.sp-pic'), flash = el('.sp-flash');
@@ -55,68 +47,43 @@
     }, fast ? 180 : 420);
   }
 
-  if (calm || weak) lite();
-  else if (get('splash_day') === day()) short();
-  else full();
+  // Пока качается библиотека, на экране дышит король; касание работает сразу
+  api.mode = 'wait';
+  const lib = document.createElement('script');
+  lib.src = LIB; lib.integrity = SRI; lib.crossOrigin = 'anonymous';
+  lib.onload = () => { if (!over && api.mode === 'wait') play3d(); };
+  lib.onerror = () => { if (!over && api.mode === 'wait') lite(); };
+  document.head.appendChild(lib);
+  after(WAIT_LIB_MS, lite);
 
-  // ---- короткая: последний кадр вчерашней или сегодняшней полной
-  function short() {
-    const snap = get('splash_snap') || '';
-    if (!/^data:image\/jpeg;base64,[\w+/=]+$/.test(snap)) return lite();
-    api.mode = 'short';
-    const im = new Image(); im.onload = () => { if (!over) { pic.appendChild(im); root.classList.add('short', 'named'); } };
-    im.src = snap; after(1300, () => finish());
-  }
-
-  // ---- лёгкая: фигура и название, только CSS
   function lite() {
-    api.mode = 'lite';
-    const im = new Image(); im.src = '/web/static/img/wK.svg'; im.className = 'sp-king';
-    pic.appendChild(im); root.classList.add('lite', 'named');
+    api.mode = 'lite'; root.className = 'splash lite named';
     after(1400, () => finish());
   }
 
-  // ---- полная 3D
-  function full() {
-    api.mode = 'wait';
-    const s = document.createElement('script');
-    s.src = LIB; s.integrity = SRI; s.crossOrigin = 'anonymous';
-    s.onload = () => { if (!over && api.mode === 'wait') play3d(); };
-    s.onerror = () => { if (!over && api.mode === 'wait') lite(); };
-    document.head.appendChild(s);
-    after(WAIT_LIB_MS, lite);   // библиотека докачается в кэш, и 3D покажется в следующий раз
+  function simplify() {
+    G.r.setPixelRatio(1); G.r.setSize(innerWidth, innerHeight);
+    put('splash_low', Date.now());
   }
   function play3d() {
     clearTimeout(timer);
-    const t0 = performance.now();
-    try { G = build(); pose(0.6); pose(0); } catch (e) { console.warn('splash', e); pic.innerHTML = ''; G = null; put('splash_lite', Date.now()); return lite(); }
-    if (performance.now() - t0 > 1500) { put('splash_lite', Date.now()); pic.innerHTML = ''; return lite(); }
-    api.mode = 'full'; put('splash_day', day());
-    pic.appendChild(G.r.domElement); root.classList.add('full');
-    let t = 0, last = 0, frames = 0, slow = 0, snapped = false, b1 = false, b2 = false;
-    after(6500, () => finish());   // страховка: кадры могут встать
+    try { G = build(); if (Date.now() - (+get('splash_low') || 0) < 30 * 864e5) simplify(); pose(0); } catch (e) { console.warn('splash', e); G = null; return lite(); }
+    api.mode = 'full';
+    pic.innerHTML = ''; pic.appendChild(G.r.domElement); root.className = 'splash full';
+    let t = 0, last = 0, frames = 0, slow = 0, b1 = false, b2 = false;
+    after(9000, () => finish());   // страховка: кадры могут встать
     const step = (now) => {
       if (over) return;
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0; last = now; t += dt;
-      // Дёргается — заканчиваем и месяц показываем лёгкую
-      if (++frames > 3 && !document.hidden) { if (dt > 0.055) slow++; if (frames === 24 && slow > 12) { put('splash_lite', Date.now()); return finish(); } }
+      if (++frames > 3 && dt > 0.05 && ++slow === 8) simplify();
       pose(Math.min(t, END));
       if (t > 1.62 && !b1) { b1 = true; buzz('light'); }
       if (t > 2.3 && !b2) { b2 = true; buzz('heavy'); }
       if (t > 2.9) root.classList.add('named');
-      if (t > 3.9 && !snapped) { snapped = true; snapshot(); }
       if (t >= END) return finish();
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
-  }
-  function snapshot() {
-    try {
-      const src = G.r.domElement, c = document.createElement('canvas'), k = Math.min(1, 1000 / Math.max(src.width, src.height));
-      c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
-      c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-      put('splash_snap', c.toDataURL('image/jpeg', 0.8));
-    } catch (e) { /* короткая будет лёгкой */ }
   }
 
   // ---- сцена
