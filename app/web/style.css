@@ -43,8 +43,9 @@ body { overflow: auto; -webkit-tap-highlight-color: transparent; }
 .muted { color: var(--muted); }
 
 /* Статус */
-.status-card { text-align: center; font-size: 13px; color: #C4C3CA; min-height: 18px; white-space: pre-line; }
+.status-card { text-align: center; font-size: 13px; color: #C4C3CA; min-height: 18px; }
 #status { font-weight: 600; }
+#status, #disconnect-status, #match-info { white-space: pre-line; }
 #match-info { font-size: 12px; margin-top: 2px; }
 #match-info:empty { display: none; }
 #disconnect-status { color: var(--loss); font-size: 12px; font-weight: 700; }
@@ -146,3 +147,18 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .fp-notice span { color: var(--muted); }
 .fp-notice button { align-self: flex-end; margin-top: 4px; padding: 8px 16px; border: 0; border-radius: 12px;
   background: var(--accent); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+
+/* Телефон: доска от края до края, без рамки */
+@media (max-width: 600px) {
+  .board-wrap { margin: 0 -12px; justify-content: flex-start; overflow: hidden; }
+  #board { flex: none; }
+  .board-b72b1 { padding: 0; border-radius: 0; box-shadow: none; background: none; }
+  /* Низкий экран: место отдаём доске */
+  .app.compact { gap: 4px; padding-top: var(--safe-top); padding-bottom: calc(6px + var(--safe-bottom)); }
+  .compact .g-top { height: 40px; }
+  .compact .panel { min-height: 42px; padding: 0 8px; }
+  .compact .clock { height: 36px; }
+  .compact #match-info { display: none; }
+  .compact .controls { padding: 4px; }
+  .compact .controls button { height: 44px; }
+}

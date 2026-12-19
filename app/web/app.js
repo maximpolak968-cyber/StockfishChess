@@ -281,26 +281,32 @@ let myUserId = null;
 let disconnectStatusEl = null;
 let disconnectInterval = null;
 
-/* Подгон размера доски */
+/* Подгон размера доски. На телефоне доска идёт от края до края без рамки; если не хватает высоты,
+   сначала ужимаем панели (класс compact) и только потом саму доску. */
 function fitBoard() {
   const app = document.querySelector('.app');
-  const hTop = document.getElementById('panel_top')?.offsetHeight || 0;
-  const hStatus = document.querySelector('.status-card')?.offsetHeight || 0;
-  const hBottom = document.getElementById('panel_bottom')?.offsetHeight || 0;
-  const hControls = document.querySelector('.controls')?.offsetHeight || 0;
-  const hHeader = document.querySelector('.g-top')?.offsetHeight || 0;
-  const styles = getComputedStyle(app);
-  const pad = (parseFloat(styles.paddingTop) || 0) + (parseFloat(styles.paddingBottom) || 0);
-  const gap = 8 * 4;
+  const el = document.getElementById('board');
+  const phone = window.matchMedia('(max-width: 600px)').matches;
+  const frame = phone ? 0 : 16;   // рамка вокруг доски (padding в style.css)
+  const maxW = phone ? window.innerWidth : Math.min(Math.floor(window.innerWidth * 0.92), 880);
 
-  const freeH = Math.max(120, Math.floor(window.innerHeight - (hHeader + hTop + hStatus + hBottom + hControls + pad + gap + 8 + 2)));
-  const maxW = Math.min(Math.floor(window.innerWidth * 0.92), 880);
-  const size = Math.min(freeH, maxW);
+  const freeHeight = () => {
+    const st = getComputedStyle(app);
+    let used = (parseFloat(st.paddingTop) || 0) + (parseFloat(st.paddingBottom) || 0) + (parseFloat(st.rowGap) || 0) * 5;
+    ['.g-top', '#panel_top', '.status-card', '#panel_bottom', '.controls'].forEach((q) => {
+      used += document.querySelector(q)?.offsetHeight || 0;
+    });
+    return Math.floor(window.innerHeight - used - frame - (phone ? 0 : 6));
+  };
+  app.classList.remove('compact');
+  let freeH = freeHeight();
+  if (phone && freeH < maxW) { app.classList.add('compact'); freeH = freeHeight(); }
+
+  // Клетка — целое число пикселей; chessboard.js отнимает 1px от ширины, поэтому добавляем его
+  const size = Math.floor(Math.max(120, Math.min(freeH, maxW)) / 8) * 8;
   // На широком экране панели игроков и кнопки тянутся по ширине доски
   app.style.maxWidth = Math.max(560, size + 40) + 'px';
-
-  const el = document.getElementById('board');
-  el.style.width = size + 'px';
+  el.style.width = (size + 1) + 'px';
   if (board) board.resize();
 }
 
@@ -994,6 +1000,8 @@ if (matchId) {
 
 window.addEventListener('resize', fitBoard);
 window.addEventListener('orientationchange', fitBoard);
+// Строка статуса стала выше или ниже («Соперник отключился») — кнопки не должны уезжать за экран
+if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(fitBoard)).observe(document.querySelector('.status-card'));
 setTimeout(fitBoard, 0);
 
 // --- ⚠️ БЛОК (ДЕТЕКЦИЯ СМЕНЫ ВКЛАДКИ) ⚠️ ---
