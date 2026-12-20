@@ -598,7 +598,7 @@
     $('profSeason').innerHTML = `<div class="label">СЕЗОН ${s.number}</div><div class="season-card">` +
       `<div class="season-row"><div><b>${s.days_left}</b><span>дней до конца</span></div><div><b>${s.games}</b><span>партий</span></div>` +
       `<div><b>${s.wins}</b><span>побед</span></div><div><b>${s.peak}</b><span>пик ELO</span></div></div>` +
-      `<small>В конце сезона рейтинг мягко сбрасывается к 1000 (чем активнее и лучше играли — тем меньше), затем 10 калибровочных партий. Топ-3 и топ-10 получают значки.</small></div>` +
+      `<small>В конце сезона рейтинг мягко сбрасывается к 1000 (чем активнее и лучше играли — тем меньше), затем 10 калибровочных партий. Топ-3 и топ-10 получают значки. Если вы играете заметно сильнее своего рейтинга, он растёт быстрее.</small></div>` +
       (aw ? `<div class="label">НАГРАДЫ</div><div class="awards">${aw}</div>` : '') +
       (hist ? `<div class="label">ПРОШЛЫЕ СЕЗОНЫ</div><div class="list">${hist}</div>` : '');
   }
