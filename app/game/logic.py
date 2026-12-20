@@ -585,7 +585,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                         "reason": reason_code, "result": result, "is_bot_game": bool(is_bot_game),
                         "payout": payout_w, "payout_held": payout_w > 0,
                         "new_balance": balance_w,
-                        "elo_delta": elo_res.get("white"), "elo_note": "; ".join(elo_res.get("notes") or [])
+                        "elo_delta": elo_res.get("white"), "elo_note": "; ".join(elo_res.get("white_notes") or elo_res.get("notes") or [])
                     })
                 elif ws_uid == match.black_tg:
                     payload = json.dumps({
@@ -593,7 +593,7 @@ async def _finalize_game(match: Match, result: str, reason_suffix: str = "", bot
                         "reason": reason_code, "result": result, "is_bot_game": bool(is_bot_game),
                         "payout": payout_b, "payout_held": payout_b > 0,
                         "new_balance": balance_b,
-                        "elo_delta": elo_res.get("black"), "elo_note": "; ".join(elo_res.get("notes") or [])
+                        "elo_delta": elo_res.get("black"), "elo_note": "; ".join(elo_res.get("black_notes") or elo_res.get("notes") or [])
                     })
                 else:
                     payload = json.dumps({"type": "ended", "reason": reason_code, "result": result})

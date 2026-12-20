@@ -124,17 +124,25 @@ class CheatDetector:
         verdict = "высокий" if p >= self.threshold("strong") else "повышенный" if p >= self.threshold("review") else "обычный"
         z = dict(zip(self.model.KEYS, self.model.vector(games)))
         return {"available": True, "method": "model", "probability": round(p, 3), "verdict": verdict, "games": len(games),
-                "strength": int(round(max(600, min(2500, self.model.player_strength(games) - LICHESS_OFFSET)), -1)),
+                "strength": self._strength(games),
                 "top": [{"name": n, "value": _word(z[k], s)} for k, n, s in _SHOW]}
 
-    async def score_bonus(self, tg_id: str) -> Tuple[int, Optional[float]]:
-        """(очки к уже подозрительной партии: +3 при повышенном риске, +6 при высоком; риск)."""
+    def _strength(self, games) -> int:
+        """Сила по дебюту и ритму в нашей шкале рейтинга."""
+        return int(round(max(600, min(2500, self.model.player_strength(games) - LICHESS_OFFSET)), -1))
+
+    async def score_bonus(self, tg_id: str) -> Tuple[int, Optional[float], Optional[int]]:
+        """(очки к уже подозрительной партии: +3 при повышенном риске, +6 при высоком; риск;
+        сила по почерку — только если риска нет, по ней сильный новичок быстрее набирает рейтинг)."""
         if not (AI_ANTICHEAT_ENABLED and self.model):
-            return 0, None
-        p = self.model.predict(await player_games(tg_id))
+            return 0, None, None
+        games = await player_games(tg_id)
+        p = self.model.predict(games)
         if p is None:
-            return 0, None
-        return (6 if p >= self.threshold("strong") else 3 if p >= self.threshold("review") else 0), p
+            return 0, None, None
+        if p >= self.threshold("review"):
+            return (6 if p >= self.threshold("strong") else 3), p, None
+        return 0, p, self._strength(games)
 
     def status(self) -> dict:
         d = self.model.d if self.model else {}

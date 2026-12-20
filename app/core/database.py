@@ -566,6 +566,10 @@ async def _run_db_migration():
             print("[DB Migration] ... 🤖 Добавляю 'ml_cheat_probability' в users")
             await conn.execute("ALTER TABLE users ADD COLUMN ml_cheat_probability REAL DEFAULT NULL")
 
+        # Сила по дебюту и ритму (app/core/ml_anticheat.py); NULL — мало партий или модель видит риск
+        if not await column_exists('users', 'style_strength'):
+            await conn.execute("ALTER TABLE users ADD COLUMN style_strength INTEGER DEFAULT NULL")
+
         if not await column_exists('games', 'is_bot_game'):
             print("[DB Migration] ... 🤖 Добавляю 'is_bot_game' в games")
             await conn.execute("ALTER TABLE games ADD COLUMN is_bot_game BOOLEAN DEFAULT FALSE")

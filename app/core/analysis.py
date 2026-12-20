@@ -223,10 +223,10 @@ async def _update_suspicion_score(match_id: str, bot_instance):
 
             # ML: обученная модель добавляет очки только к уже подозрительной партии.
             # Очень высокий риск по серии партий — один раз просим админа посмотреть игрока (без очков и без бана).
-            ml_prob, ml_notice = None, False
+            ml_prob, ml_notice, strength = None, False, None
             try:
                 from app.core.ml_anticheat import detector as ml_detector
-                ml_points, ml_prob = await ml_detector.score_bonus(tg_id)
+                ml_points, ml_prob, strength = await ml_detector.score_bonus(tg_id)
                 if ml_prob is not None:
                     res["metrics"]["ml"] = round(ml_prob, 3)
                 if ml_points and res["level"] >= 1:
@@ -252,8 +252,8 @@ async def _update_suspicion_score(match_id: str, bot_instance):
             ban = int(user["is_banned"] or 0) == 0 and rules.should_autoban(new_score, total_games, levels)
             await conn.execute(
                 "UPDATE users SET suspicion_score = $1, is_banned = CASE WHEN $2 THEN 1 ELSE is_banned END, "
-                "ml_cheat_probability = COALESCE($3, ml_cheat_probability) WHERE tg_id = $4",
-                new_score, ban, ml_prob, tg_id)
+                "ml_cheat_probability = COALESCE($3, ml_cheat_probability), style_strength = $5 WHERE tg_id = $4",
+                new_score, ban, ml_prob, tg_id, strength)
             print(f"[AntiCheat] {tg_id} в {match_id}: уровень {res['level']}, +{res['points']} −{res['decay']}, "
                   f"счёт {old_score} → {new_score}. {'; '.join(res['reasons'])}")
 

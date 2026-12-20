@@ -7,6 +7,8 @@
 Начисление за партию (только с людьми; партии с ботом рейтинг не меняют):
 • ±25 с равным соперником (K = 50 в формуле Эло), с сильным — больше, со слабым — меньше;
 • калибровка — первые 10 партий сезона: вдвое больше, но не больше ±60;
+• сильный новичок: от 5 партий, 80% побед в последних 10 и сила по дебюту и ритму заметно выше рейтинга —
+  победа даёт до +150 (в сутки до +600), пока рейтинг не подойдёт к его силе. Любое подозрение античита это отключает;
 • тот же соперник за сутки: 2-я партия — 50%, 3-я — 25%, дальше 0 (накрутка со «вторым аккаунтом»);
 • партия короче двух ходов каждого — без рейтинга;
 • не больше +150 ELO в сутки после калибровки (до 10-го уровня — не быстрее недели).
@@ -29,6 +31,16 @@ PLACEMENT_GAMES = 10
 PLACEMENT_MULT = 2
 PLACEMENT_CAP = 60
 DAILY_GAIN_CAP = 150
+# Сильный игрок с низким рейтингом: чтобы не обыгрывал новичков десятками партий
+CLIMB_MULT = 4
+CLIMB_CAP = 150            # за одну победу
+CLIMB_DAILY_CAP = 600
+CLIMB_GAP = 150            # до цели должно быть не меньше
+CLIMB_MARGIN = 150         # цель ниже оценки силы на её погрешность
+CLIMB_MIN_GAMES = 5
+CLIMB_MIN_OPPONENTS = 3    # иначе рейтинг накрутят со вторым аккаунтом
+CLIMB_WINRATE = 0.8
+CLIMB_NOTE = "вы играете сильнее своего рейтинга — он растёт быстрее"
 SAME_OPPONENT = [1.0, 0.5, 0.25]   # 1-я, 2-я, 3-я партия за сутки с тем же соперником, дальше 0
 MIN_PLIES = 4
 SEASON_MONTHS = 3
@@ -86,6 +98,21 @@ def adjust(delta: float, *, placement: bool, repeat_index: int, gained_today: in
     return d, notes
 
 
+def climb(raw: float, *, elo: int, strength: Optional[int], suspicion: int, form: List[Tuple[str, float]],
+          repeat_index: int, gained_today: int) -> int:
+    """Прибавка сильному новичку за победу (0 — обычный расчёт). form — последние партии до этой: (соперник, очки)."""
+    from app.core.anticheat_rules import REVIEW_SCORE
+    if strength is None or suspicion >= REVIEW_SCORE or len(form) < CLIMB_MIN_GAMES:
+        return 0
+    target = strength - CLIMB_MARGIN
+    if target < elo + CLIMB_GAP or len({o for o, _ in form}) < CLIMB_MIN_OPPONENTS:
+        return 0
+    if sum(s for _, s in form) / len(form) < CLIMB_WINRATE:
+        return 0
+    mult = SAME_OPPONENT[repeat_index] if repeat_index < len(SAME_OPPONENT) else 0.0
+    return max(0, int(min(min(CLIMB_CAP, raw * CLIMB_MULT) * mult, CLIMB_DAILY_CAP - gained_today, target - elo)))
+
+
 def soft_reset(elo: int, season_games: int, winrate: Optional[float]) -> int:
     keep = RESET_KEEP if season_games >= RESET_ACTIVE_GAMES else RESET_KEEP_INACTIVE
     if winrate is not None and season_games >= RESET_ACTIVE_GAMES:
@@ -104,7 +131,8 @@ async def apply_game(match_id: str, white: str, black: str, result: str, plies: 
     try:
         async with conn.transaction():
             rows = {r["tg_id"]: r for r in await conn.fetch(
-                "SELECT tg_id, elo, placement_left FROM users WHERE tg_id = ANY($1::text[]) FOR UPDATE", [white, black])}
+                "SELECT tg_id, elo, placement_left, style_strength, COALESCE(suspicion_score, 0) AS suspicion "
+                "FROM users WHERE tg_id = ANY($1::text[]) FOR UPDATE", [white, black])}
             if white not in rows or black not in rows:
                 return {"ok": False}
             done = await conn.fetchrow("SELECT white_elo_delta, black_elo_delta FROM games WHERE match_id = $1", match_id)
@@ -119,7 +147,7 @@ async def apply_game(match_id: str, white: str, black: str, result: str, plies: 
                    AND result IN ('white','black','draw') AND COALESCE(ts_end, ts_start) > NOW() - INTERVAL '24 hours'
                    AND ((white_tg_id = $2 AND black_tg_id = $3) OR (white_tg_id = $3 AND black_tg_id = $2))
                    AND (white_elo_delta IS NOT NULL)""", match_id, white, black)
-            out, notes = {}, []
+            out, notes, climbed = {}, [], []
             rw, rb = int(rows[white]["elo"]), int(rows[black]["elo"])
             for uid, me, opp, score in ((white, rw, rb, score_w), (black, rb, rw, 1.0 - score_w)):
                 gained = int(await conn.fetchval(
@@ -127,7 +155,14 @@ async def apply_game(match_id: str, white: str, black: str, result: str, plies: 
                        FROM games WHERE (white_tg_id = $1 OR black_tg_id = $1) AND COALESCE(ts_end, ts_start) > NOW() - INTERVAL '24 hours'
                          AND match_id <> $2""", uid, match_id) or 0)
                 placement = int(rows[uid]["placement_left"] or 0) > 0
-                d, n = adjust(raw_delta(me, opp, score), placement=placement, repeat_index=int(repeat or 0), gained_today=max(0, gained))
+                raw = raw_delta(me, opp, score)
+                d, n = adjust(raw, placement=placement, repeat_index=int(repeat or 0), gained_today=max(0, gained))
+                if score == 1.0 and rows[uid]["style_strength"] is not None:
+                    up = climb(raw, elo=me, strength=rows[uid]["style_strength"], suspicion=int(rows[uid]["suspicion"]),
+                               form=await _form(conn, uid, match_id), repeat_index=int(repeat or 0), gained_today=max(0, gained))
+                    if up > d:
+                        d, n = up, [x for x in n if not x.startswith("дневной предел")]
+                        climbed.append(uid)
                 out[uid] = d
                 notes += [x for x in n if x not in notes]
                 win = 1 if score == 1.0 else 0
@@ -148,7 +183,19 @@ async def apply_game(match_id: str, white: str, black: str, result: str, plies: 
             await delete_cached_rating(uid)
     except Exception:
         pass
-    return {"ok": True, "white": out[white], "black": out[black], "notes": notes}
+    return {"ok": True, "white": out[white], "black": out[black], "notes": notes,
+            "white_notes": notes + [CLIMB_NOTE] * (white in climbed), "black_notes": notes + [CLIMB_NOTE] * (black in climbed)}
+
+
+async def _form(conn, uid: str, match_id: str) -> List[Tuple[str, float]]:
+    """Последние 10 рейтинговых партий игрока до этой: (соперник, очки)."""
+    rows = await conn.fetch(
+        """SELECT CASE WHEN white_tg_id = $1 THEN black_tg_id ELSE white_tg_id END AS opp,
+                  CASE WHEN result = 'draw' THEN 0.5 WHEN (result = 'white') = (white_tg_id = $1) THEN 1.0 ELSE 0.0 END AS s
+           FROM games WHERE (white_tg_id = $1 OR black_tg_id = $1) AND match_id <> $2 AND result IN ('white', 'black', 'draw')
+             AND COALESCE(is_bot_game, FALSE) = FALSE AND white_elo_delta IS NOT NULL
+           ORDER BY COALESCE(ts_end, ts_start) DESC LIMIT 10""", uid, match_id)
+    return [(r["opp"], float(r["s"])) for r in rows]
 
 
 # ---------------------------------------------------------------- игры на деньги

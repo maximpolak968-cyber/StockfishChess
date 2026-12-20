@@ -200,7 +200,9 @@ def build(events: List[Dict], *, rating: int, elo_gain_recent: Optional[int] = N
                    f"а в последних {len(rec)} партиях ошибок в {r_old / r_now:.1f} раза меньше.") if jump else \
                 "Сила игры ровная: последние партии похожи на прошлые."
             sig.append(_sig("jump", "Скачок силы", jump, 2, txt, round(r_now, 2), round(r_old, 2), ""))
-    if elo_gain_recent is not None and elo_gain_recent >= 150:
+    # сильному новичку рейтинг быстрее поднимает сама игра (rating.climb) — это не признак против него
+    climbing = bool(ml and ml.get("verdict") == "обычный" and (ml.get("strength") or 0) >= rating)
+    if elo_gain_recent is not None and elo_gain_recent >= 150 and not climbing:
         score += 1
         sig.append(_sig("elo", "Рейтинг", True, 1,
                         f"За последние 10 партий рейтинг вырос на {elo_gain_recent}. Быстрый рост бывает и у честных, "
