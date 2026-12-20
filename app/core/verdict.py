@@ -237,13 +237,19 @@ def build(events: List[Dict], *, rating: int, elo_gain_recent: Optional[int] = N
         sig.append(_sig("reports", "Жалобы", pts > 0, 1,
                         f"Жалоб: подтверждено {reports_confirmed}, ждут проверки {reports_open}.", reports_confirmed, 0, ""))
 
+    # Модель уже просила админа посмотреть игрока: пока эти партии в окне, карточка не зелёная, даже если риск потом спал
+    asked = any((e.get("metrics") or {}).get("ml_notice") for e in events)
+    if asked:
+        sig.append(_sig("ml_notice", "Письмо от модели", True, 1,
+                        "Недавно модель просила вас посмотреть этого игрока. Карточка не станет зелёной, пока эти партии не выйдут из окна."))
+
     score = min(10, score)
     strong = sum(1 for s in sig if s["bad"] and s["strength"] >= 2)
     if (score >= 7 and strong >= 3) or (wl_pts >= 3 and wl_games >= 5):
         light, title = "red", "Скорее всего читер"
         advice = ("Признаки сильные и сходятся. Решение по правилам: бан, выигрыши не выплачивать, ставки вернуть соперникам. "
                   "Если сомневаетесь — задержите выплату и посмотрите ещё несколько партий.")
-    elif score >= 4 or (ml and ml.get("available") and ml.get("verdict") in ("высокий", "повышенный")):
+    elif score >= 4 or asked or (ml and ml.get("available") and ml.get("verdict") in ("высокий", "повышенный")):
         light, title = "yellow", "Неясно — нужно понаблюдать"
         advice = ("Есть подозрительные признаки, но их недостаточно для бана. Задержите выигрыш, дайте сыграть ещё "
                   "5 партий и посмотрите карточку снова. Честного игрока банить хуже, чем пропустить одного читера.")

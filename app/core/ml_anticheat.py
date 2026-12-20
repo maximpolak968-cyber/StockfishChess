@@ -1,8 +1,8 @@
 """
 ML-античит на сервере.
 
-• Модель — app/models/cheat_model_v4.json.gz: обучена на игроках Lichess и на партиях с подставленными ходами
-  движка (docs/cheat_model_v4.md),
+• Модель — app/models/cheat_model_v5.json.gz: обучена на игроках Lichess (2,3 млн партий архива) и на партиях с подставленными ходами
+  движка; знает, как часто человек его силы ошибается в такой же позиции (docs/cheat_model_v5.md),
   считается на чистом Python (app/core/cheat_features.py), scikit-learn серверу не нужен.
 • Рейтинг игрока модель не видит: силу она оценивает по дебюту и ритму ходов и сравнивает игрока с честными
   людьми такой же силы. Поэтому гроссмейстер с рейтингом новичка не выглядит читером.
@@ -19,9 +19,9 @@ import chess
 
 from app.core.database import db_connect, db_release
 from app.core.config import AI_ANTICHEAT_ENABLED
-from app.core.cheat_features import MIN_GAMES, StyleModel, game_features
+from app.core.cheat_features import MIN_GAMES, StyleModel, game_features, move_rows
 
-MODEL_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "models", "cheat_model_v4.json.gz")
+MODEL_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "models", "cheat_model_v5.json.gz")
 WINDOW = 15            # последних партий игрока
 NOTICE_ROW = 5         # повышенный риск столько проверенных партий подряд — просим админа посмотреть
 MIN_CONTROL = 180      # секунд на 40 ходов: более быстрых партий в обучении не было
@@ -49,7 +49,7 @@ def game_moves_for_model(rows: List[Dict], tg_id: str) -> Optional[List[Dict]]:
             out.append({"n": r["move_number"], "cpl": max(0.0, a - cut(float(r["eval_before"]) - float(r["cpl"]))), "ev": a,
                         "legal": r["legal"] if r["legal"] is not None else board.legal_moves.count(),
                         "ms": max(0, r["duration_ms"] or 0), "rec": cap is not None and cap == took, "cap": cap is not None,
-                        "pieces": chess.popcount(board.occupied)})
+                        "pieces": chess.popcount(board.occupied), "check": board.is_check()})
         took = cap
         board.push(move)
     return out
@@ -62,7 +62,7 @@ def _features(games, by_game, tg_id) -> List[Dict]:
         ms = game_moves_for_model(by_game.get(g["match_id"], []), tg_id)
         f = game_features(ms, base, inc) if ms else None
         if f:
-            out.append({"f": f, "base": base, "inc": inc})
+            out.append({"f": f, "mv": move_rows(ms, base, inc), "base": base, "inc": inc})
     return out
 
 
@@ -127,7 +127,7 @@ class CheatDetector:
         if not self.model:
             return {"available": False, "reason": "модель не загружена"}
         games = await player_games(tg_id)
-        p = self.model.predict(games)
+        p = await asyncio.to_thread(self.model.predict, games)
         if p is None:
             return {"available": False, "reason": f"нужно хотя бы {MIN_GAMES} партий с анализом"}
         verdict = "высокий" if p >= self.threshold("strong") else "повышенный" if p >= self.threshold("review") else "обычный"
@@ -146,7 +146,7 @@ class CheatDetector:
         if not (AI_ANTICHEAT_ENABLED and self.model):
             return 0, None, None
         games = await player_games(tg_id)
-        p = self.model.predict(games)
+        p = await asyncio.to_thread(self.model.predict, games)
         if p is None:
             return 0, None, None
         if p >= self.threshold("review"):

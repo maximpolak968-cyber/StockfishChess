@@ -1714,10 +1714,12 @@
       `поэтому сильный игрок с низким рейтингом не выглядит читером.</p>` +
       `<p>Сама она никого не банит: добавляет очки к партии, которую правила уже сочли подозрительной, а при высоком риске или повышенном 5 партий подряд просит вас посмотреть игрока.</p>` +
       `<div class="rows"><div><span>Модель</span><b>${s.trained ? (s.enabled ? 'работает' : 'выключена') : 'не загружена'}</b></div>` +
-      (m.honest ? `<div><span>Обучена на партиях</span><b>Lichess и с движком</b></div>` +
+      (m.honest ? `<div><span>Обучена на партиях</span><b>${m.notice_honest ? '2,3 млн Lichess и с движком' : 'Lichess и с движком'}</b></div>` +
         `<div><span>Экзамен: ложно «высокий риск»</span><b>${m.false_strong} из ${m.honest} честных</b></div>` +
         `<div><span>Экзамен: ложно «повышенный»</span><b>${m.false_review} из ${m.honest} честных</b></div>` +
-        `<div><span>Мастера с рейтингом новичка: ложно</span><b>${m.false_masters} из ${m.masters}</b></div>` +
+        (m.false_review_5 != null ? `<div><span>Экзамен по 5 партиям: ложно «повышенный»</span><b>${m.false_review_5} из ${m.honest}</b></div>` : '') +
+        (m.notice_honest ? `<div><span>Экзамен: ложное письмо вам</span><b>${m.false_notice} из ${m.notice_honest}</b></div>` : '') +
+        `<div><span>${m.notice_honest ? 'Титулованные' : 'Мастера с рейтингом новичка'}: ложно</span><b>${m.false_masters} из ${m.masters}</b></div>` +
         (m.found_engine ? `<div><span>Находит: все ходы по движку</span><b>${m.found_engine}%</b></div>` +
           `<div><span>Находит: подсказки изредка</span><b>${m.found_careful[0]}–${m.found_careful[1]}%</b></div>` : '') +
         `<div><span>Находит помеченных Lichess</span><b>${m.found_review}%</b></div>` : '') + `</div>` +

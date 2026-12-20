@@ -20,6 +20,29 @@ ACCURACY = ["acpl", "match", "near", "err50", "err150", "wl", "streak", "quiet",
             "late", "low_time", "halves", "err_time", "time_loss", "calm_time", "after_err"]
 
 
+NORM_EV = 600          # в норме ходов: дальше позиция решена
+NORM_FEATURES = 11
+
+
+def move_rows(ms: List[Dict], base: int, inc: int) -> List[List[float]]:
+    """Ходы для «нормы позиции»: описание позиции и времени (11 чисел) + класс ошибки: 0 — точно, 1 — до 50, 2 — до 150, 3 — больше."""
+    budget = base / 40 + inc
+    out, left, prev = [], float(base), None
+    for m in ms:
+        sec, ev, cpl = max(FLOOR, m["ms"] / 1000), m["ev"], m["cpl"]
+        if m["n"] > OPENING_SKIP and m["legal"] > FORCED_LEGAL and abs(ev) <= NORM_EV:
+            out.append([math.log(budget), m["n"], ev, abs(ev), m["legal"], float(m["rec"]), float(m["cap"]), m["pieces"], float(m.get("check") or 0),
+                        math.log(sec / budget), left / max(base, 60), 0.0 if prev is None else max(-300.0, min(300.0, ev - prev)),
+                        0 if cpl <= 5 else 1 if cpl < 50 else 2 if cpl < 150 else 3])
+        prev = ev - cpl
+        left += inc - m["ms"] / 1000
+    return out
+
+
+def _mean3(xs) -> Optional[float]:
+    return fmean(xs) if len(xs) >= 3 else None
+
+
 def _win(cp: float) -> float:
     return 100 / (1 + math.exp(-0.00368208 * max(-1000, min(1000, cp))))
 
@@ -144,6 +167,8 @@ class StyleModel:
         if len(games) < MIN_GAMES:
             return None
         x = self.vector(games)
+        if self.d.get("norm"):
+            x += self.norm_vector(games)
         p = self._trees(self.d["boosters"], x)
         two = self.d.get("caught")
         if two:
@@ -152,6 +177,39 @@ class StyleModel:
                 if q <= b:
                     return max(p, fa + (fb - fa) * (q - a) / (b - a))
         return p
+
+    def _norm_game(self, t: float, rows: List[List[float]]) -> List[Optional[float]]:
+        """Насколько ходы партии точнее, чем ждут от человека силы t в таких же позициях за такое же время."""
+        nm, R = self.d["norm"], []
+        for r in rows:
+            x, raw = [t] + r[:-1], list(nm["base"])
+            for k, (f, thr, left, right, val) in nm["trees"]:
+                i = 0
+                while left[i]:
+                    i = left[i] if x[f[i]] <= thr[i] else right[i]
+                raw[k] += val[i]
+            top = max(raw)
+            e = [math.exp(v - top) for v in raw]
+            q, c = [v / sum(e) for v in e], r[-1]
+            R.append((q[0], (c == 0) - q[0], math.log(.5 * nm["engine"][c] / q[c] + .5), math.log(.2 * nm["engine"][c] / q[c] + .8),
+                      (c >= 2) - (q[2] + q[3]), r[9], r[2] <= -80))
+        md = median(x[5] for x in R) if R else 0
+        pick = lambda j, ok=lambda x: True: _mean3([x[j] for x in R if ok(x)])
+        hard, slow, behind = (lambda x: x[0] < .3), (lambda x: x[5] > md), (lambda x: x[6])
+        return [pick(1), pick(2), pick(3), pick(4), pick(1, hard), pick(4, slow), pick(1, slow), pick(2, slow), pick(2, behind),
+                pick(2, lambda x: not x[6]), pick(4, behind)]
+
+    def norm_vector(self, games: List[Dict]) -> List[float]:
+        """games: ещё и mv — строки move_rows."""
+        t = float(round(self.player_strength(games)))     # целое: иначе границы деревьев зависят от округления
+        Z = [self._norm_game(t, g["mv"]) for g in games]
+        out = []
+        for j in range(NORM_FEATURES):
+            xs = [z[j] for z in Z if z[j] is not None]
+            out.append(sum(xs) / (len(xs) + 1))
+        cols, q = [sorted(z[j] or 0.0 for z in Z) for j in range(4)], max(1, len(Z) // 4)
+        return (out + [fmean(c[:q]) for c in cols] + [fmean(c[-q:]) for c in cols] + [pstdev(c) for c in cols]
+                + [fmean(z[1] or 0.0 for z in Z) * math.sqrt(len(Z))])
 
     @staticmethod
     def _trees(boosters, x) -> float:
