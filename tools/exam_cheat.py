@@ -1,18 +1,20 @@
-"""Этап 5: экзамен новой модели на отложенных игроках. Запускать один раз на готовой модели: подбирать по нему ничего нельзя.
+"""Экзамен на отложенных игроках (хэш % 5 == 4): их не было ни в обучении, ни в выборе порогов.
+Подбирать по нему ничего нельзя.
 
-python tools/exam_cheat.py ПАПКА [--model app/models/cheat_model_v3.json.gz]
+python tools/exam_cheat.py ПАПКА [--models v3.json.gz v4.json.gz]
 """
 import argparse
 import json
 import math
 import os
+from concurrent.futures import ProcessPoolExecutor
 from statistics import median
 
 import train_cheat as tc
 from app.core.cheat_features import StyleModel
-from true_strength import auc
 
-NAMES = ("новички и начинающие <1400", "любители 1400–1800", "крепкие 1800–2200", "сильные 2200–2500", "мастера 2500+")
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "models")
+NOTICE_ROW = 5         # как в app/core/ml_anticheat.py
 
 
 def upper(k, n):
@@ -25,26 +27,42 @@ def upper(k, n):
     return hi
 
 
+def one(job):
+    """(вид, рейтинг, оценка по 15 партиям, написал бы бот админу по ходу партий)."""
+    path, line = job
+    global M
+    if globals().get("PATH") != path:
+        globals()["PATH"], M = path, StyleModel.load(path)
+    r = json.loads(line)
+    g, t = r["games"], M.d["thresholds"]
+    ps, row, note = [], 0, False
+    for n in range(5, len(g) + 1):
+        ps.append(M.predict(g[max(0, n - 15):n]))
+        row = row + 1 if ps[-1] >= t["review"] else 0
+        note = note or ps[-1] >= t["strong"] or row >= NOTICE_ROW
+    kind = r.get("kind") or ("помеченные" if r["label"] else "честные")
+    return kind, median(x["elo"] for x in g), M.predict(g[:15]), note, len(g)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dir")
-    ap.add_argument("--model", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "models", "cheat_model_v3.json.gz"))
+    ap.add_argument("--models", nargs="+", default=[os.path.join(ROOT, f"cheat_model_{v}.json.gz") for v in ("v3", "v4")])
     a = ap.parse_args()
-    m = StyleModel.load(a.model)
-    P = [json.loads(x) for x in open(os.path.join(a.dir, "features.jsonl"))]
-    P = [p for p in P if int(p["id"], 16) % 5 == 4 and len(p["games"]) >= 5]
-    for p in P:
-        p["p"], p["elo"] = m.predict(p["games"][:15]), median(g["elo"] for g in p["games"])
-    H, M = [p for p in P if not p["label"]], [p for p in P if p["label"]]
-    print(f"экзамен: честных {len(H)}, помеченных {len(M)}; AUC новая {auc([p['p'] for p in M], [p['p'] for p in H]):.3f}, "
-          f"нынешняя {auc([p['old'] or 0 for p in M], [p['old'] or 0 for p in H]):.3f}")
-    for nm, key, key12, c in (("новая: проверка", "p", "p", m.d["thresholds"]["review"]), ("новая: высокий", "p", "p", m.d["thresholds"]["strong"]),
-                              ("нынешняя: проверка", "old", "old1200", .857143), ("нынешняя: высокий", "old", "old1200", .88889)):
-        f = lambda ps, k=key: sum((p[k] or 0) >= c for p in ps)
-        ms = [p for p in H if p["elo"] >= 2300]
-        print(f"\n{nm}: ложных {f(H)} из {len(H)} (с уверенностью 95% не больше {100 * upper(f(H), len(H)):.1f}%), помеченных {100 * f(M) / len(M):.0f}%,"
-              f" сильные 2300+ с рейтингом 1200: {f(ms, key12)} из {len(ms)}")
-        print("   по уровням: " + "; ".join(f"{n} {f(q)}/{len(q)}" for n, (lo, hi) in zip(NAMES, tc.BANDS) if (q := [p for p in H if lo <= p["elo"] < hi])))
+    L = [x for f in ("features.jsonl", "synth.jsonl") for x in open(os.path.join(a.dir, f))
+         if int(x[7:23], 16) % 5 == 4 and len(json.loads(x)["games"]) >= 5]
+    for path in a.models:
+        with ProcessPoolExecutor(8) as pool:
+            R = list(pool.map(one, [(path, x) for x in L], chunksize=40))
+        t = StyleModel.load(path).d["thresholds"]
+        print(f"\n{os.path.basename(path)}")
+        for nm, hit in (("проверка", lambda r: r[2] >= t["review"]), ("высокий", lambda r: r[2] >= t["strong"]), ("письмо админу за все партии", lambda r: r[3])):
+            H = [r for r in R if r[0] == "честные"]
+            k, strong = sum(map(hit, H)), [r for r in H if r[1] >= 2300]
+            print(f"  {nm}: честные {k}/{len(H)} (95%: не больше {100 * upper(k, len(H)):.1f}%), 2300+ {sum(map(hit, strong))}/{len(strong)}; " + ", ".join(
+                f"{q} {100 * sum(map(hit, v)) / len(v):.0f}%" for q in ("помеченные",) + tc.KINDS if (v := [r for r in R if r[0] == q])))
+            if nm == "проверка":
+                print("     по уровням: " + ", ".join(f"{lo}+ {sum(map(hit, v))}/{len(v)}" for lo, hi in tc.BANDS if (v := [r for r in H if lo <= r[1] < hi])))
 
 
 if __name__ == "__main__":

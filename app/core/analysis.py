@@ -222,7 +222,7 @@ async def _update_suspicion_score(match_id: str, bot_instance):
             new_score = rules.next_score(old_score, res, new_player=total_games < rules.BAN_MIN_GAMES)
 
             # ML: обученная модель добавляет очки только к уже подозрительной партии.
-            # Очень высокий риск по серии партий — один раз просим админа посмотреть игрока (без очков и без бана).
+            # Высокий или долго не спадающий риск по серии партий — один раз просим админа посмотреть игрока (без очков и без бана).
             ml_prob, ml_notice, strength = None, False, None
             try:
                 from app.core.ml_anticheat import detector as ml_detector
@@ -233,7 +233,7 @@ async def _update_suspicion_score(match_id: str, bot_instance):
                     new_score += ml_points
                     res["points"] += ml_points
                     res["reasons"].append(f"модель: повышенный риск по серии партий (+{ml_points})")
-                if ml_points >= 6 and not any(m.get("ml_notice") for m in prev):
+                if ml_detector.asks_admin(ml_points, prev):
                     ml_notice = res["metrics"]["ml_notice"] = True
             except Exception as e:
                 print(f"[ML AntiCheat] Ошибка для {tg_id}: {e}")

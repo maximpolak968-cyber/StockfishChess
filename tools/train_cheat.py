@@ -1,10 +1,12 @@
-"""Этап 4, шаг 3: обучение новой модели и сравнение с нынешней на одних игроках.
+"""Этап 4, шаг 3: обучение новой модели и проверка.
 
 1. По почерку (дебют и ритм) оцениваем силу игрока. 2. Считаем, насколько каждый признак отличается от обычного
 для честных ТАКОЙ силы при том же контроле. 3. На этих отличиях учим модель. Рейтинг игрока не используется.
 Игроки с хэшем % 5 == 4 отложены для экзамена и здесь не читаются вовсе.
 
-python tools/train_cheat.py ПАПКА [--out app/models/cheat_model_v3.json.gz]
+4. Второй набор деревьев учим на партиях с подставленными ходами движка (tools/synth_cheaters.py).
+
+python tools/train_cheat.py ПАПКА [--out app/models/cheat_model_v4.json.gz]
 """
 import argparse
 import gzip
@@ -18,17 +20,19 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from app.core.cheat_features import ACCURACY, STYLE, StyleModel     # noqa: E402
-from true_strength import auc, ridge                    # noqa: E402
+from true_strength import ridge                    # noqa: E402
 
 ALL = STYLE + ACCURACY
 LIMIT, MIN_G, FOLDS, SEEDS = 15, 5, 4, 4
+REVIEW_N, STRONG_N = 4, 1      # ложных на проверке (из 2238 честных) у каждого набора деревьев
+KINDS = ("full", "human", "half", "key", "losing", "weak", "some")
 KN = np.array([1000, 1400, 1800, 2200, 2600.])
 BANDS = [(0, 1400), (1400, 1800), (1800, 2200), (2200, 2500), (2500, 9999)]
 
 
-def load(path, exam=False):
+def load(path, exam=False, name="features.jsonl"):
     P = []
-    for line in open(os.path.join(path, "features.jsonl")):
+    for line in open(os.path.join(path, name)):
         r = json.loads(line)
         if (int(r["id"], 16) % 5 == 4) != exam or len(r["games"]) < MIN_G:
             continue
@@ -36,7 +40,7 @@ def load(path, exam=False):
         r["F"] = np.array([[np.nan if g["f"][k] is None else g["f"][k] for k in ALL] for g in G])
         r["tc"] = np.array([[np.log(g["base"] + 40 * g["inc"]), min(g["inc"], 10) / 10] for g in G])
         r["elo"] = median(g["elo"] for g in G)
-        r["weak"] = np.array([g["elo"] - g["opp"] >= 300 for g in G])
+        del r["games"]
         P.append(r)
     return P
 
@@ -86,8 +90,17 @@ class Model:
         q = max(1, len(F) // 4)
         return np.r_[mean, srt[:q].mean(0), srt[-q:].mean(0), A.std(0)]
 
-    def fit(self, H, M, rnd):
+    def fit(self, H, M, S, rnd):
+        """Первые деревья — честные против помеченных, вторые — против подставленных (S, по два способа на игрока)."""
         self.fit_base(H)
+        by = {}
+        for p in S:
+            by.setdefault(p["id"], []).append(p)
+        self.clf = self.fit_trees(H, M, rnd)
+        self.clf2 = self.fit_trees(H, [x for v in by.values() for x in rnd.sample(v, min(2, len(v)))], rnd)
+        return self
+
+    def fit_trees(self, H, M, rnd):
         X, y, w = [], [], []
         lev = np.bincount([min(13, max(4, int(p["elo"] // 200))) for p in H], minlength=14)
         for lab, ps in ((0, H), (1, M)):
@@ -100,45 +113,47 @@ class Model:
                     w.append(1 / len(M) if lab else 1 / lev[min(13, max(4, int(p["elo"] // 200)))] / (lev > 0).sum())
         X, y, w = np.array(X), np.array(y), np.array(w) / np.mean(w)
         from sklearn.ensemble import HistGradientBoostingClassifier
-        self.clf = [HistGradientBoostingClassifier(max_iter=150, learning_rate=.05, max_leaf_nodes=8, min_samples_leaf=60, l2_regularization=5,
-                                                   max_features=.3, random_state=s).fit(X, y, sample_weight=w) for s in range(SEEDS)]
-        return self
+        return [HistGradientBoostingClassifier(max_iter=150, learning_rate=.05, max_leaf_nodes=8, min_samples_leaf=60, l2_regularization=5,
+                                               max_features=.3, random_state=s).fit(X, y, sample_weight=w) for s in range(SEEDS)]
 
     def score(self, sets):
+        """[(первые деревья, вторые)]"""
         X = np.array([self.x(F, tc) for F, tc in sets])
-        return np.mean([c.predict_proba(X)[:, 1] for c in self.clf], axis=0)
+        return np.array([np.mean([c.predict_proba(X)[:, 1] for c in q], axis=0) for q in (self.clf, self.clf2)]).T if len(X) else np.zeros((0, 2))
 
-    def export(self, **info):
+    def export(self, mp, **info):
         num = lambda a, k=6: [float("%.*g" % (k, v)) for v in np.ravel(a)]
-        bst = []                  # порог + 1e-7: он часто равен значению из обучения, округление не должно менять ветку
-        for c in self.clf:
-            trees = []
-            for (p,) in c._predictors:
-                n = p.nodes
-                leaf = n["is_leaf"].astype(bool)
-                trees.append([n["feature_idx"].tolist(), num(np.where(leaf, 0, n["num_threshold"] + 1e-7), 12), np.where(leaf, 0, n["left"]).tolist(),
-                              np.where(leaf, 0, n["right"]).tolist(), num(np.where(leaf, n["value"], 0))])
-            bst.append({"base": float(np.ravel(c._baseline_prediction)[0]), "trees": trees})
+
+        def dump(clf):            # порог + 1e-10: он часто равен значению из обучения, округление не должно менять ветку
+            bst = []
+            for c in clf:
+                trees = []
+                for (p,) in c._predictors:
+                    n = p.nodes
+                    leaf = n["is_leaf"].astype(bool)
+                    trees.append([n["feature_idx"].tolist(), num(np.where(leaf, 0, n["num_threshold"] + 1e-10), 15), np.where(leaf, 0, n["left"]).tolist(),
+                                  np.where(leaf, 0, n["right"]).tolist(), num(np.where(leaf, n["value"], 0))])
+                bst.append({"base": float(np.ravel(c._baseline_prediction)[0]), "trees": trees})
+            return bst
         mu, sd, w, b = self.par
-        return info | {"version": 3, "features": ALL, "med": num(self.med, 9), "ridge": [num(mu, 12), num(sd, 12), num(w, 12), float(b)],
-                       "knots": KN.tolist(), "coef": [num(c, 12) for c in self.C.T], "sd": num(self.sd, 12), "boosters": bst}
+        return info | {"version": 4, "features": ALL, "med": num(self.med, 9), "ridge": [num(mu, 12), num(sd, 12), num(w, 12), float(b)],
+                       "knots": KN.tolist(), "coef": [num(c, 12) for c in self.C.T], "sd": num(self.sd, 12), "boosters": dump(self.clf),
+                       "caught": {"boosters": dump(self.clf2), "map": mp}}
 
 
 def fold(p):
     return int(p["id"], 16) // 5 % FOLDS
 
 
-def cuts(v, elo, lim):
-    """Граница, за которой на каждом уровне рейтинга не больше lim честных."""
-    return max(np.quantile(v[(elo >= lo) & (elo < hi)], 1 - lim, method="higher") for lo, hi in BANDS)
+def cut(v, n):
+    """Порог, выше которого ровно n честных."""
+    q = np.sort(v)
+    return float((q[-n] + q[-n - 1]) / 2)
 
 
-def report(name, h, m, elo, extra=""):
-    row = [f"AUC {auc(list(m), list(h)):.3f}"]
-    for lim in (.01, .003):
-        c = np.quantile(h, 1 - lim, method="higher")
-        row.append(f"ложных {100 * lim:.1f}%: ловит {100 * (m > c).mean():4.1f}% (по уровням не хуже: {100 * (m > cuts(h, elo, lim)).mean():4.1f}%)")
-    print(f"{name:34}" + " | ".join(row) + extra, flush=True)
+def join(v, mp):
+    """Общая шкала двух наборов деревьев, как в StyleModel.predict."""
+    return np.maximum(v[:, 0], np.interp(v[:, 1], *zip(*mp)))
 
 
 def main():
@@ -146,58 +161,37 @@ def main():
     ap.add_argument("dir")
     ap.add_argument("--out", help="сохранить итоговую модель (.json.gz)")
     a = ap.parse_args()
-    P = load(a.dir)
+    P, S = load(a.dir), load(a.dir, name="synth.jsonl")
     H, M = [p for p in P if not p["label"]], [p for p in P if p["label"]]
-    eh, em = np.array([p["elo"] for p in H]), np.array([p["elo"] for p in M])
-    print(f"честных {len(H)}, помеченных {len(M)} (экзаменационные не читались)")
-    old = lambda key, ps: np.array([p[key] if p[key] is not None else 0 for p in ps])
-    report("нынешняя, до 15 партий", old("old", H), old("old", M), eh)
-    report("нынешняя, 5 партий", old("old5", H), old("old5", M), eh)
-    r = {k: np.zeros(n) for k, n in (("h", len(H)), ("m", len(M)), ("h5", len(H)), ("m5", len(M)))}
-    weak = []
-    rnd = random.Random(1)
+    print(f"честных {len(H)}, помеченных {len(M)}, подставленных {len(S)} (экзаменационные не читались)")
+    sets = {"честные": H, "мастера (ГМ, ММ)": [p for p in H if p["title"] in ("GM", "IM")], "помеченные": M} | {k: [p for p in S if p["kind"] == k] for k in KINDS}
+    r = {(k, n): np.zeros((len(v), 2)) for k, v in sets.items() for n in (LIMIT, MIN_G)}
     for i in range(FOLDS):
-        mod = Model().fit([p for p in H if fold(p) != i], [p for p in M if fold(p) != i], rnd)
-        for ps, n in ((H, "h"), (M, "m")):
-            f = np.array([fold(p) for p in ps]) == i
-            mine = [p for p in ps if fold(p) == i]
-            r[n][f] = mod.score([(p["F"][:LIMIT], p["tc"][:LIMIT]) for p in mine])
-            r[n + "5"][f] = mod.score([(p["F"][:5], p["tc"][:5]) for p in mine])
-        w = [p for p in H if fold(p) == i and p["elo"] >= 2200 and p["weak"].sum() >= MIN_G]
-        weak += mod.score([(p["F"][p["weak"]][:LIMIT], p["tc"][p["weak"]][:LIMIT]) for p in w]).tolist()
-    report("новая, до 15 партий", r["h"], r["m"], eh)
-    report("новая, 5 партий", r["h5"], r["m5"], eh)
-    rev, strong = (float(np.quantile(r["h"], 1 - q, method="higher")) for q in (.003, .001))
-    tit = np.array([p["title"] in ("GM", "IM") for p in H])
-    # помеченные, у которых точность и правда выше, чем у 90% честных того же рейтинга
-    acc = lambda p: p["F"][:LIMIT, ALL.index("acpl")].mean()
-    ha = np.array([acc(p) for p in H])
-    sharp = np.array([acc(p) < np.quantile(ha[abs(eh - p["elo"]) <= 150], .1) for p in M])
-    print(f"\nпомеченных, играющих точнее 90% честных своего рейтинга: {sharp.sum()} из {len(M)}")
-    OR, OS = .857143, .88889
-    for name, h, h12, m, c in (("нынешняя, порог сайта «проверка»", old("old", H), old("old1200", H), old("old", M), OR),
-                               ("нынешняя, порог сайта «высокий»", old("old", H), old("old1200", H), old("old", M), OS),
-                               (f"новая, проверка {rev:.3f}", r["h"], r["h"], r["m"], rev), (f"новая, высокий {strong:.3f}", r["h"], r["h"], r["m"], strong)):
-        n = lambda v: f"{(v >= c).sum()} из {len(v)}"
-        print(f"{name:36} честные {n(h)}; ГМ и ММ {n(h[tit])}; ГМ и ММ с рейтингом 1200 {n(h12[tit])}; все 2300+ с рейтингом 1200 {n(h12[eh >= 2300])};"
-              f" помеченные {100 * (m >= c).mean():.0f}%, точные помеченные {100 * (m[sharp] >= c).mean():.0f}%")
-    print(f"мастера только против слабых на 300+: {sum(v >= rev for v in weak)} из {len(weak)}")
-    c = [rev, strong]
-    print("новая, 5 партий при тех же порогах: честные", [(r["h5"] >= x).sum() for x in c], "помеченные %", [round(100 * (r["m5"] >= x).mean()) for x in c])
-    print("честные за порогом по уровням:", {f"{lo}+": f"{((r['h'] >= rev) & (eh >= lo) & (eh < hi)).sum()}/{((eh >= lo) & (eh < hi)).sum()}" for lo, hi in BANDS})
+        no = lambda ps: [p for p in ps if fold(p) != i]
+        mod = Model().fit(no(H), no(M), no(S), random.Random(1))
+        for (k, n), v in r.items():
+            v[[fold(p) == i for p in sets[k]]] = mod.score([(p["F"][:n], p["tc"][:n]) for p in sets[k] if fold(p) == i])
+    h = r["честные", LIMIT]
+    (r1, r2), (s1, s2) = ((cut(h[:, 0], n), cut(h[:, 1], n)) for n in (REVIEW_N, STRONG_N))
+    mp = [[0.0, 0.0], [r2, r1], [s2, s1], [1.0, 1.0]]
+    for nm, c in (("проверка", r1), ("высокий", s1)):
+        for n in (LIMIT, MIN_G):
+            print(f"{nm} {c:.3f}, {'до 15' if n == LIMIT else '5'} партий: " + ", ".join(
+                f"{k} {(x := join(r[k, n], mp) >= c).sum()}/{len(x)}" if k in ("честные", "мастера (ГМ, ММ)") else f"{k} {100 * (join(r[k, n], mp) >= c).mean():.0f}%" for k in sets), flush=True)
+    eh = np.array([p["elo"] for p in H])
+    j = join(h, mp)
+    print("честные за порогом по уровням:", {f"{lo}+": f"{((j >= r1) & (eh >= lo) & (eh < hi)).sum()}/{((eh >= lo) & (eh < hi)).sum()}" for lo, hi in BANDS})
     if a.out:
-        mod = Model().fit(H, M, random.Random(1))
-        d = mod.export(thresholds={"review": round(rev, 4), "strong": round(strong, 4)}, rating="не используется", source="Lichess, CC0")
+        mod = Model().fit(H, M, S, random.Random(1))
+        d = mod.export(mp, thresholds={"review": r1, "strong": s1}, rating="не используется", source="Lichess, CC0")
         with gzip.open(a.out, "wt", encoding="utf-8") as f:
             json.dump(d, f, separators=(",", ":"))
         py = StyleModel.load(a.out)
-        Q = (H[:150] + M[:100])
-        d = [abs(py.predict(p["games"][:LIMIT]) - v) for p, v in zip(Q, mod.score([(p["F"][:LIMIT], p["tc"][:LIMIT]) for p in Q]))]
+        Q = H[:150] + M[:100]
+        raw = [json.loads(x) for x in open(os.path.join(a.dir, "features.jsonl"))]
+        G = {x["id"]: x["games"][:LIMIT] for x in raw}
+        d = [abs(py.predict(G[p["id"]]) - v) for p, v in zip(Q, join(mod.score([(p["F"][:LIMIT], p["tc"][:LIMIT]) for p in Q]), mp))]
         print(f"сверка чистого Python со sklearn: наибольшее расхождение {max(d):.2g}; файл {os.path.getsize(a.out) // 1024} КБ")
-        imp = np.mean([np.bincount(np.concatenate([t[0].nodes["feature_idx"][t[0].nodes["is_leaf"] == 0] for t in c._predictors]),
-                                   weights=np.concatenate([t[0].nodes["gain"][t[0].nodes["is_leaf"] == 0] for t in c._predictors]), minlength=len(ALL) + 12) for c in mod.clf], axis=0)
-        nm = ALL + [f"{k}_{s}" for s in ("мин", "макс", "разброс") for k in ("acpl", "match", "wl", "cvf")]
-        print("важнее всего:", ", ".join(f"{nm[i]} {100 * imp[i] / imp.sum():.0f}%" for i in np.argsort(-imp)[:12]))
 
 
 if __name__ == "__main__":

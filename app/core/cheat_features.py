@@ -83,7 +83,10 @@ def game_features(ms: List[Dict], base: int, inc: int) -> Optional[Dict[str, Opt
 
 
 class StyleModel:
-    """Модель из JSON: почерк → сила игрока → отличия от честных такой же силы → деревья. Возвращает 0..1."""
+    """Модель из JSON: почерк → сила игрока → отличия от честных такой же силы → деревья. Возвращает 0..1.
+
+    Деревьев два набора: первый учился на помеченных Lichess, второй (caught) — на партиях с подставленными ходами
+    движка. Тревога — от любого: шкала второго (map) сдвинута так, что пороги у них общие."""
 
     KEYS = STYLE + ACCURACY
     EXTRA = list(map(KEYS.index, ("acpl", "match", "wl", "cvf")))
@@ -140,8 +143,20 @@ class StyleModel:
     def predict(self, games: List[Dict]) -> Optional[float]:
         if len(games) < MIN_GAMES:
             return None
-        x, ps = self.vector(games), []
-        for m in self.d["boosters"]:
+        x = self.vector(games)
+        p = self._trees(self.d["boosters"], x)
+        two = self.d.get("caught")
+        if two:
+            q, mp = self._trees(two["boosters"], x), two["map"]
+            for (a, fa), (b, fb) in zip(mp, mp[1:]):
+                if q <= b:
+                    return max(p, fa + (fb - fa) * (q - a) / (b - a))
+        return p
+
+    @staticmethod
+    def _trees(boosters, x) -> float:
+        ps = []
+        for m in boosters:
             s = m["base"]
             for f, thr, left, right, val in m["trees"]:
                 i = 0

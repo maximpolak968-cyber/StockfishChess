@@ -1,12 +1,13 @@
 """
 ML-античит на сервере.
 
-• Модель — app/models/cheat_model_v3.json.gz: обучена на игроках Lichess (docs/cheat_model_v3.md),
+• Модель — app/models/cheat_model_v4.json.gz: обучена на игроках Lichess и на партиях с подставленными ходами
+  движка (docs/cheat_model_v4.md),
   считается на чистом Python (app/core/cheat_features.py), scikit-learn серверу не нужен.
 • Рейтинг игрока модель не видит: силу она оценивает по дебюту и ритму ходов и сравнивает игрока с честными
   людьми такой же силы. Поэтому гроссмейстер с рейтингом новичка не выглядит читером.
 • Сама модель никого не банит и не меняет счётчик чистых партий. Она добавляет очки к партии, которую правила
-  уже сочли подозрительной, а при очень высоком риске один раз просит админа посмотреть игрока.
+  уже сочли подозрительной. При высоком риске или повышенном 5 партий подряд — один раз просит админа посмотреть игрока.
 • На сервере модель не переучивается: раньше «читерами» для обучения становились все забаненные, в том числе
   за мультиаккаунты и оскорбления, и модель портилась. Новую версию обучают отдельно и проверяют экзаменом.
 """
@@ -20,8 +21,9 @@ from app.core.database import db_connect, db_release
 from app.core.config import AI_ANTICHEAT_ENABLED
 from app.core.cheat_features import MIN_GAMES, StyleModel, game_features
 
-MODEL_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "models", "cheat_model_v3.json.gz")
+MODEL_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "models", "cheat_model_v4.json.gz")
 WINDOW = 15            # последних партий игрока
+NOTICE_ROW = 5         # повышенный риск столько проверенных партий подряд — просим админа посмотреть
 MIN_CONTROL = 180      # секунд на 40 ходов: более быстрых партий в обучении не было
 LICHESS_OFFSET = 300   # рейтинг Lichess примерно на столько выше нашего
 
@@ -112,6 +114,13 @@ class CheatDetector:
 
     def threshold(self, name: str) -> float:
         return float(self.model.d["thresholds"][name])
+
+    def asks_admin(self, points: int, previous: List[Dict]) -> bool:
+        """Писать ли админу: previous — metrics прошлых партий игрока, от новых к старым."""
+        if any(m.get("ml_notice") for m in previous):
+            return False
+        seen = [m["ml"] for m in previous if m.get("ml") is not None][:NOTICE_ROW - 1]
+        return points >= 6 or (points > 0 and len(seen) == NOTICE_ROW - 1 and min(seen) >= self.threshold("review"))
 
     async def assess(self, tg_id: str) -> dict:
         """Риск игрока и его сила по почерку — для досье админа."""
