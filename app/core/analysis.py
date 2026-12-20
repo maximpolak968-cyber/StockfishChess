@@ -221,15 +221,20 @@ async def _update_suspicion_score(match_id: str, bot_instance):
             old_score = int(user["suspicion_score"] or 0)
             new_score = rules.next_score(old_score, res, new_player=total_games < rules.BAN_MIN_GAMES)
 
-            # ML: обученная модель добавляет очки только к уже подозрительной партии
-            ml_prob = None
+            # ML: обученная модель добавляет очки только к уже подозрительной партии.
+            # Очень высокий риск по серии партий — один раз просим админа посмотреть игрока (без очков и без бана).
+            ml_prob, ml_notice = None, False
             try:
                 from app.core.ml_anticheat import detector as ml_detector
-                ml_points, ml_prob = await ml_detector.score_bonus(tg_id, res["points"])
+                ml_points, ml_prob = await ml_detector.score_bonus(tg_id)
+                if ml_prob is not None:
+                    res["metrics"]["ml"] = round(ml_prob, 3)
                 if ml_points and res["level"] >= 1:
                     new_score += ml_points
                     res["points"] += ml_points
-                    res["reasons"].append(f"ML-модель: вероятность {ml_prob:.0%} (+{ml_points})")
+                    res["reasons"].append(f"модель: повышенный риск по серии партий (+{ml_points})")
+                if ml_points >= 6 and not any(m.get("ml_notice") for m in prev):
+                    ml_notice = res["metrics"]["ml_notice"] = True
             except Exception as e:
                 print(f"[ML AntiCheat] Ошибка для {tg_id}: {e}")
 
@@ -257,6 +262,10 @@ async def _update_suspicion_score(match_id: str, bot_instance):
                 note = "🚨 <b>Автобан за помощь движка</b>"
             elif old_score < rules.REVIEW_SCORE <= new_score:
                 note = "🔎 <b>Игрок на проверку</b>"
+            elif ml_notice and int(user["is_banned"] or 0) == 0:
+                note = "🧠 <b>Модель просит посмотреть игрока</b>"
+                res = {**res, "reasons": ["по последним партиям играет точнее, чем честные люди с таким же ритмом и дебютом",
+                                          "это не доказательство: бана нет, решаете вы — откройте досье"]}
             if note and ADMIN_TG_ID and bot_instance:
                 await _notify_admin_anticheat(bot_instance, note, tg_id, user["username"], match_id, new_score, total_games, levels, res)
 

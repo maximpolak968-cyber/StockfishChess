@@ -156,10 +156,6 @@ async def lifespan(app: FastAPI):
     from app.core.backup import loop as backup_loop
     asyncio.create_task(backup_loop())
 
-    # ML-античит: загрузка модели и переобучение раз в сутки
-    from app.core.ml_anticheat import retrain_loop
-    asyncio.create_task(retrain_loop())
-
     # Cleanup завершенных игр
     from app.handlers.web_handlers import cleanup_ended_matches
     asyncio.create_task(cleanup_ended_matches())

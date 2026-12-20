@@ -1698,40 +1698,29 @@
   function mlBlock(ml) {
     if (!ml || !ml.available) return `<div class="label">ML-АНТИЧИТ</div><p class="muted-s">${esc((ml && ml.reason) || 'нет данных')}</p>`;
     const cls = ml.verdict === 'высокий' ? 'neg' : ml.verdict === 'повышенный' ? 'neg' : '';
-    const why = (ml.top || []).map((t) => `<div><span>${esc(t.name)}</span><b>${t.value}</b></div>`).join('');
+    const why = (ml.top || []).map((t) => `<div><span>${esc(t.name)}</span><b>${esc(t.value)}</b></div>`).join('');
     return `<div class="label">ML-АНТИЧИТ</div><div class="rows">` +
-      `<div><span>Риск по ${ml.games} партиям</span><b class="${cls}">${esc(ml.verdict)} · ${Math.round(ml.probability * 100)}%</b></div>` +
-      `<div><span class="muted-s">Главные признаки модели</span><b></b></div>${why}</div>`;
+      `<div><span>Риск по ${ml.games} партиям</span><b class="${cls}">${esc(ml.verdict)}</b></div>` +
+      `<div><span>Сила по дебюту и ритму</span><b>около ${ml.strength}</b></div>` +
+      `<div><span class="muted-s">По сравнению с людьми его силы</span><b></b></div>${why}</div>`;
   }
   async function mlSheet() {
     sheet('<p>Загружаем статус…</p>');
     const s = await api('/api/app/admin/ml');
     if (!s.ok) { closeSheet(); toast(errText(s)); return; }
     const m = s.metrics || {};
-    const pct = (v) => v == null ? '—' : Math.round(v * 100) + '%';
-    const canTrain = s.sklearn && s.pool_cheaters >= s.need_cheaters;
     sheet(`<h3>ML-античит</h3>` +
-      `<p>Модель обучена на игроках Lichess: аккаунты, помеченные их модераторами за помощь движка, против обычных. ` +
-      `Она добавляет очки подозрения только к партии, которую правила уже сочли подозрительной, и сама никого не банит.</p>` +
-      `<div class="rows"><div><span>Модель</span><b>${s.trained ? esc(s.source) : 'не загружена'}</b></div>` +
-      (s.trained_at ? `<div><span>Дообучена</span><b>${esc(fmtWhen(s.trained_at))}</b></div>` : '') +
-      (m.auc ? `<div><span>Качество на проверочных игроках (AUC)</span><b>${m.auc}</b></div>` +
-        `<div><span>Ловит читеров при 1% ложных</span><b>${pct(m.recall_review)}</b></div>` +
-        `<div><span>Ловит при 0,2% ложных</span><b>${pct(m.recall_strong)}</b></div>` +
-        `<div><span>Обучено на игроках</span><b>${m.train_total} (читеров ${m.train_cheaters})</b></div>` : '') +
-      `<div><span>Ваших забаненных (для дообучения нужно ${s.need_cheaters})</span><b>${s.pool_cheaters}</b></div>` +
-      `<div><span>Дообучение</span><b>раз в ${s.retrain_hours} ч</b></div>` +
-      (s.last_error ? `<div><span>Последняя попытка</span><b class="neg">${s.last_error === 'not_enough_data' ? 'мало своих данных' : 'ошибка'}</b></div>` : '') + `</div>` +
-      (!canTrain ? '<p class="muted-s">Дообучение на ваших игроках начнётся само, когда появятся забаненные читеры.</p>' : '') +
-      `<div class="btns"><button class="cta ghost" id="mlBack">Закрыть</button>` +
-      `<button class="cta" id="mlTrain"${!canTrain || s.training ? ' disabled' : ''}>${s.training ? 'Обучается…' : 'Дообучить'}</button></div>`, (el) => {
+      `<p>Модель сравнивает игрока с честными людьми такой же силы. Силу она узнаёт по дебюту и ритму ходов, а не по рейтингу, ` +
+      `поэтому сильный игрок с низким рейтингом не выглядит читером.</p>` +
+      `<p>Сама она никого не банит: добавляет очки к партии, которую правила уже сочли подозрительной, а при высоком риске просит вас посмотреть игрока.</p>` +
+      `<div class="rows"><div><span>Модель</span><b>${s.trained ? (s.enabled ? 'работает' : 'выключена') : 'не загружена'}</b></div>` +
+      (m.honest ? `<div><span>Обучена на партиях</span><b>Lichess</b></div>` +
+        `<div><span>Экзамен: ложно «высокий риск»</span><b>${m.false_strong} из ${m.honest} честных</b></div>` +
+        `<div><span>Экзамен: ложно «повышенный»</span><b>${m.false_review} из ${m.honest} честных</b></div>` +
+        `<div><span>Мастера с рейтингом новичка: ложно</span><b>${m.false_masters} из ${m.masters}</b></div>` +
+        `<div><span>Находит помеченных Lichess</span><b>${m.found_review}%</b></div>` : '') + `</div>` +
+      `<div class="btns"><button class="cta" id="mlBack">Закрыть</button></div>`, (el) => {
       el.querySelector('#mlBack').onclick = closeSheet;
-      el.querySelector('#mlTrain').onclick = async () => {
-        const r = await api('/api/app/admin/ml/train', {});
-        if (!r.ok) { toast(r.error === 'already_training' ? 'Модель уже обучается' : errText(r)); return; }
-        haptic('ok'); toast('Дообучение запущено');
-        setTimeout(mlSheet, 5000);
-      };
     });
   }
   $('admMl').addEventListener('click', () => { haptic('select'); mlSheet(); });

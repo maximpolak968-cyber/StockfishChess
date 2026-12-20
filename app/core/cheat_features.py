@@ -104,6 +104,13 @@ class StyleModel:
         x = s + [t, inc, t * t] + [v * t for v in s]
         return sum((v - m) / sd * w for v, m, sd, w in zip(x, *d["ridge"][:3])) + d["ridge"][3]
 
+    @staticmethod
+    def _tcs(games):
+        return [(math.log(g["base"] + 40 * g["inc"]), min(g["inc"], 10) / 10) for g in games]
+
+    def player_strength(self, games: List[Dict]) -> float:
+        return self.strength([[g["f"][k] for k in self.KEYS] for g in games], self._tcs(games))
+
     def _basis(self, t, tc):
         kn = self.d["knots"]
         c, hats = max(kn[0], min(kn[-1], t)), [0.0] * len(kn)
@@ -118,7 +125,7 @@ class StyleModel:
     def vector(self, games: List[Dict]) -> List[float]:
         """games: [{f: признаки партии, base, inc}]"""
         rows = [[g["f"][k] for k in self.KEYS] for g in games]
-        tcs = [(math.log(g["base"] + 40 * g["inc"]), min(g["inc"], 10) / 10) for g in games]
+        tcs = self._tcs(games)
         t, C, Z = self.strength(rows, tcs), self.d["coef"], []
         for r, tc in zip(rows, tcs):
             b = self._basis(t, tc)

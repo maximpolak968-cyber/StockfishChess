@@ -933,19 +933,7 @@ async def api_admin_collusion(a: TgUser = Depends(admin_user)):
 
 @app.get("/api/app/admin/ml")
 async def api_admin_ml(a: TgUser = Depends(admin_user)):
-    return await ml_detector.status()
-
-
-@app.post("/api/app/admin/ml/train")
-async def api_admin_ml_train(a: TgUser = Depends(admin_user)):
-    if ml_detector.training:
-        return fail("already_training", 409)
-    if not ml_detector.sklearn_available():
-        return fail("no_sklearn")
-    import asyncio
-    asyncio.create_task(ml_detector.train())
-    print(f"[Admin] {a.id} запустил обучение ML-модели (Mini App)")
-    return {"ok": True, "started": True}
+    return ml_detector.status()
 
 
 class TournamentIn(BaseModel):

@@ -1,273 +1,145 @@
 """
 ML-античит на сервере.
 
-• Модель по умолчанию — app/models/cheat_model.json.gz: случайный лес, обученный на игроках Lichess
-  (аккаунты, помеченные модераторами Lichess за помощь движка, против обычных игроков).
-  Считается на чистом Python (app/core/cheat_model.py), scikit-learn для этого не нужен.
-• Дообучение: раз в сутки, если есть scikit-learn и хотя бы AI_MIN_CHEATERS забаненных у нас,
-  модель переучивается на данных Lichess (app/models/lichess_features.csv.gz — только числа)
-  плюс наши игроки: забаненные — читеры, игроки с историей и без подозрений — честные.
-  Результат хранится в таблице ml_models и при старте загружается вместо модели из файла.
-• Модель лишь добавляет очки подозрения к партии, которую правила уже сочли подозрительной.
-  Сама она никого не банит. Пороги — по доле ложных срабатываний на честных игроках.
+• Модель — app/models/cheat_model_v3.json.gz: обучена на игроках Lichess (docs/cheat_model_v3.md),
+  считается на чистом Python (app/core/cheat_features.py), scikit-learn серверу не нужен.
+• Рейтинг игрока модель не видит: силу она оценивает по дебюту и ритму ходов и сравнивает игрока с честными
+  людьми такой же силы. Поэтому гроссмейстер с рейтингом новичка не выглядит читером.
+• Сама модель никого не банит и не меняет счётчик чистых партий. Она добавляет очки к партии, которую правила
+  уже сочли подозрительной, а при очень высоком риске один раз просит админа посмотреть игрока.
+• На сервере модель не переучивается: раньше «читерами» для обучения становились все забаненные, в том числе
+  за мультиаккаунты и оскорбления, и модель портилась. Новую версию обучают отдельно и проверяют экзаменом.
 """
 import asyncio
-import csv
-import gzip
-import io
 import os
-from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
+import chess
+
 from app.core.database import db_connect, db_release
-from app.core.config import ADMIN_TG_ID, AI_ANTICHEAT_ENABLED, AI_MIN_SAMPLES, AI_MIN_CHEATERS, AI_RETRAIN_INTERVAL_HOURS
-from app.core.cheat_model import (FEATURES, MIN_GAMES, ForestModel, export_forest, game_summary, player_features)
+from app.core.config import AI_ANTICHEAT_ENABLED
+from app.core.cheat_features import MIN_GAMES, StyleModel, game_features
 
-MODEL_NAME = "cheat_detector_v2"
-_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "models")
-MODEL_FILE = os.path.join(_DIR, "cheat_model.json.gz")
-DATASET_FILE = os.path.join(_DIR, "lichess_features.csv.gz")
-WINDOW = 15  # последних партий игрока
+MODEL_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "models", "cheat_model_v3.json.gz")
+WINDOW = 15            # последних партий игрока
+MIN_CONTROL = 180      # секунд на 40 ходов: более быстрых партий в обучении не было
+LICHESS_OFFSET = 300   # рейтинг Lichess примерно на столько выше нашего
+
+# что показать админу: признак, название, в какую сторону подозрительно
+_SHOW = (("wl", "Теряет шансов на победу", -1), ("acpl", "Ошибки за ход", -1), ("match", "Точные ходы", 1),
+         ("cvf", "Ритм ходов", -1), ("op_loss", "Ошибки в дебюте", -1))
 
 
-async def player_feature_vector(tg_id: str, conn=None) -> Optional[Dict[str, float]]:
-    """Признаки игрока по его последним партиям с анализом (как у данных Lichess)."""
-    own = conn is None
-    conn = conn or await db_connect()
+def game_moves_for_model(rows: List[Dict], tg_id: str) -> Optional[List[Dict]]:
+    """Ходы игрока из game_moves (нужны ходы обоих, по порядку). None — партию не восстановить по записи."""
+    board, took, out = chess.Board(), None, []
+    cut = lambda v: max(-1000.0, min(1000.0, float(v)))          # как в обучении
+    for r in sorted(rows, key=lambda r: (r["move_number"], r["color"] != "w")):
+        if (r["move_number"], r["color"]) != (board.fullmove_number, "w" if board.turn else "b"):
+            return None                                          # пропущен ход
+        try:
+            move = board.parse_san(r["move_san"])
+        except ValueError:
+            return None
+        cap = move.to_square if board.is_capture(move) else None
+        if str(r["tg_id"]) == str(tg_id) and r["move_number"] > 1 and r["cpl"] is not None and r["eval_before"] is not None:
+            a = cut(r["eval_before"])
+            out.append({"n": r["move_number"], "cpl": max(0.0, a - cut(float(r["eval_before"]) - float(r["cpl"]))), "ev": a,
+                        "legal": r["legal"] if r["legal"] is not None else board.legal_moves.count(),
+                        "ms": max(0, r["duration_ms"] or 0), "rec": cap is not None and cap == took, "cap": cap is not None,
+                        "pieces": chess.popcount(board.occupied)})
+        took = cap
+        board.push(move)
+    return out
+
+
+def _features(games, by_game, tg_id) -> List[Dict]:
+    out = []
+    for g in games:
+        base, inc = int(g["base_sec"] or 600), int(g["inc_sec"] or 0)
+        ms = game_moves_for_model(by_game.get(g["match_id"], []), tg_id)
+        f = game_features(ms, base, inc) if ms else None
+        if f:
+            out.append({"f": f, "base": base, "inc": inc})
+    return out
+
+
+async def player_games(tg_id: str) -> List[Dict]:
+    """Признаки последних проверенных партий игрока с людьми."""
+    conn = await db_connect()
     try:
-        elo = await conn.fetchval("SELECT elo FROM users WHERE tg_id = $1", tg_id) or 1200
         games = await conn.fetch(
             """SELECT g.match_id, g.base_sec, g.inc_sec FROM games g
                WHERE (g.white_tg_id = $1 OR g.black_tg_id = $1) AND g.result IN ('white', 'black', 'draw')
                  AND COALESCE(g.is_bot_game, FALSE) = FALSE
+                 AND COALESCE(g.base_sec, 600) + 40 * COALESCE(g.inc_sec, 0) >= $3
                  AND EXISTS (SELECT 1 FROM game_moves m WHERE m.match_id = g.match_id AND m.tg_id = $1 AND m.cpl IS NOT NULL)
-               ORDER BY COALESCE(g.ts_end, g.ts_start) DESC LIMIT $2""", tg_id, WINDOW)
+               ORDER BY COALESCE(g.ts_end, g.ts_start) DESC LIMIT $2""", tg_id, WINDOW, MIN_CONTROL)
         if len(games) < MIN_GAMES:
-            return None
+            return []
         rows = await conn.fetch(
-            """SELECT match_id, move_number, cpl, duration_ms, legal_moves AS legal, eval_before FROM game_moves
-               WHERE tg_id = $1 AND match_id = ANY($2::text[]) ORDER BY match_id, move_number""",
-            tg_id, [g["match_id"] for g in games])
+            """SELECT match_id, tg_id, color, move_number, move_san, cpl, duration_ms, legal_moves AS legal, eval_before
+               FROM game_moves WHERE match_id = ANY($1::text[])""", [g["match_id"] for g in games])
     finally:
-        if own:
-            await db_release(conn)
+        await db_release(conn)
     by_game: Dict[str, list] = {}
     for r in rows:
         by_game.setdefault(r["match_id"], []).append(dict(r))
-    summaries = [game_summary(by_game.get(g["match_id"], []), int(elo), int(g["base_sec"] or 600), int(g["inc_sec"] or 0))
-                 for g in games]
-    return player_features(summaries)
+    return await asyncio.to_thread(_features, games, by_game, tg_id)
+
+
+def _word(z: float, side: int) -> str:
+    z *= side
+    return "резко необычно" if z >= 1.5 else "заметно необычно" if z >= 0.8 else "чуть необычно" if z >= 0.4 else "как у людей его силы"
 
 
 class CheatDetector:
     def __init__(self):
-        self.model: Optional[ForestModel] = None
-        self.source = "нет"
-        self.trained_at: Optional[datetime] = None
-        self.training = False
-        self.last_error: Optional[str] = None
+        self.model: Optional[StyleModel] = None
         self.load_file()
 
     def load_file(self) -> bool:
         try:
-            m = ForestModel.load(MODEL_FILE)
+            self.model = StyleModel.load(MODEL_FILE)
         except Exception as e:
-            print(f"[ML] Не удалось прочитать {MODEL_FILE}: {e}")
-            return False
-        if m:
-            self.model, self.source = m, "Lichess (из проекта)"
-            self.trained_at = None
-        return bool(m)
+            print(f"[ML] Не удалось прочитать модель: {e}")
+            self.model = None
+        return self.model is not None
 
     @property
     def is_trained(self) -> bool:
         return self.model is not None
 
-    @staticmethod
-    def sklearn_available() -> bool:
-        import importlib.util
-        return importlib.util.find_spec("sklearn") is not None
-
-    def _threshold(self, name: str, default: float) -> float:
-        return float(self.model.thresholds.get(name, default)) if self.model else default
+    def threshold(self, name: str) -> float:
+        return float(self.model.d["thresholds"][name])
 
     async def assess(self, tg_id: str) -> dict:
-        """Риск игрока для досье админа."""
+        """Риск игрока и его сила по почерку — для досье админа."""
         if not self.model:
             return {"available": False, "reason": "модель не загружена"}
-        f = await player_feature_vector(tg_id)
-        if not f:
+        games = await player_games(tg_id)
+        p = self.model.predict(games)
+        if p is None:
             return {"available": False, "reason": f"нужно хотя бы {MIN_GAMES} партий с анализом"}
-        p = self.model.predict(f)
-        review, strong = self._threshold("review", 0.8), self._threshold("strong", 0.95)
-        verdict = "высокий" if p >= strong else "повышенный" if p >= review else "обычный"
-        return {"available": True, "method": "model", "probability": round(p, 3), "verdict": verdict,
-                "games": int(f["games"]), "reasons": [], "top": self.model.top_reasons(f)}
+        verdict = "высокий" if p >= self.threshold("strong") else "повышенный" if p >= self.threshold("review") else "обычный"
+        z = dict(zip(self.model.KEYS, self.model.vector(games)))
+        return {"available": True, "method": "model", "probability": round(p, 3), "verdict": verdict, "games": len(games),
+                "strength": int(round(max(600, min(2500, self.model.player_strength(games) - LICHESS_OFFSET)), -1)),
+                "top": [{"name": n, "value": _word(z[k], s)} for k, n, s in _SHOW]}
 
-    async def score_bonus(self, tg_id: str, game_points: int) -> Tuple[int, Optional[float]]:
-        """Очки к уже подозрительной партии: +3 при повышенном риске, +6 при высоком."""
+    async def score_bonus(self, tg_id: str) -> Tuple[int, Optional[float]]:
+        """(очки к уже подозрительной партии: +3 при повышенном риске, +6 при высоком; риск)."""
         if not (AI_ANTICHEAT_ENABLED and self.model):
             return 0, None
-        f = await player_feature_vector(tg_id)
-        if not f:
+        p = self.model.predict(await player_games(tg_id))
+        if p is None:
             return 0, None
-        p = self.model.predict(f)
-        if p >= self._threshold("strong", 0.95):
-            return 6, p
-        if p >= self._threshold("review", 0.8):
-            return 3, p
-        return 0, p
+        return (6 if p >= self.threshold("strong") else 3 if p >= self.threshold("review") else 0), p
 
-    # ------------------------------------------------------------ дообучение на сервере
-
-    async def own_samples(self) -> Tuple[List[List[float]], List[int]]:
-        conn = await db_connect()
-        try:
-            cheaters = [r["tg_id"] for r in await conn.fetch(
-                "SELECT tg_id FROM users WHERE is_banned = 1 AND tg_id <> $1", str(ADMIN_TG_ID or ""))]
-            honest = [r["tg_id"] for r in await conn.fetch(
-                """SELECT u.tg_id FROM users u WHERE u.is_banned = 0 AND COALESCE(u.suspicion_score, 0) < 5 AND u.tg_id <> $1
-                     AND (SELECT COUNT(*) FROM games g WHERE (g.white_tg_id = u.tg_id OR g.black_tg_id = u.tg_id)
-                          AND g.result IS NOT NULL AND COALESCE(g.is_bot_game, FALSE) = FALSE) >= 10
-                   ORDER BY random() LIMIT 500""", str(ADMIN_TG_ID or ""))]
-            X, y = [], []
-            for label, ids in ((1, cheaters), (0, honest)):
-                for uid in ids:
-                    f = await player_feature_vector(uid, conn)
-                    if f:
-                        X.append([f[k] for k in FEATURES]); y.append(label)
-        finally:
-            await db_release(conn)
-        return X, y
-
-    async def pool_counts(self) -> Tuple[int, int]:
-        conn = await db_connect()
-        try:
-            c = await conn.fetchval("SELECT COUNT(*) FROM users WHERE is_banned = 1 AND tg_id <> $1", str(ADMIN_TG_ID or ""))
-            h = await conn.fetchval("SELECT COUNT(*) FROM users WHERE is_banned = 0 AND COALESCE(suspicion_score, 0) < 5")
-        finally:
-            await db_release(conn)
-        return int(c or 0), int(h or 0)
-
-    async def train(self) -> dict:
-        if self.training:
-            return {"ok": False, "error": "already_training"}
-        if not self.sklearn_available():
-            return {"ok": False, "error": "no_sklearn"}
-        self.training, self.last_error = True, None
-        try:
-            X, y = await self.own_samples()
-            if sum(y) < AI_MIN_CHEATERS or len(y) < AI_MIN_SAMPLES:
-                self.last_error = "not_enough_data"
-                return {"ok": False, "error": "not_enough_data", "cheaters": sum(y), "samples": len(y),
-                        "need_cheaters": AI_MIN_CHEATERS, "need_samples": AI_MIN_SAMPLES}
-            base_X, base_y = load_dataset()
-            data = await asyncio.to_thread(fit_model, base_X + X, base_y + y, f"Lichess + свои игроки ({len(y)})")
-            conn = await db_connect()
-            try:
-                blob = gzip.compress(data.encode("utf-8"))
-                now = datetime.now(timezone.utc)
-                await conn.execute(
-                    """INSERT INTO ml_models (model_name, model_data, trained_at, samples, accuracy) VALUES ($1, $2, $3, $4, NULL)
-                       ON CONFLICT (model_name) DO UPDATE SET model_data = EXCLUDED.model_data, trained_at = EXCLUDED.trained_at,
-                         samples = EXCLUDED.samples""", MODEL_NAME, blob, now, len(y))
-            finally:
-                await db_release(conn)
-            self.model, self.source, self.trained_at = ForestModel.from_json(data), "Lichess + свои игроки", now
-            return {"ok": True, "own_samples": len(y), "own_cheaters": sum(y)}
-        except Exception as e:
-            self.last_error = str(e)[:200]
-            print(f"[ML] Ошибка дообучения: {e}")
-            return {"ok": False, "error": "train_failed"}
-        finally:
-            self.training = False
-
-    async def load_db(self) -> bool:
-        conn = await db_connect()
-        try:
-            row = await conn.fetchrow("SELECT model_data, trained_at FROM ml_models WHERE model_name = $1", MODEL_NAME)
-        finally:
-            await db_release(conn)
-        if not row:
-            return False
-        self.model = ForestModel.from_json(gzip.decompress(bytes(row["model_data"])).decode("utf-8"))
-        self.source, self.trained_at = "Lichess + свои игроки", row["trained_at"]
-        print(f"[ML] Загружена дообученная модель от {self.trained_at}")
-        return True
-
-    async def status(self) -> dict:
-        c, h = await self.pool_counts()
-        m = self.model.data.get("metrics", {}) if self.model else {}
-        return {
-            "ok": True, "enabled": AI_ANTICHEAT_ENABLED, "sklearn": self.sklearn_available(),
-            "trained": self.is_trained, "training": self.training, "source": self.source,
-            "trained_at": self.trained_at.isoformat() if self.trained_at else None,
-            "metrics": m, "last_error": self.last_error,
-            "pool_cheaters": c, "pool_honest": h, "need_cheaters": AI_MIN_CHEATERS, "need_samples": AI_MIN_SAMPLES,
-            "retrain_hours": AI_RETRAIN_INTERVAL_HOURS,
-        }
-
-
-def load_dataset() -> Tuple[List[List[float]], List[int]]:
-    if not os.path.exists(DATASET_FILE):
-        return [], []
-    X, y = [], []
-    with gzip.open(DATASET_FILE, "rt", encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            X.append([float(row[k]) for k in FEATURES]); y.append(int(row["label"]))
-    return X, y
-
-
-def fit_model(X, y, source: str, trees: int = 150) -> str:
-    """Обучение (scikit-learn): лес + калибровка на отложенной части + пороги по ложным срабатываниям.
-    Возвращает JSON модели. Используется и офлайн-скриптом обучения, и дообучением на сервере."""
-    import json
-    import numpy as np
-    from sklearn.ensemble import RandomForestClassifier
-    from sklearn.isotonic import IsotonicRegression
-    from sklearn.model_selection import train_test_split
-    from sklearn.metrics import roc_auc_score
-    X, y = np.array(X, dtype=float), np.array(y, dtype=int)
-    Xa, Xb, ya, yb = train_test_split(X, y, test_size=0.25, stratify=y, random_state=7)
-    rf = RandomForestClassifier(n_estimators=trees, max_depth=9, min_samples_leaf=5, class_weight="balanced",
-                                random_state=7, n_jobs=-1).fit(Xa, ya)
-    raw = rf.predict_proba(Xb)[:, 1]
-    iso = IsotonicRegression(out_of_bounds="clip").fit(raw, yb)
-    xs = sorted(set(round(float(v), 4) for v in iso.X_thresholds_))
-    calib = {"x": xs, "y": [round(float(iso.predict([v])[0]), 4) for v in xs]}
-    cal = iso.predict(raw)
-    clean = np.sort(cal[yb == 0])
-    thr = lambda fpr: float(clean[min(len(clean) - 1, int(len(clean) * (1 - fpr)))]) + 1e-6
-    review, strong = thr(0.01), thr(0.002)
-    metrics = {"auc": round(float(roc_auc_score(yb, raw)), 3), "holdout": int(len(yb)),
-               "recall_review": round(float((cal[yb == 1] >= review).mean()), 3),
-               "recall_strong": round(float((cal[yb == 1] >= strong).mean()), 3),
-               "fpr_review": round(float((cal[yb == 0] >= review).mean()), 4),
-               "train_cheaters": int(y.sum()), "train_total": int(len(y))}
-    rf_full = RandomForestClassifier(n_estimators=trees, max_depth=9, min_samples_leaf=5, class_weight="balanced",
-                                     random_state=7, n_jobs=-1).fit(X, y)
-    data = export_forest(rf_full, FEATURES, calibration=calib, thresholds={"review": review, "strong": strong},
-                         metrics=metrics, source=source)
-    data["trained_at"] = datetime.now(timezone.utc).isoformat()
-    return json.dumps(data, separators=(",", ":"))
+    def status(self) -> dict:
+        d = self.model.d if self.model else {}
+        return {"ok": True, "enabled": AI_ANTICHEAT_ENABLED, "trained": self.is_trained, "source": d.get("source"),
+                "metrics": d.get("metrics") or {}}
 
 
 detector = CheatDetector()
-
-
-async def retrain_loop():
-    """При старте: дообученная модель из базы (если есть), иначе модель из файла. Раз в сутки — дообучение."""
-    await asyncio.sleep(30)
-    try:
-        await detector.load_db()
-    except Exception as e:
-        print(f"[ML] Не удалось загрузить модель из базы: {e}")
-    while True:
-        try:
-            if AI_ANTICHEAT_ENABLED and detector.sklearn_available():
-                c, _ = await detector.pool_counts()
-                if c >= AI_MIN_CHEATERS:      # без своих читеров переучивать незачем — модель из файла лучше
-                    await detector.train()
-        except Exception as e:
-            print(f"[ML] Ошибка в цикле дообучения: {e}")
-        await asyncio.sleep(AI_RETRAIN_INTERVAL_HOURS * 3600)

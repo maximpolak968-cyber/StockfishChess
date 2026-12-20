@@ -15,6 +15,7 @@ from app.core.database import db_connect, db_release
 
 WINDOW = 20          # сколько последних проверенных партий смотрим
 MIN_GAMES = 3        # меньше — «мало данных»
+STRENGTH_MARGIN = 150  # погрешность оценки силы по почерку
 RECENT = 5           # «последние партии» для сравнения с прошлым
 
 # Как часто обычный человек делает первый ход движка в значимых позициях (примерно, по рейтингу).
@@ -80,6 +81,18 @@ def build(events: List[Dict], *, rating: int, elo_gain_recent: Optional[int] = N
     M = [e["metrics"] for e in assessed]
     sig = []
     score = 0
+
+    # Сильный человек с низким рейтингом: модель риска не видит, а ритм и дебют — как у игрока намного сильнее.
+    # Сравниваем его с людьми его настоящей силы, с запасом на погрешность оценки.
+    if ml and ml.get("available") and ml.get("verdict") == "обычный" and (ml.get("strength") or 0) - STRENGTH_MARGIN >= rating + 100:
+        from app.core.anticheat_rules import expected_acpl
+        fair = min(2500, ml["strength"] - STRENGTH_MARGIN)
+        k = expected_acpl(fair, 600) / expected_acpl(rating, 600)
+        M = [{**m, "expected": m["expected"] * k} if m.get("expected") else m for m in M]
+        sig.append(_sig("strong", "Похоже, сильный игрок", False, 0,
+                        f"Рейтинг {rating}, но дебют и ритм ходов — как у игрока около {ml['strength']}. Поэтому сравниваем его "
+                        f"с людьми уровня {fair}, а не с новичками.", ml["strength"], rating, "ELO"))
+        rating = fair
 
     # Точность и движок оцениваем по последним партиям, если они подозрительнее среднего:
     # иначе читер, начавший недавно, «разбавляется» своими старыми честными партиями
@@ -211,10 +224,11 @@ def build(events: List[Dict], *, rating: int, elo_gain_recent: Optional[int] = N
     # 7. ML-модель и жалобы
     if ml and ml.get("available") and ml.get("probability") is not None:
         p = float(ml["probability"])
-        pts = 1 if p >= 0.8 else 0
+        pts = {"высокий": 2, "повышенный": 1}.get(ml.get("verdict"), 0)
         score += pts
-        sig.append(_sig("ml", "Модель античита", pts > 0, 1,
-                        f"Обученная модель считает риск {_pct(p)}%." + (" Это высокий риск." if pts else ""), _pct(p), 50, "%"))
+        sig.append(_sig("ml", "Модель античита", pts > 0, pts,
+                        ("Играет точнее честных людей с таким же ритмом и дебютом. Риск " + ml["verdict"] + "." if pts else
+                         "Точность подходит к его ритму и дебюту: модель помощи движка не видит."), _pct(p), 50, "%"))
     if reports_confirmed or reports_open:
         pts = 1 if reports_confirmed else 0
         score += pts
@@ -227,7 +241,7 @@ def build(events: List[Dict], *, rating: int, elo_gain_recent: Optional[int] = N
         light, title = "red", "Скорее всего читер"
         advice = ("Признаки сильные и сходятся. Решение по правилам: бан, выигрыши не выплачивать, ставки вернуть соперникам. "
                   "Если сомневаетесь — задержите выплату и посмотрите ещё несколько партий.")
-    elif score >= 4:
+    elif score >= 4 or (ml and ml.get("available") and ml.get("verdict") == "высокий"):
         light, title = "yellow", "Неясно — нужно понаблюдать"
         advice = ("Есть подозрительные признаки, но их недостаточно для бана. Задержите выигрыш, дайте сыграть ещё "
                   "5 партий и посмотрите карточку снова. Честного игрока банить хуже, чем пропустить одного читера.")
